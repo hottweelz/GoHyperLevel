@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { Socket } from 'node:net';
 import { performance } from 'node:perf_hooks';
 import type { Duplex } from 'node:stream';
 import { compressBuffer, headerValue, isCompressible, MIN_COMPRESS_BYTES, pickEncoding, varyAcceptEncoding } from './compress.js';
@@ -117,6 +118,7 @@ export function createApp(config: Config, modules: Module[]) {
   const tickers: { fn: () => void | Promise<void>; module: string; running?: Promise<void> }[] = [];
   let registering = 'core';
   const jobBudgetMs = config.jobBudgetMs ?? 60_000;
+  let closing: Promise<void> | undefined;
 
   const app: App = {
     config,
@@ -129,6 +131,7 @@ export function createApp(config: Config, modules: Module[]) {
     async tick() {
       const seen = new Map<string, number>();
       for (const job of tickers) {
+        if (closing) break;
         const { fn, module } = job;
         const n = (seen.get(module) ?? 0) + 1;
         seen.set(module, n);
@@ -198,11 +201,18 @@ export function createApp(config: Config, modules: Module[]) {
   registering = 'core';
   app.router.owner = 'core';
 
+  const streams = new Set<ServerResponse>();
+  const sockets = new Set<Socket>();
   const server = createServer((req, res) => {
-    handle(app, req, res).catch((e) => {
+    handle(app, req, res, streams).catch((e) => {
       console.error(e);
       if (!res.headersSent) send(res, 500, { error: 'Interner Fehler' });
     });
+  });
+  // HTTP's closeAllConnections() excludes sockets upgraded to WebSockets.
+  server.on('connection', (socket) => {
+    sockets.add(socket);
+    socket.once('close', () => sockets.delete(socket));
   });
   // HTTP upgrades (WebSockets, e.g. Twilio Media Streams): modules add `(req, socket, head) => boolean` handlers to
   // app.services.upgradeHandlers, the first one that returns true owns the socket. Nobody takes it: it is closed.
@@ -238,6 +248,28 @@ export function createApp(config: Config, modules: Module[]) {
     timer.unref();
   }
 
+  async function shutdown() {
+    perf.stop();
+    if (timer) clearInterval(timer);
+    // Stop accepting connections first. SSE responses normally stay open until the browser disconnects.
+    const drained = new Promise<void>((resolve) => server.close(() => resolve()));
+    for (const res of streams) {
+      res.shouldKeepAlive = false;
+      res.end();
+    }
+    // Let ordinary requests finish, but bound the wait for stalled clients and upgraded sockets.
+    const deadline = setTimeout(() => {
+      for (const socket of sockets) socket.destroy();
+    }, 5_000);
+    deadline.unref();
+    await drained;
+    clearTimeout(deadline);
+    // Requests and the current scheduled job can still emit events during the drain.
+    await Promise.all(tickers.map((job) => job.running));
+    await events.flush();
+    db.close();
+  }
+
   return {
     app,
     server,
@@ -252,13 +284,8 @@ export function createApp(config: Config, modules: Module[]) {
         }),
       );
     },
-    async close() {
-      perf.stop();
-      if (timer) clearInterval(timer);
-      await events.flush();
-      await new Promise<void>((r) => server.close(() => r()));
-      server.closeAllConnections?.();
-      db.close();
+    close() {
+      return closing ??= shutdown();
     },
   };
 }
@@ -357,11 +384,11 @@ export function clientIp(req: IncomingMessage, behindProxy: boolean, hops = 1): 
 const LONG_LIVED = /^\/api\/agent\/bridge\//;
 
 /** Times the request (until the handler has answered or started streaming) for app.perf. */
-async function handle(app: App, req: IncomingMessage, res: ServerResponse) {
+async function handle(app: App, req: IncomingMessage, res: ServerResponse, streams: Set<ServerResponse>) {
   const t0 = performance.now();
   const seen: { route?: string } = {};
   try {
-    await handleRequest(app, req, res, seen);
+    await handleRequest(app, req, res, seen, streams);
   } finally {
     const path = (req.url ?? '/').split('?')[0];
     if (!LONG_LIVED.test(path) && !String(res.getHeader('content-type') ?? '').startsWith('text/event-stream')) {
@@ -372,7 +399,7 @@ async function handle(app: App, req: IncomingMessage, res: ServerResponse) {
   }
 }
 
-async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse, seen: { route?: string }) {
+async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse, seen: { route?: string }, streams: Set<ServerResponse>) {
   // A leading `//` would otherwise be read as a host (`//api/users` → host `api`, path `/users`).
   const url = new URL((req.url ?? '/').replace(/^\/{2,}/, '/'), 'http://local');
   const method = (req.method ?? 'GET').toUpperCase();
@@ -516,6 +543,10 @@ async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse
       if (typeof r.body === 'object' && !Buffer.isBuffer(r.body) && typeof r.body.pipe === 'function') {
         res.writeHead(r.status, r.headers);
         const stream = r.body;
+        if (String(r.headers['content-type']).startsWith('text/event-stream')) {
+          streams.add(res);
+          res.once('close', () => streams.delete(res));
+        }
         res.on('close', () => stream.destroy());
         stream.on('error', () => res.destroy());
         return void stream.pipe(res);
