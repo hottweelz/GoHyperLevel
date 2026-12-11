@@ -1,5 +1,22 @@
 # AI handoff
 
+## 2026-12-11 15:50 EST · Codex · Live Mailgun sandbox result
+
+Codex ran the existing sandbox invoice check on fork commit `d1dddbc`. The maintainer specified the credential file and one test inbox. Only this handoff changed.
+
+| Check | Result |
+| --- | --- |
+| Local finalized invoice | The script compared the outgoing attachment with the public PDF before submission. Both were `Invoice-RE-1001.pdf`, 4,441 bytes, SHA-256 `2d7e7686046317c3ee3c239ae5e64f94cb9215343dc09894b75c6b95e872304a`. |
+| Mailgun submission | Exactly one submission. HTTP 403, no message ID. Mailgun Logs returned a matching rejected event at 20:50:27 UTC. The query returned no accepted or delivered event. |
+| Sandbox configuration | Read-only Mailgun queries confirmed an active US sandbox. The sandbox authorized-recipient list contained one entry and the requested inbox was absent. |
+| Received attachment | A scoped Gmail search found no matching message. Comparison with the received PDF remains pending. |
+
+**Commands and checks.** Used the fork’s `runSandboxInvoice` on Node 22 with a one-submission guard. Checked the Mailgun domain, authorized recipients, and logs, then searched the specified Gmail account. No test resend or VM deployment occurred. The regression classifications below still apply.
+
+**Next step.** The maintainer must authorize and confirm the intended inbox for the sandbox associated with the supplied key. On resumption, verify its activated status before submitting. Match acceptance and attachment metadata by message ID, then compare the received PDF with the public PDF from that successful run. VM release sign-off also requires resolution or acceptance of the recorded suite failures.
+
+**Lessons learned.** The operator’s intended test address differed from the sandbox’s authorized list. The original preflight checked Logs permission only. Before another single-send test, check the exact address and activated flag in the sandbox recipient list when that read permission is available. MEMORY.md update: not needed.
+
 ## 2026-12-11 15:40 EST · Codex · Regression comparison and Mailgun sandbox check
 
 Codex owned integration and Git on the fork’s tracked `main`. Two Luna workers compared unchanged Vitest cases at upstream `09ea313` and fork `9aff9bc`. A third Luna worker tested the sandbox runner with an offline provider mock.
