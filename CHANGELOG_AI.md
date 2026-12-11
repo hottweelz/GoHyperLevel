@@ -1,5 +1,41 @@
 # AI handoff
 
+## 2026-12-11 18:33 EST · Codex · OptiPlex ae189ce rollout and upstream preparation
+
+Codex owned the rollout, verification, contribution documents and Git sync on the fork's tracked `main`. Two Luna workers reviewed the i18n overlaps and mapped the invoice, transport and agency changes. Updated this log, `MEMORY.md`, the [issue 25 description](.github/upstream/issue-25-demo.md) and the [six-part PR plan](.github/upstream/pr-plan.md). No PR was opened.
+
+### Release evidence
+
+| Check | Result |
+| --- | --- |
+| Source | `git archive` of `ae189ceb163c11c3526cb5a86f233680aa0da6a2`. Both hosts agreed on SHA-256 `3b054d93eae33600d8f14aa4589544439752663d81951dbc9b744e97090bd744` and the embedded commit. |
+| Build and pin | Built `gohyperlevel-local:ae189ce` on the OptiPlex. Linux amd64 image `sha256:a55b8d5f7ed75603cedb8bbb1d772da83bfee74cd07535f5baf40c084c594f5c`. The host-local Compose override pins the image, revision and clean build directory. The base checkout stays at `09ea313`. |
+| Rollback | Retained `gohyperlevel-local:acdb1c0` and `gohyperlevel-local:rollback-acdb1c0` at image `sha256:97c91316517bf76ed15b9998135d3ce54f251f0ea1b27bbb7042b017a9383bc6`. Preserved the earlier rollback image. |
+| Backup before switch | Stopped the app, archived the full volume in the private `pre-ae189ce` rollback directory, and saved both Compose files and the environment. Verified gzip, SHA-256, and all five files after restore to tmpfs, including the database, WAL, shared memory, application secret and prior database backup. |
+| Data | SQLite integrity passed with zero foreign key errors. Preflight, restore, post-switch and post-start fingerprints matched for user identity, location, contact, invoice, audit rows, migrations and secret. The existing finalized invoice passed snapshot verification. |
+| Service | Compose recreated only `gohigh` with `--no-build --no-deps --pull never --wait`. Same private binding and named volume, UID 1000, healthy, zero automatic restarts. Strict health and version passed. Location resolved to en-US, USD, America/New_York. Live demo mode stayed off. |
+| Stop test | Old `acdb1c0` exited 137 after 30,351 ms. New `ae189ce` exited 0 in 554 ms under `docker compose stop --timeout 30`. Started the same container and repeated health and integrity checks. An isolated authenticated presence stream ended cleanly in 293 ms. |
+| Disposable checks | With network disabled and temporary storage, `PGHL_DEMO_LANG=en` seeded six English businesses, 388 contacts, 438 deals, 368 appointments, 1,326 messages, 822 invoices, 93 tickets, eight courses and 53 lessons. A separate fictional USD invoice showed $1,000.00 due 12/25/2026 on both the public page and PDF. Its snapshot verified and a locked edit returned 409. Both containers were removed. No email was sent. |
+
+### Upstream checks
+
+- Fetched upstream main and both PR heads. A detached `git rebase` of `ae189ce` on `09ea313` was a no-op. Trial rebases on #43 and #44 stopped at `9aff9bc` with two and ten conflicts respectively. #44 includes #43. The issue 25 patch passed `git apply --cached --check` on all three bases. No branch history was rewritten.
+- A clean upstream checkout with only `75b9126` and `25f2203` passed 54 tests, CLI seeding, build, typecheck, docs, i18n, license and publication checks. Separate upstream copies passed 118 invoice, 49 provider, 40 agency/MCP, 14 shutdown and nine combined invoice/provider tests. The plan lists exact boundaries and files. On the fork, all 20 documentation tests, `npm run docs:check`, `npm run oss:check` and `git diff --cached --check` passed.
+- [Fork Actions for the deployed revision](https://github.com/hottweelz/GoHyperLevel/actions/runs/48891246119) passed all required jobs. The full report covered all 430 files with 6,039 passes, eight known upstream failures and eight skips. No failures were outside the baseline.
+
+### Lessons learned
+
+- **Mistake.** The initial private-network asset check selected a boot script and then shortened a settings filename.
+- **Root cause.** The check used the first script and partial matches for dynamic imports.
+- **Future trigger.** A browser asset probe reports a missing file after deployment.
+- **Required behavior change.** Select the module entry and match full quoted asset paths before treating a 404 as a packaging failure.
+- **Verification step.** Compared the HTTP SHA-256 values of the entry bundle and all three referenced settings bundles with the packaged files. All matched.
+- **Durable memory update.** Recorded the release and rollback layout, full-volume verification, controlled stop check and demo isolation in MEMORY.md.
+
+### Known issues and next steps
+
+The remaining full-suite failures match upstream. Refresh upstream refs before review, add the demo's Unreleased entry and README examples on the proposed feature branch, and use the two demo commits together. Resolve the i18n overlaps before submitting the affected units. The next operator can restore the saved override for image rollback while preserving newer writes. The maintainer's untracked `AGENTS.md` was left intact.
+
 ## 2026-12-11 17:41 EST · Codex · Verify fork CI and the issue 25 patch
 
 Codex investigated the worker crash with log analysis from the Luna CI worker. After enabling CI on the fork, a [push to main](https://github.com/hottweelz/GoHyperLevel/actions/runs/48890234106) ran the checks automatically. All required jobs passed, including Android debug assembly and unit tests. The partial regression summary reported 322 of 430 files. It found one new failure in the environment variable reference.
