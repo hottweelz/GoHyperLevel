@@ -65,6 +65,7 @@ jobs:
             tests/docker.test.ts
             tests/mailgun-sandbox-invoice.test.ts
             tests/demo.test.ts
+            tests/docs.test.ts
             tests/shutdown.test.ts
             tests/scheduler.test.ts
             tests/robustness.test.ts
@@ -96,7 +97,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          # Baseline runtime. Node 22.23.5 crashes in SQLite FTS5 in mcp-sweep
+          # on both upstream and the fork. Check that file before advancing.
+          node-version: 22.23.4
           cache: npm
       - run: npm ci
       - name: Run full suite

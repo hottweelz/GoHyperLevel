@@ -8,3 +8,4 @@
 - On the OptiPlex, Docker Compose uses a host-local override that pins the application image and the clean release build context. Inspect the effective Compose configuration and running image’s OCI revision to identify the live release. The base checkout and package version can be shared across different builds.
 - The demo CLI and demo-mode resets share `PGHL_DEMO_LANG=en`. German is the default. Keep programmatic selectors, random draw order and relative dates stable across translations.
 - Fork CI gates the focused checks. The full-suite report compares exact failing assertions with the upstream baseline, and lists known intermittent results separately. Review newly reported failures before changing that baseline.
+- The full regression shards use Node 22.23.4. Before advancing that pin, verify `tests/mcp-sweep.test.ts` on the candidate runtime. Node 22.23.5 crashed in SQLite FTS5 on both upstream and the fork.

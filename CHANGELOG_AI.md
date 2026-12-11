@@ -1,5 +1,21 @@
 # AI handoff
 
+## 2026-12-11 17:41 EST · Codex · Verify fork CI and the issue 25 patch
+
+Codex investigated the worker crash with log analysis from the Luna CI worker. After enabling CI on the fork, a [push to main](https://github.com/hottweelz/GoHyperLevel/actions/runs/48890234106) ran the checks automatically. All required jobs passed, including Android debug assembly and unit tests. The partial regression summary reported 322 of 430 files. It found one new failure in the environment variable reference.
+
+- Documented `PGHL_DEMO_LANG` in `docs/self-hosting.md` in `25f2203`. For an upstream PR, take **both** `75b9126` and `25f2203`. Their combined 18-file patch applies to pristine `09ea313` with `git apply --check`. Both the fork and patched upstream passed `npm run docs:check` and all 20 tests in `tests/docs.test.ts`. The demo and HQ checks are recorded below.
+- Updated `.github/workflows/ci.yml` to run 23 focused files on current Node 22 and all regression shards on Node 22.23.4. Verified the pinned and floating versions by parsing the YAML. Updated MEMORY.md and this log. The production image is unchanged.
+
+### Lessons learned
+
+- **Mistake.** The first full regression job used a floating Node version for a baseline measured on 22.23.4.
+- **Root cause.** On 22.23.5 the MCP sweep terminated with a native SQLite 3.54.1 FTS5 segmentation fault on both clean upstream and the fork. The resulting closed worker channel prevented Vitest from writing the report. The tenant isolation file passed all 11 tests separately.
+- **Future trigger.** A worker exits without a test failure, or the CI runtime changes.
+- **Required behavior change.** Match incomplete files against Vitest's shard order and check the native crash report. Test the candidate runtime before changing the pin.
+- **Verification step.** The isolated MCP sweep passed all 13 tests on 22.23.4 with SQLite 3.53.4. Confirm the next Actions summary covers all 430 files and inspect any failures outside the baseline.
+- **Durable memory update.** Recorded the regression runtime and the test to use when updating it.
+
 ## 2026-12-11 17:34 EST · Codex · Preserve regression results
 
 Codex updated `.github/workflows/ci.yml` and this log. The Luna CI worker reviewed the aborted run. Four independent Vitest shards now upload their own JSON. The informational summary compares their combined results with the same baseline and checks coverage against tracked test files. No test was excluded. A local trial with Node 22 counted 43 passes, one known failure and no new failures. Removing one report correctly flagged a partial run. YAML parsing, `bash -n` and `git diff --check` passed.
