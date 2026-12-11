@@ -1,5 +1,18 @@
 # AI handoff
 
+## 2026-12-11 17:30 EST · Codex · Android setup on the fork runner
+
+Codex checked the [first Actions run](https://github.com/hottweelz/GoHyperLevel/actions/runs/48888982737). The server and web job passed all build and catalog checks, 267 focused tests with one opt-in skip, licenses, and the publication scan. Docker build and smoke tests passed. The Android job stopped in SDK setup before Gradle started. Updated `.github/workflows/ci.yml` and this log. Ruby YAML parsing and `git diff --check` passed.
+
+### Lessons learned
+
+- **Mistake.** The workflow assumed the Android action's default packages were available.
+- **Root cause.** The runner's SDK manager could not find the legacy `tools` package.
+- **Future trigger.** Android setup fails before Gradle runs.
+- **Required behavior change.** Specify `platform-tools` and `platforms;android-36` to match the app's compile SDK.
+- **Verification step.** Inspect SDK setup, debug assembly and unit tests on the next push. Review the full regression report for changes outside the baseline.
+- **Durable memory update.** MEMORY.md update: not needed.
+
 ## 2026-12-11 17:25 EST · Codex · Shutdown, fork CI, and English demo
 
 Codex owned the SIGTERM reproduction and fix, integration, validation, and Git. A Terra 6.1 worker coordinated the seed and template application because language selection crosses route, history, and HQ lookups. Luna workers handled CI, the business plans and copy, course and deal history, additional demo records, and parity tests.
