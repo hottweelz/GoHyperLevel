@@ -1,5 +1,32 @@
 # AI handoff
 
+## 2026-12-11 15:40 EST · Codex · Regression comparison and Mailgun sandbox check
+
+Codex owned integration and Git on the fork’s tracked `main`. Two Luna workers compared unchanged Vitest cases at upstream `09ea313` and fork `9aff9bc`. A third Luna worker tested the sandbox runner with an offline provider mock.
+
+### Regression classification
+
+Both comparisons used clean Git archives, the same installed dependencies, Node 22.23.4, and Vitest 3.2.7. The tested sources, shared fixture, and app close path matched across revisions. These results supplement the 14 upstream failures in the preceding handoff.
+
+| Failure in the broad run | Upstream 09ea313 | Fork 9aff9bc | Classification |
+| --- | --- | --- | --- |
+| Testimonial upload, socket write | 0/3 passed. Two connection resets and one broken pipe. | 1/3 passed. Two broken pipes. | Pre-existing and intermittent. Both revisions failed before the response assertion. |
+| Record-access suite, 10-second teardown | 6/6 passed in 91.55 s. | 6/6 passed in 88.07 s. The earlier broad run passed all six assertions before the hook timed out. | Flaky on the fork. The isolated comparisons establish intermittence. The cause of the timeout and its occurrence upstream remain unproven. |
+
+Reproduction commands used `node node_modules/vitest/vitest.mjs run tests/sec-w10-testimonials.test.ts -t 'reads at most the normal public body limit for an unknown upload' --reporter=dot` and `node node_modules/vitest/vitest.mjs run tests/record-access-leaks.test.ts --reporter=verbose`. Both services ran only against local fixtures. No application or regression-test fixes were indicated.
+
+### Sandbox check
+
+- Added `scripts/mailgun-sandbox-invoice.ts`, `tests/mailgun-sandbox-invoice.test.ts`, and the [sandbox instructions](docs/invoicing.md#mailgun-sandbox-receipt-check). The runner verifies Logs access, finalizes a fictional USD invoice, compares the outbound attachment with its public PDF, and submits to the specified test inbox through the fork’s Mailgun transport.
+- The script accepts Mailgun-issued sandbox domains only. The app uses an in-memory database. Mailgun must report acceptance for the matching message and PDF metadata before the script reports success. It polls logs after the send. The result distinguishes acceptance from the presence of a delivery event.
+
+### Verification and next steps
+
+- Node 22.23.4: `vitest run tests/mailgun-sandbox-invoice.test.ts tests/us-invoicing.test.ts` passed 6/6 with mocked Mailgun. The cases cover domain and recipient validation, the finalized PDF, one submission, log correlation, and missing proof or permissions. `tsc -p tsconfig.scripts.json --noEmit`, the CLI help check, and `git diff --check` passed. Live credentials were not used. No VM deployment occurred.
+- **Pending operator input.** A private environment file for the sandbox key and domain, and one authorized, dedicated test recipient. The live sandbox result and release readiness remain pending. The existing suite still has recorded failures.
+- **Next agent.** Run the sandbox command once after the maintainer supplies the settings and test recipient. Record the correlated result here and push the update. If a send received an ID, check Logs for that ID before considering another send. Resolve or accept the existing suite failures before release.
+- **Lessons learned.** Mistake, root cause, future trigger, required behavior change, verification step, and durable memory update: none. MEMORY.md update: not needed.
+
 ## 2026-12-11 15:30 EST · Codex · Pre-VM US invoicing
 
 Implemented the fork’s local invoicing brief on `main`, starting at upstream v1.0.77 (`09ea313`). Codex owned integration, review, verification, and Git. Luna workers covered document rendering, settings, dates, mail transports, agency and integration screens, MCP metadata and translation, baseline comparisons, and a browser check.
@@ -23,7 +50,7 @@ Implemented the fork’s local invoicing brief on `main`, starting at upstream v
 - Installed locked dependencies with `npm ci`. On Node 22.23.4, `npm run build`, `npm run typecheck`, and `npm run i18n:check` passed. Docker Compose configuration passed. The opt-in Docker image smoke test was skipped.
 - Focused Vitest checks covered 16 files with 211 passing tests and one opt-in skip. A separate full mobile test file passed 25/25. A live Chrome check against the local compiled server and web assets saved English/USD, created an invoice, edited and finalized its New York due date, and checked the date in the public page and extracted PDF text.
 - The US acceptance test compared the mocked Mailgun file to the public PDF byte for byte. The PDF, page, and email displayed $1,000.00 and 12/11/2026. The test also verified the frozen content guard (HTTP 409) and saved templates. The German tests checked the PDF, page, and email.
-- Broad regression used five workers and split off the i18n, MCP localization, and bundle-budget files. The 425-file batch initially returned 5,995 passes, 18 failures, eight skips, and one suite teardown timeout. Two agency assertions and one Compose assertion passed after fixes. Fourteen other failing assertions also failed in a pristine archive of `09ea313` on this Mac. They were in agent coverage, own roles, Office, presence, date workflows, voice, CRM appointment cancellation, and XR. A testimonial upload socket failure and the record-access teardown timeout remain unclassified. The full suite is still red.
+- Broad regression used five workers and split off the i18n, MCP localization, and bundle-budget files. The 425-file batch initially returned 5,995 passes, 18 failures, eight skips, and one suite teardown timeout. Two agency assertions and one Compose assertion passed after fixes. Fourteen other failing assertions also failed in a pristine archive of `09ea313` on this Mac. They were in agent coverage, own roles, Office, presence, date workflows, voice, CRM appointment cancellation, and XR. Follow-up comparison: the testimonial upload socket failure also occurs on upstream (three of three runs). On the fork it occurred in two of three runs. The record-access timeout is classified as flaky: all six assertions passed before the original teardown failure, and the unchanged suite subsequently passed on both exact revisions. See the follow-up handoff above for timings. The full suite is still red.
 - Tests used fictional records and local or mocked transports. Live Mailgun inbox receipt and VM deployment remain unverified.
 
 ### Lessons learned

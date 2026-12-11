@@ -76,6 +76,18 @@ The PDF, public invoice page, and default email use the document language. Final
 
 **VM acceptance check.** The default Compose image points to upstream. To use this fork, set `GOHIGH_IMAGE=gohyperlevel-local:us-invoicing` in the VM checkout’s `.env` and run `docker compose build gohigh` before starting the stack. In a test location, enter a fictional $1,000.00 line with zero tax and a due date of December 11, 2026. Leave the currency at its location default. Finalize the invoice and compare the PDF, customer link, and email. Each should show `$1,000.00` and `12/11/2026`. To check actual delivery, configure the Mailgun sandbox, enable PDF attachments in invoice settings, and send to its authorized test recipient. Open the PDF in the received message and compare its invoice number with the public download.
 
+### Mailgun sandbox receipt check
+
+The fork can run the receipt check locally before staging on a VM. Use a Mailgun-issued sandbox domain and one dedicated test inbox that Mailgun has authorized for it. Set `MAILGUN_API_KEY` and `MAILGUN_SANDBOX_DOMAIN` in the process environment or a private environment file outside the checkout. The key needs permission to send from that sandbox and read Logs. The default region is `us`. For an EU sandbox set `MAILGUN_SANDBOX_REGION=eu`. [Mailgun sandbox domains](https://documentation.mailgun.com/docs/mailgun/user-manual/domains/domains-sandbox) · [Mailgun Logs API](https://documentation.mailgun.com/docs/mailgun/api-reference/send/mailgun/logs/post-v1-analytics-logs)
+
+Run the command below with the address of the test inbox. Omit the `--env-file` option if the variables are already exported.
+
+```bash
+node --env-file=/absolute/path/to/private.env --import tsx scripts/mailgun-sandbox-invoice.ts --recipient '<authorized-test-inbox>'
+```
+
+The script creates a fictional $1,000.00 invoice in a local, temporary app, finalizes it, and compares the outgoing PDF to the public download before submitting one message. Success prints the Mailgun message ID, accepted event ID, attachment evidence event ID, PDF filename, byte count, and local SHA-256. The Logs check matches the domain, message ID, recipient, filename, media type, and byte count. `delivered` reports whether a delivery event was present at that time. If verification times out, use the printed message ID to check Logs before sending again.
+
 ## Fields of an invoice
 
 | Field | Notes |
