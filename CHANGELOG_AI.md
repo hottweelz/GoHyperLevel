@@ -1,5 +1,18 @@
 # AI handoff
 
+## 2026-12-11 17:34 EST · Codex · Preserve regression results
+
+Codex updated `.github/workflows/ci.yml` and this log. The Luna CI worker reviewed the aborted run. Four independent Vitest shards now upload their own JSON. The informational summary compares their combined results with the same baseline and checks coverage against tracked test files. No test was excluded. A local trial with Node 22 counted 43 passes, one known failure and no new failures. Removing one report correctly flagged a partial run. YAML parsing, `bash -n` and `git diff --check` passed.
+
+### Lessons learned
+
+- **Mistake.** A single report depended on all 430 test files finishing.
+- **Root cause.** The initial runner lost its Vitest worker channel after 157 files, before writing the report. The log did not identify why the worker exited.
+- **Future trigger.** A regression job exits without its JSON artifact.
+- **Required behavior change.** Keep completed shards, report missing results, and keep the focused job independent.
+- **Verification step.** Check that a push starts CI and the summary covers all tracked test files. Inspect failures outside the upstream baseline.
+- **Durable memory update.** MEMORY.md update: not needed.
+
 ## 2026-12-11 17:30 EST · Codex · Android setup on the fork runner
 
 Codex checked the [first Actions run](https://github.com/hottweelz/GoHyperLevel/actions/runs/48888982737). The server and web job passed all build and catalog checks, 267 focused tests with one opt-in skip, licenses, and the publication scan. Docker build and smoke tests passed. The Android job stopped in SDK setup before Gradle started. Updated `.github/workflows/ci.yml` and this log. Ruby YAML parsing and `git diff --check` passed.

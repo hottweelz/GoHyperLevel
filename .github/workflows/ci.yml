@@ -83,10 +83,15 @@ jobs:
         run: npm run oss:check
 
   full-regression:
-    name: Full regression (informational)
+    name: Full regression (shard ${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
     continue-on-error: true
+    # Keep the other results if one test worker terminates before writing JSON.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -95,13 +100,38 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Run full suite
-        run: npx vitest run --maxWorkers=4 --reporter=default --reporter=json --outputFile.json=full-regression.json
+        run: >-
+          npx vitest run --maxWorkers=2 --minWorkers=1
+          --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+          --reporter=default --reporter=json --outputFile.json=full-regression-${{ matrix.shard }}.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: full-regression-${{ matrix.shard }}
+          path: full-regression-${{ matrix.shard }}.json
+          if-no-files-found: error
+
+  regression-report:
+    name: Full regression (informational)
+    needs: full-regression
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: full-regression-*
+          merge-multiple: true
       - name: Compare failures with the upstream baseline
         if: always()
         run: |
           node --input-type=module <<'JS'
-          import { appendFileSync, readFileSync } from 'node:fs';
-          import { relative } from 'node:path';
+          import { execFileSync } from 'node:child_process';
+          import { appendFileSync, readdirSync, readFileSync } from 'node:fs';
 
           // Exact assertions on upstream 09ea313. A new failure in one of these files is still flagged.
           const baseline = new Set([
@@ -124,11 +154,18 @@ jobs:
             "tests/sec-w10-testimonials.test.ts > video testimonials: size cap while streaming > reads at most the normal public body limit for an unknown upload",
             'tests/record-access-leaks.test.ts > [teardown timeout]',
           ]);
-          const report = JSON.parse(readFileSync('full-regression.json', 'utf8'));
-          const files = report.testResults;
+          const reports = readdirSync('.').filter(name => /^full-regression-\d+\.json$/.test(name))
+            .map(name => JSON.parse(readFileSync(name, 'utf8')));
+          const total = key => reports.reduce((sum, report) => sum + report[key], 0);
+          const files = reports.flatMap(report => report.testResults);
+          const expected = execFileSync('git', ['ls-files', '-z', 'tests/*.test.ts'], { encoding: 'utf8' }).split('\0').filter(Boolean);
+          // Shards and the report may have different absolute checkout paths.
+          const testPath = file => file.name.replace(/^.*\/(tests\/.*\.test\.ts)$/, '$1');
+          const covered = new Set(files.map(testPath));
+          const missing = expected.filter(path => !covered.has(path));
           const failures = [];
           for (const file of files) {
-            const path = relative(process.cwd(), file.name);
+            const path = testPath(file);
             const failed = file.assertionResults.filter(test => test.status === 'failed');
             for (const test of failed) failures.push([path, ...test.ancestorTitles, test.title].join(' > '));
             if (file.status === 'failed' && !failed.length) {
@@ -141,10 +178,14 @@ jobs:
           const summary = [
             '## Full regression (informational)',
             '',
-            `Tests: ${report.numPassedTests} passed, ${report.numFailedTests} failed, ${report.numPendingTests} skipped, ${report.numTodoTests} todo (${report.numTotalTests} total).`,
-            `Files: ${files.filter(f => f.status === 'failed').length} failed out of ${files.length}.`,
+            `Tests: ${total('numPassedTests')} passed, ${total('numFailedTests')} failed, ${total('numPendingTests')} skipped, ${total('numTodoTests')} todo (${total('numTotalTests')} total).`,
+            `Files: ${files.filter(f => f.status === 'failed').length} failed. Received ${expected.length - missing.length} of ${expected.length} files.`,
             'Baseline: 14 upstream assertions on 09ea313, plus one intermittent upload and one intermittent teardown timeout.',
           ];
+          if (missing.length) {
+            summary.push('', `**Incomplete run. Missing test files (${missing.length}). Check the shard logs.**`);
+            process.exitCode = 1;
+          }
           for (const [label, names] of [
             ['Outside baseline', newFailures],
             ['Known upstream', failures.filter(name => baseline.has(name))],
@@ -154,12 +195,6 @@ jobs:
           }
           appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary.join('\n') + '\n');
           JS
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: full-regression-output
-          path: full-regression.json
-          if-no-files-found: warn
 
   docker:
     name: Docker image builds
