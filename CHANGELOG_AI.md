@@ -1,5 +1,31 @@
 # AI handoff
 
+## 2026-12-11 17:25 EST · Codex · Shutdown, fork CI, and English demo
+
+Codex owned the SIGTERM reproduction and fix, integration, validation, and Git. A Terra 6.1 worker coordinated the seed and template application because language selection crosses route, history, and HQ lookups. Luna workers handled CI, the business plans and copy, course and deal history, additional demo records, and parity tests.
+
+### Changes and checks
+
+- **Shutdown** (`b00b3d6`). A local Node 22.23.4 process on the previous sources stayed in `server.close()` for over 30 seconds with an authenticated `/api/presence/stream` open. Its event queue had already flushed. Releasing the stream unblocked shutdown, then SQLite closed in 16 ms. Controls exited in 23 ms idle and 20 ms with scheduled backups enabled. The old OptiPlex container lacked a connection trace, so this proves a matching failure mechanism rather than the identity of its last connection.
+- In `server/core/app.ts` and `server/index.ts`, stop admission and scheduled work, end SSE responses, allow five seconds for remaining sockets, and drain active jobs and events before closing the database. A process watchdog reports failure at 25 seconds for stuck work. After the fix the same stream case exited normally in 3,023 ms, the idle case in 18 ms, and the backup case in 31 ms. `tests/shutdown.test.ts` launches the real entry point, holds an authenticated stream open, sends SIGTERM, and checks exit code, timing, and database integrity.
+- **CI** (`ce794f1`). `.github/workflows/ci.yml` runs the build, typecheck, catalog checks, 22 focused test files and existing packaging checks for pushes and PRs. The separate non-blocking full-suite job publishes a JSON artifact and summary with counts and exact failure names. Its comparison baseline is the 14 upstream assertions on `09ea313` plus the intermittent upload and record-access teardown documented below. A local report trial against the presence failure showed 43 passes, 1 known failure and 0 outside the baseline.
+- **[Upstream issue 25](https://github.com/BAISESYSTEMS/GoHyperLevel/issues/25)** (`75b9126`). The self-contained patch covers `server/services/demo-seed*.ts`, the demo-only HQ template selection, `scripts/demo-seed.ts`, `tests/demo.test.ts`, `.env.example`, and `docs/demo-mode.md`. Use `PGHL_DEMO_LANG=en` for English sample data. The German default and shared numbers, stage structure and relative date model are preserved. The standalone patch applied to clean upstream `09ea313` and passed all 34 demo and HQ tests with English selected.
+- In fresh disposable storage, `PGHL_DEMO_LANG=en npm run demo:seed -- --data-dir <temporary-directory>` produced six locations, 388 contacts, 438 deals, 368 appointments, 1,326 messages, 822 invoices, 93 tickets and zero skipped operations. Compared per-location counts, stage/status values, deal dates, task dates and appointment schedules between languages.
+- `npm run build`, `npm run typecheck`, `npm run i18n:check`, `npm run licenses`, `npm run oss:check`, and `git diff --check` passed locally. The workflow’s focused command passed 267 tests across 22 files with one opt-in Docker smoke test skipped.
+
+### Lessons learned
+
+- **Mistake.** The old shutdown waited for active HTTP connections to finish before reaching its connection cleanup.
+- **Root cause.** A live presence stream can remain open for the lifetime of a browser tab.
+- **Future trigger.** A service reaches its container stop deadline.
+- **Required behavior change.** Trace connection drain, scheduler, event flush, and database close separately. Use stable seed identifiers for translated records and explicit row order when assigning pseudorandom dates.
+- **Verification step.** Run the SIGTERM test with a stream open and the paired English/German demo tests with a common seed time.
+- **Durable memory update.** Recorded the demo language and CI baseline conventions in MEMORY.md.
+
+### Known issues and next steps
+
+Review the Actions summary for failures outside the baseline. For an upstream PR, cherry-pick only `75b9126`. The OptiPlex continues to run the earlier release. Verify exit status during the next authorized rollout. Maintainer-local AGENTS.md remains untracked.
+
 ## 2026-12-11 16:51 EST · Codex · OptiPlex Docker release
 
 The maintainer requested deployment to the existing OptiPlex Docker service. Codex built and deployed fork revision `acdb1c0ad83cf988c5aedb76d5314b9a15406c08`. A Luna worker reviewed the changes since upstream `09ea313` for migration and rollback concerns. The fork uses the existing database schema.
