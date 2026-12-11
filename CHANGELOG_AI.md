@@ -1,5 +1,24 @@
 # AI handoff
 
+## 2026-12-11 16:22 EST · Codex · OptiPlex image and invoice recovery rehearsal
+
+Codex inspected the OptiPlex Docker engine read-only. A Luna worker handled the separate disposable recovery fixture on the Mac. Codex owns verification, handoff, and Git sync. The fork under test is `19c0fdd`.
+
+### OptiPlex image
+
+- Running container `gohigh-gohigh-1` uses tagged image `ghcr.io/baisesystems/hyperlevel:latest`, platform `linux/amd64`, image ID `sha256:b0357f53ee9d458c86e4083ddc7e018d5c99200cd9728fdd000682fbe1286c04`. Docker reported it healthy with zero restarts.
+- The image has no OCI revision label. Docker Buildx history record `1cvfnxff5w85xekqamfaz0mcz` links that exact image digest to Git revision `09ea313839fcc83c9c05b040aec32c392f5d0691`, upstream v1.0.77. The Compose checkout points to the same revision.
+- The running app lacks the fork’s compiled invoice preferences and presentation modules, the resolved invoice language and currency settings, and the Mailgun multipart attachment change introduced in `9aff9bc`. Inspection used Docker image/container metadata, Buildx history, Git revision lookup, and reads of packaged app files. The OptiPlex container and data were left in place.
+
+### Invoice backup and restore
+
+- The fork finalized fictional US invoice `RE-1001` for $1,000.00. The rehearsal fetched its public PDF, downloaded a 9,588,736-byte SQLite snapshot via `GET /api/admin/backup`, stopped the source process, and opened a fresh app on a copy of that snapshot in an empty data directory. Both apps used the same public base URL.
+- The original and restored PDF were each **4,393 bytes**. SHA-256 for both: `f16a84c10b6a4188584564128504766b6e095fcf8869ddcd3af5f928bd9dfbf6`. A direct byte comparison passed. The restored PDF shows $1,000.00 and 12/25/2026. The invoice remained finalized and its snapshot verification passed before and after recovery. SQLite `PRAGMA integrity_check` returned `ok` for the downloaded backup and restored database.
+- The original fixture used Node 26.8.2. Codex restored the same backup again into another empty directory and started the compiled server on Node 22.23.4. It reported v1.0.77, served the same invoice at the original public path, and returned the same PDF bytes and hash. Checked with `cmp`, `shasum -a 256`, `pdftotext`, SQLite, and the live public route. Temporary processes were stopped.
+- This covers recovery of a plain invoice from the fork’s local database backup. Off-site object storage, separately archived files, provider credentials, and live OptiPlex data were outside the rehearsal. No email was sent.
+- **Next agent.** The OptiPlex still runs upstream. A future deployment requires choosing an explicit fork image and a rollout window. Mailgun ticket 4378751 and the recorded regression decisions remain open.
+- **Lessons learned.** An absent OCI revision label can be resolved by matching the running image ID to the Buildx history attachment digest and reading its VCS revision. MEMORY.md update: not needed.
+
 ## 2026-12-11 16:10 EST · Codex · Local Docker packaging check
 
 Codex ran the previously skipped image test on fork revision `90dee70`. A Luna worker checked existing fork CI results using read-only GitHub API calls. This handoff is the only tracked change.
