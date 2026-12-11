@@ -86,7 +86,7 @@ Run the command below with the address of the test inbox. Omit the `--env-file` 
 node --env-file=/absolute/path/to/private.env --import tsx scripts/mailgun-sandbox-invoice.ts --recipient '<authorized-test-inbox>'
 ```
 
-The script creates a fictional $1,000.00 invoice in a local, temporary app, finalizes it, and compares the outgoing PDF to the public download before submitting one message. Success prints the Mailgun message ID, accepted event ID, attachment evidence event ID, PDF filename, byte count, and local SHA-256. The Logs check matches the domain, message ID, recipient, filename, media type, and byte count. `delivered` reports whether a delivery event was present at that time. If verification times out, use the printed message ID to check Logs before sending again.
+The script creates a fictional $1,000.00 invoice in a local, temporary app, finalizes it, and compares the outgoing PDF to the public download before submitting one message. Success prints the Mailgun message ID, accepted event ID, attachment evidence event ID, PDF filename, byte count, and local SHA-256. The Logs check requires an accepted event and a nonempty PDF attachment with the expected filename and media type on the same message, domain, and recipient. Mailgun’s `loggedAttachmentSize` can differ from the PDF’s decoded byte count (`attachment.size`). To verify the file itself, save the attachment from the matching inbox message and compare its SHA-256 with `attachment.sha256`. `delivered` reports whether a delivery event was present at that time. If verification times out, use the printed message ID to check Logs before sending again.
 
 ## Fields of an invoice
 

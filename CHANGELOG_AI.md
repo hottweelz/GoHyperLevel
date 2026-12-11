@@ -1,5 +1,29 @@
 # AI handoff
 
+## 2026-12-11 16:42 EST · Codex · Mailgun sandbox receipt verified
+
+After Mailgun Support confirmed account activation, Codex checked for prior acceptance, confirmed the authorized sandbox recipient, and used a fresh local app on `4a5bcd5`. One new submission produced one accepted message. A Luna worker added offline regression cases. Codex handled the live check, integration, review, and Git sync.
+
+### Evidence
+
+- Mailgun accepted fictional invoice `RE-1001` at 21:39:56 UTC (event `P13O-08vS42MOHcsFzRPxA`) and delivered it at 21:39:57 UTC (event `JBryWvSwTNiHXPm-SSyqmg`, SMTP 250). Both events list `Invoice-RE-1001.pdf` as `application/pdf`.
+- Matched the recipient inbox message by its exact Message-ID. The attachment and the PDF downloaded from the local public invoice endpoint each contained 4,441 bytes. `cmp` passed and `shasum -a 256` returned `3632ced3aa63cb74bea243111611bdffe8a03c2c78da0d475ae4c2cbabe141a0` for both. `pdftotext` confirmed $1,000.00 and 12/11/2026 on the received copy.
+- The initial verifier timed out because Mailgun reported 6,239 bytes for that attachment. The revised verifier passed against the same live events using only the Logs endpoint. No repeat submission was needed.
+- Updated `scripts/mailgun-sandbox-invoice.ts`, `tests/mailgun-sandbox-invoice.test.ts`, `docs/invoicing.md`, `MEMORY.md`, and this handoff. Node 22.23.4, `vitest run tests/mailgun-sandbox-invoice.test.ts tests/us-invoicing.test.ts` passed 9/9. `tsc -p tsconfig.scripts.json --noEmit` and `git diff --check` passed.
+
+### Lessons learned
+
+- **Mistake.** The original check required Mailgun’s logged size to equal the public PDF’s decoded byte count.
+- **Root cause.** The mocked provider reused the raw file size. Live event metadata can differ.
+- **Future trigger.** A provider queues a message but the local verifier times out.
+- **Required behavior change.** Check existing events by message ID. Report both sizes and use the decoded inbox attachment to prove file identity.
+- **Verification step.** Test a different positive logged size, absent or zero size, wrong filename, and mismatched message ID. Recheck the original event with the read-only verifier.
+- **Durable memory update.** Recorded the Mailgun size and verification rules in project MEMORY.md.
+
+### Remaining work
+
+The Mailgun acceptance check passed. The previously recorded upstream and intermittent suite failures still require resolution or explicit acceptance for release. The OptiPlex runs upstream `09ea313`. Use a build from the fork for any authorized VM staging. No deployment occurred.
+
 ## 2026-12-11 16:22 EST · Codex · OptiPlex image and invoice recovery rehearsal
 
 Codex inspected the OptiPlex Docker engine read-only. A Luna worker handled the separate disposable recovery fixture on the Mac. Codex owns verification, handoff, and Git sync. The fork under test is `19c0fdd`.

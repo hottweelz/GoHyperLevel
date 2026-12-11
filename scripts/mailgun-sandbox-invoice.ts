@@ -105,10 +105,22 @@ async function sendTestInvoice(config: SandboxConfig, fetcher: FetchLike) {
   }
 }
 
-export async function runSandboxInvoice(config: SandboxConfig, fetcher: FetchLike = fetch, options: { timeoutMs?: number; pollMs?: number } = {}) {
+type PollOptions = { timeoutMs?: number; pollMs?: number };
+
+export async function runSandboxInvoice(config: SandboxConfig, fetcher: FetchLike = fetch, options: PollOptions = {}) {
   // A send-only key cannot prove receipt. Check Logs access before sending a message.
   await readLogs(config, `${randomUUID()}@${config.domain}`, fetcher);
   const sent = await sendTestInvoice(config, fetcher);
+  return verifySandboxInvoice(config, sent, fetcher, options);
+}
+
+/** Check an existing submission without sending another invoice. */
+export async function verifySandboxInvoice(
+  config: SandboxConfig,
+  sent: Awaited<ReturnType<typeof sendTestInvoice>>,
+  fetcher: FetchLike = fetch,
+  options: PollOptions = {},
+) {
   const deadline = Date.now() + (options.timeoutMs ?? 120_000);
   try {
     do {
@@ -118,11 +130,21 @@ export async function runSandboxInvoice(config: SandboxConfig, fetcher: FetchLik
           recipients.some((address) => address?.toLowerCase() === config.recipient.toLowerCase());
       });
       if (events.some((e) => e.event === 'rejected' || (e.event === 'failed' && e.severity === 'permanent'))) throw new Error('Mailgun reported a rejection or permanent failure.');
-      const accepted = events.find((e) => e.event === 'accepted' && e.id);
-      const proof = events.find((e) => (e.event === 'accepted' || e.event === 'delivered') && e.id && e.message?.attachments?.some(
-        (a) => a.filename === sent.attachment.filename && a.size === sent.attachment.size && a['content-type']?.toLowerCase() === 'application/pdf',
-      ));
-      if (accepted && proof) return { ...sent, acceptedEventId: accepted.id!, attachmentEventId: proof.id!, delivered: events.some((e) => e.event === 'delivered') };
+      const acceptedEventId = events.find((e) => e.event === 'accepted' && e.id)?.id;
+      if (acceptedEventId) {
+        for (const event of events) {
+          if (!event.id || (event.event !== 'accepted' && event.event !== 'delivered')) continue;
+          const file = event.message?.attachments?.find((a) =>
+            a.filename === sent.attachment.filename && a['content-type']?.toLowerCase() === 'application/pdf',
+          );
+          // Mailgun's logged size can exceed the decoded PDF length. Compare decoded bytes at the inbox.
+          if (!file?.size || !Number.isSafeInteger(file.size) || file.size < 0) continue;
+          return {
+            ...sent, acceptedEventId, attachmentEventId: event.id, loggedAttachmentSize: file.size,
+            delivered: events.some((e) => e.event === 'delivered'),
+          };
+        }
+      }
       const remaining = deadline - Date.now();
       if (remaining <= 0) break;
       await delay(Math.min(remaining, options.pollMs ?? 3_000));
