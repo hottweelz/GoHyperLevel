@@ -40,6 +40,7 @@ import { viesCheck } from '../services/vies.js';
 import { mergeSettings } from './core.js';
 import { finaliseChecked, invoiceOut, sendInvoice } from './payments.js';
 import { ymdInTz } from '../core/time.js';
+import { invoiceCurrency, invoiceLocale, isInvoiceCurrency } from '../services/invoice-preferences.js';
 
 /**
  * GoBD-style invoicing on top of the invoices of modules/payments.ts: finalising (gap-free number, frozen content, snapshot
@@ -159,6 +160,18 @@ export function cleanInvoiceSettings(app: App, loc: string, b: Record<string, an
   const out: Record<string, any> = {};
   const cur = billingSettings(app, loc);
   for (const k of SETTING_STRINGS) if (b[k] !== undefined) out[k] = str(b[k], k, { max: k === 'footer' ? 400 : 150 });
+  if (b.invoice_language !== undefined) {
+    const language = String(b.invoice_language ?? '');
+    if (language && !['en-US', 'de-DE'].includes(language)) throw bad('Invoice language must be automatic, en-US or de-DE');
+    out.invoice_language = language;
+  }
+  if (b.default_currency !== undefined) {
+    const currency = String(b.default_currency ?? '').trim().toUpperCase();
+    if (currency && !isInvoiceCurrency(currency)) throw bad('Default invoice currency must be a supported ISO 4217 code or empty for automatic');
+    out.default_currency = currency;
+  }
+  if (b.email_subject !== undefined) out.email_subject = str(b.email_subject, 'Invoice email subject', { max: 200 });
+  if (b.email_body !== undefined) out.email_body = str(b.email_body, 'Invoice email body', { max: 10000 });
   if (b.vat_id !== undefined) {
     const v = String(b.vat_id ?? '').trim();
     if (v) {
@@ -360,12 +373,22 @@ export const invoicingModule: Module = {
     });
 
     // --- settings: seller data, tax defaults and the number ranges ------------------------------------------------------------------------
-    const settingsOut = (loc: string) => ({
-      settings: billingSettings(app, loc),
-      ranges: Object.fromEntries(RANGE_KEYS.map((k) => [k, { label: RANGE_LABELS[k], ...rangeStatus(app, loc, k) }])),
-      tax_modes: Object.entries(TAX_MODES).map(([key, m]) => ({ key, label: m.label, note: m.note, needs_buyer_vat: !!m.needsBuyerVat, needs_seller_vat: !!m.needsSellerVat })),
-      units: Object.entries(UNITS).map(([code, label]) => ({ code, label })),
-    });
+    const settingsOut = (loc: string) => {
+      const location = app.location(loc)!;
+      const settings = billingSettings(app, loc);
+      return {
+        settings: {
+          ...settings,
+          invoice_language: settings.invoice_language ?? '',
+          default_currency: settings.default_currency ?? '',
+          resolved_invoice_language: invoiceLocale(location),
+          resolved_default_currency: invoiceCurrency(location),
+        },
+        ranges: Object.fromEntries(RANGE_KEYS.map((k) => [k, { label: RANGE_LABELS[k], ...rangeStatus(app, loc, k) }])),
+        tax_modes: Object.entries(TAX_MODES).map(([key, m]) => ({ key, label: m.label, note: m.note, needs_buyer_vat: !!m.needsBuyerVat, needs_seller_vat: !!m.needsSellerVat })),
+        units: Object.entries(UNITS).map(([code, label]) => ({ code, label })),
+      };
+    };
     router.get('/api/invoice-settings', 'location', (ctx) => settingsOut(ctx.locationId));
     router.put('/api/invoice-settings', 'location', (ctx) => {
       const b = ctx.body ?? {};

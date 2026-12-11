@@ -6,7 +6,7 @@ import { sumByCurrency } from '../format';
 import { act, Badge, Check, CodeBox, confirmAsk, Empty, Field, Input, Link, Modal, navigate, PageHead, pressable, Select, Spinner, Tabs, Textarea, useLoad } from '../ui';
 import { MoreFields } from '../areas/fields';
 import { ProductBuyLink, StripeInvoiceBox, StripePaidBadge, StripeStatusBadge, useProductLinks, useStripePayments } from './Stripe';
-import { fmtNumber, useT } from '../i18n';
+import { fmtDate, fmtNumber, useT } from '../i18n';
 import { AuditBox, CreditNoteModal, DocsBox, FinaliseModal, LegalFields, LockBar, PaymentModal, PaymentsBox, StateBadge, StornoModal, TYPE_LABEL, fromCents, numberLabel, toCents, useInvoiceSettings } from './InvoiceLegal';
 
 /** The persisted status of a row that only carries it (children of a subscription template). */
@@ -94,7 +94,7 @@ export function Invoices() {
                     <StripePaidBadge p={stripePaid[i.id]} />
                   </td>
                   <td className="muted">{d(i.issued_at)}</td>
-                  <td className="muted">{i.kind === 'invoice' ? d(i.due_at) : '–'}</td>
+                  <td className="muted">{i.kind === 'invoice' ? (i.due_ymd ? fmtDate(new Date(`${i.due_ymd}T12:00:00`)) : d(i.due_at)) : '–'}</td>
                 </tr>
               ))}
             </tbody>
@@ -314,7 +314,7 @@ function InvoiceEditorFor({ id }: { id: string }) {
                     <th>{t('Position')}</th>
                     <th style={{ width: 80 }}>{t('Menge')}</th>
                     <th style={{ width: 96 }}>{t('Einheit')}</th>
-                    <th style={{ width: 110 }}>{t('Preis (€)')}</th>
+                    <th style={{ width: 110 }}>{t('Preis ({currency})', { currency: i.currency })}</th>
                     {mode === 'standard' && <th style={{ width: 84 }}>{t('USt %')}</th>}
                     <th style={{ width: 110, textAlign: 'right' }}>{t('Summe')}</th>
                     <th style={{ width: 30 }}></th>
@@ -359,12 +359,12 @@ function InvoiceEditorFor({ id }: { id: string }) {
                 <button className="btn small secondary" onClick={() => set({ items: [...i.items, { name: '', qty: sign, price_cents: 0, tax_rate: mode === 'standard' ? (i.items[0]?.tax_rate ?? 19) : 0 }] })}>
                   + {t('Position')}
                 </button>
-                {(products.data ?? []).length > 0 && (
+                {(products.data ?? []).some((p) => p.currency === i.currency) && (
                   <div style={{ width: 240 }}>
                     <Select
                       value=""
                       placeholder={`+ ${t('Produkt einfügen…')}`}
-                      options={products.data!.map((p) => [p.id, `${p.name} (${money(p.price_cents)})`])}
+                      options={products.data!.filter((p) => p.currency === i.currency).map((p) => [p.id, `${p.name} (${money(p.price_cents, p.currency)})`])}
                       onChange={(v) => {
                         const p = products.data!.find((x) => x.id === v);
                         if (p) set({ items: [...i.items, { name: p.name, description: p.description, qty: sign, price_cents: p.price_cents, tax_rate: mode === 'standard' ? (p.tax_rate ?? i.items[0]?.tax_rate ?? 19) : 0 }], payment_link: i.payment_link || p.payment_link });
@@ -457,7 +457,7 @@ function InvoiceEditorFor({ id }: { id: string }) {
           <div className="card" data-tour="invoice-side">
             {!isQuote && !isCredit && (
               <Field label={t('Fällig am')} hint={i.skonto ? t('Skonto: {percent} % bei Zahlung innerhalb von {days} Tagen', { percent: fmtRate(i.skonto.percent), days: i.skonto.days }) : undefined}>
-                <Input type="date" value={i.due_at?.slice(0, 10)} onChange={(v) => set({ due_at: v ? new Date(v).toISOString() : null })} disabled={metaLocked} />
+                <Input type="date" value={i.due_ymd || i.due_at?.slice(0, 10)} onChange={(v) => set({ due_at: v || null, due_ymd: v })} disabled={metaLocked} />
               </Field>
             )}
             <Field label={t('Hinweise auf dem Dokument')}>

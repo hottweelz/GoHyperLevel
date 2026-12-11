@@ -6,7 +6,7 @@ import { contactVars, getContact, logActivity } from '../services/contacts.js';
 import { auditLog, clip, deDate, limiter, money } from '../services/creator-kit.js';
 import { dunningPdf } from '../services/dunning-pdf.js';
 import { daysOverdue, deadlineOf, nextLevel, noticeAmounts, type DunningSettings, type InvSettings } from '../services/dunning-model.js';
-import { openCents, overdueBefore } from '../services/invoice-model.js';
+import { deYmd, invoiceDueYmd, openCents, overdueBefore } from '../services/invoice-model.js';
 import { sendToContact } from '../services/messaging.js';
 import { registerActions, registerTriggers, text as fill } from '../services/wfx-kit.js';
 
@@ -107,7 +107,7 @@ export const dunningInvoicesModule: Module = {
       const vars = {
         contact: contactVars(contact),
         location: app.location(loc),
-        invoice: { number: inv.number, total: money(inv.total_cents, inv.currency), date: deDate(inv.issued_at, tz), due: deDate(inv.due_at, tz), url: `${app.baseUrl()}/i/${inv.public_token}`, title: inv.title },
+        invoice: { number: inv.number, total: money(inv.total_cents, inv.currency), date: deDate(inv.issued_at, tz), due: deYmd(invoiceDueYmd(inv.due_at, tz)), url: `${app.baseUrl()}/i/${inv.public_token}`, title: inv.title },
         notice: {
           label: level.label,
           fee: money(n.fee_cents, n.currency),

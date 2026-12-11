@@ -58,9 +58,15 @@ export const NAMESPACES = {
   settings: {
     complete: true,
     // Mein Konto's panels from other files (sign-in methods, push, app devices, iPhone app, calendar connections)
-    files: ['pages/Settings.tsx', 'pages/SignInMethods.tsx', 'pages/PushSettings.tsx', 'ios/push-flow.ts', 'pages/MobileApp.tsx#AppDevices', 'ios/IosAppCard.tsx', 'ios/install.ts', 'pages/OAuthConnect.tsx#CalendarConnections,ConnectionCard'],
+    files: ['pages/Settings.tsx', 'pages/SignInMethods.tsx', 'pages/PushSettings.tsx', 'ios/push-flow.ts', 'pages/MobileApp.tsx#AppDevices', 'ios/IosAppCard.tsx', 'ios/install.ts', 'pages/OAuthConnect.tsx#CalendarConnections,ConnectionCard', 'pages/InvoiceSettings.tsx#InvoicePreferences'],
   },
   invoices: { complete: true, files: ['pages/Payments.tsx', 'pages/InvoiceLegal.tsx#StateBadge', 'pages/Stripe.tsx#StripeStatusBadge,StripePaidBadge'] },
+  // agency and customer integration catalogue: status summary, search, categories, setup links and guides
+  agencyScreens: { complete: true, files: ['pages/AgencyPlatform.tsx', 'pages/AgencyLists.tsx', 'pages/AgencyBanners.tsx', 'pages/CogneeAgency.tsx'] },
+  integrationData: { complete: true, server: true, files: [] },
+  integrations: { complete: true, files: ['pages/Integrations.tsx'] },
+  // Agency workspace shell and core clients, snapshots, domains, and branding paths.
+  agency: { complete: true, files: ['pages/Agency.tsx#AgencyHeader,DomainBadge,NewClient,Clients,Snapshots,Domains,BrandingSettings,Integrations'] },
   // Live-Zusammenarbeit überall (top bar, sidebar avatars, banners, the Canvas header's people)
   presence: { complete: true, files: ['presence/Presence.tsx', 'presence/canvas.tsx'] },
   // phase 2 – automations: list, editor (builder, trigger and step settings, action picker, conditions), runs, test run, versions, import, AI builder
@@ -195,6 +201,10 @@ export const CATALOGS: { [L in Exclude<Locale, typeof SOURCE_LOCALE>]: Partial<R
     calview: () => import('./en/calview'),
     settings: () => import('./en/settings'),
     invoices: () => import('./en/invoices'),
+    agencyScreens: () => import('./en/agency-screens'),
+    integrationData: () => import('./en/integration-data'),
+    integrations: () => import('./en/integrations'),
+    agency: () => import('./en/agency'),
     presence: () => import('./en/presence'),
     workflows: () => import('./en/workflows'),
     wfcanvas: () => import('./en/wfcanvas'),

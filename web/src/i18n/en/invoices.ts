@@ -84,6 +84,7 @@ export default {
   Menge: 'Qty',
   Einheit: 'Unit',
   'Preis (€)': 'Price (€)',
+  'Preis ({currency})': 'Price ({currency})',
   'USt %': 'VAT %',
   Summe: 'Total',
   'Position entfernen': 'Remove item',

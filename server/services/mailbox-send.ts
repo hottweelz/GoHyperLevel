@@ -2,7 +2,7 @@ import type { App } from '../core/app.js';
 import { HttpError, bad, notFound, str } from '../core/http.js';
 import { id, now } from '../core/util.js';
 import { getContact, logActivity, upsertContact } from './contacts.js';
-import { getOrCreateConversation } from './messaging.js';
+import { getOrCreateConversation, type OutMail } from './messaging.js';
 import { EMAIL, MailError, appendReference, canSend, composeBody, newMessageId, oneLine, parseAddresses, replySubject, sameAddress, withSignature, type MailAddress, type OutgoingMail, type SentRef } from './mailbox-kit.js';
 import { apiFor, externalId, getMap, getMailbox, refreshPreview, saveMap, type MailboxRow, type MapRow } from './mailbox-sync.js';
 
@@ -265,10 +265,17 @@ export async function sendMail(app: App, mb: MailboxRow, actor: Actor, input: Ma
 }
 
 /** Plain send for workflows and the sub-account's own composer (provider "Verbundenes Postfach"): no conversation record here – the caller keeps it. */
-export async function sendRaw(app: App, mb: MailboxRow, mail: { to: string; subject: string; html: string; text: string; replyTo?: string }): Promise<{ providerId: string }> {
+export async function sendRaw(app: App, mb: MailboxRow, mail: Pick<OutMail, 'to' | 'subject' | 'html' | 'text' | 'replyTo' | 'attachments'>): Promise<{ providerId: string }> {
   needSend(mb);
   const to = addresses(mail.to, 'An');
   if (!to.length) throw bad('Empfänger fehlt');
+  // Reuse the mailbox's filename, base64 and aggregate-size checks for the workflow transport.
+  // Text/XML attachments arrive as UTF-8; binary attachments arrive as base64 in OutMail.
+  const attachments = attachmentsOf(mail.attachments?.map((a) => ({
+    filename: a.filename,
+    content_base64: Buffer.from(a.content, a.encoding === 'base64' ? 'base64' : 'utf8').toString('base64'),
+    content_type: a.contentType,
+  })));
   const ref = await apiFor(app, mb).send({
     from: { email: own(mb), name: '' },
     to,
@@ -278,7 +285,7 @@ export async function sendRaw(app: App, mb: MailboxRow, mail: { to: string; subj
     subject: mail.subject,
     text: mail.text,
     html: mail.html,
-    attachments: [],
+    attachments,
     messageId: mb.provider === 'google' ? newMessageId(own(mb)) : undefined,
   });
   return { providerId: ref.internetId ? `<${ref.internetId}>` : ref.id };

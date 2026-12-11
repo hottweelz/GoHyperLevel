@@ -17,7 +17,7 @@ const TONE_STYLE: Record<string, { bg: string; line: string }> = {
 
 /** The banners the agency shows in this sub-account (at most three, newest first). */
 export function ShellBanners() {
-  const t = useT('gaps');
+  const t = useT('agencyScreens');
   const list = useLoad(() => api.get<any[]>('/api/agency-banners/active').catch(() => []), []);
   const [hidden, setHidden] = useState<string[]>([]);
   const items = (list.data ?? []).filter((b) => !hidden.includes(b.id));
@@ -53,7 +53,7 @@ const empty = { title: '', message: '', link_url: '', link_label: '', tone: 'inf
 const toLocal = (iso?: string | null) => (iso ? new Date(new Date(iso).getTime() - new Date(iso).getTimezoneOffset() * 60_000).toISOString().slice(0, 16) : '');
 
 export function AgencyBannersCard() {
-  const t = useT('gaps');
+  const t = useT('agencyScreens');
   const list = useLoad(() => api.get<any[]>('/api/agency/banners'), []);
   const locs = useLoad(() => api.get<any[]>('/api/locations').catch(() => []), []);
   const [edit, setEdit] = useState<(typeof empty & { id?: string }) | null>(null);

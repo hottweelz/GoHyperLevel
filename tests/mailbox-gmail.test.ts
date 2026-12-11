@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { daysAgo, boot, box, connect, maps, msgs, settle, syncNow, type T } from './mailbox-helpers.js';
 import type { MailFake } from './mailbox-fakes.js';
 import { openSecret } from '../server/core/secrets.js';
+import { sendToContact } from '../server/services/messaging.js';
 
 /**
  * Native Gmail mailbox with a fake Gmail API: OAuth connect, first import (window, labels, flags, drafts,
@@ -562,6 +563,34 @@ describe('the sub-account setting "Verbundenes Postfach" for workflow e-mails', 
     await syncNow(t, mb);
     expect(msgs(t, 'contact_id = ?', c.id)).toHaveLength(1);
     expect(maps(t, mb).find((x) => x.internet_id === raw.messageId)).toMatchObject({ message_id: stored[0].id, folder: 'sent' });
+  });
+
+  it('preserves text XML and binary PDF attachments through the mailbox email transport', async () => {
+    await t.api.patch('/api/location', { settings: { email: { provider: 'mailbox', mailbox_id: mb, fromEmail: 'egal@x.de' } } });
+    const c = (await t.api.post('/api/contacts', { first_name: 'Max', last_name: 'Test', email: 'max@kunde.example' })).data;
+    const pdf = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x00, 0xff, 0x0a]);
+    const xml = '<?xml version="1.0" encoding="UTF-8"?><Invoice>Grüße</Invoice>';
+    const result = await sendToContact(t.app, locA, {
+      contactId: c.id,
+      channel: 'email',
+      subject: 'Rechnung',
+      body: 'Anbei die Rechnung.',
+      source: 'Rechnung',
+      purpose: 'transactional',
+      ignoreDnd: true,
+      attachments: [
+        { filename: 'invoice.pdf', content: pdf.toString('base64'), contentType: 'application/pdf', encoding: 'base64' },
+        { filename: 'invoice.xml', content: xml, contentType: 'application/xml' },
+      ],
+    });
+    expect(result.status).toBe('sent');
+    const sent = fake.g.sentRaw.at(-1)!.parsed;
+    expect(sent.attachments.map((a: any) => [a.filename, a.type])).toEqual([
+      ['invoice.pdf', 'application/pdf'],
+      ['invoice.xml', 'application/xml'],
+    ]);
+    expect(sent.attachments[0].content).toEqual(pdf);
+    expect(sent.attachments[1].content.toString('utf8')).toBe(xml);
   });
 
   it('says what is missing instead of sending when no (valid) mailbox is chosen', async () => {

@@ -2,6 +2,7 @@ import { createVerify } from 'node:crypto';
 import { simpleParser } from 'mailparser';
 import { hmac, readJson, safeEqual, sha256hex, type DeliveryEvent, type FetchLike } from './channel-kit.js';
 import { htmlToText } from './email-render.js';
+import type { OutMail } from './messaging.js';
 
 /**
  * Transactional email APIs (Resend, Postmark, Amazon SES, Brevo, Mailgun): sending, a connection
@@ -96,6 +97,7 @@ export interface Outgoing {
   replyTo?: string;
   /** Extra headers such as List-Unsubscribe (RFC 8058). */
   headers?: Record<string, string>;
+  attachments?: OutMail['attachments'];
 }
 
 const T = () => AbortSignal.timeout(20_000);
@@ -109,6 +111,13 @@ const fromHeader = (name: string | undefined, email: string, encode = false) => 
 const mailgunHost = (c: MailCreds) => (c.config.region === 'us' ? 'api.mailgun.net' : 'api.eu.mailgun.net');
 const sesHost = (c: MailCreds) => `email.${c.config.region}.amazonaws.com`;
 const stripId = (s: unknown) => String(s ?? '').trim().replace(/^<|>$/g, '');
+type OutgoingAttachment = NonNullable<Outgoing['attachments']>[number];
+const attachmentBytes = (a: OutgoingAttachment) =>
+  Buffer.from(a.content, a.encoding === 'base64' ? 'base64' : 'utf8');
+const encodedAttachments = (attachments: Outgoing['attachments']) => attachments?.map((a) => ({
+  filename: a.filename,
+  content: attachmentBytes(a).toString('base64'),
+}));
 
 // --- AWS Signature Version 4 ---------------------------------------------------------------
 
@@ -157,7 +166,7 @@ export async function sendMail(p: MailProvider, c: MailCreds, m: Outgoing, fetch
       const r = await fetcher('https://api.resend.com/emails', {
         method: 'POST',
         headers: { ...json, authorization: `Bearer ${c.secrets.api_key}` },
-        body: JSON.stringify({ from: fromHeader(m.fromName, m.fromEmail), to: [m.to], subject: m.subject, html: m.html, text: m.text, ...(m.replyTo ? { reply_to: m.replyTo } : {}), ...(m.headers ? { headers: m.headers } : {}) }),
+        body: JSON.stringify({ from: fromHeader(m.fromName, m.fromEmail), to: [m.to], subject: m.subject, html: m.html, text: m.text, ...(m.replyTo ? { reply_to: m.replyTo } : {}), ...(m.headers ? { headers: m.headers } : {}), ...(m.attachments?.length ? { attachments: encodedAttachments(m.attachments) } : {}) }),
         signal: T(),
       });
       const j = await readJson(r, 'Resend');
@@ -167,7 +176,7 @@ export async function sendMail(p: MailProvider, c: MailCreds, m: Outgoing, fetch
       const r = await fetcher('https://api.postmarkapp.com/email', {
         method: 'POST',
         headers: { ...json, 'x-postmark-server-token': c.secrets.server_token },
-        body: JSON.stringify({ From: fromHeader(m.fromName, m.fromEmail), To: m.to, Subject: m.subject, HtmlBody: m.html, TextBody: m.text, ReplyTo: m.replyTo || undefined, MessageStream: c.config.message_stream || 'outbound', ...(m.headers ? { Headers: Object.entries(m.headers).map(([Name, Value]) => ({ Name, Value })) } : {}) }),
+        body: JSON.stringify({ From: fromHeader(m.fromName, m.fromEmail), To: m.to, Subject: m.subject, HtmlBody: m.html, TextBody: m.text, ReplyTo: m.replyTo || undefined, MessageStream: c.config.message_stream || 'outbound', ...(m.headers ? { Headers: Object.entries(m.headers).map(([Name, Value]) => ({ Name, Value })) } : {}), ...(m.attachments?.length ? { Attachments: m.attachments.map((a) => ({ Name: a.filename, Content: attachmentBytes(a).toString('base64'), ContentType: a.contentType })) } : {}) }),
         signal: T(),
       });
       const j = await readJson(r, 'Postmark', (x) => x?.Message);
@@ -179,7 +188,7 @@ export async function sendMail(p: MailProvider, c: MailCreds, m: Outgoing, fetch
         FromEmailAddress: fromHeader(m.fromName, m.fromEmail, true),
         Destination: { ToAddresses: [m.to] },
         ...(m.replyTo ? { ReplyToAddresses: [m.replyTo] } : {}),
-        Content: { Simple: { Subject: { Data: m.subject, Charset: 'UTF-8' }, Body: { Html: { Data: m.html, Charset: 'UTF-8' }, Text: { Data: m.text, Charset: 'UTF-8' } }, ...(m.headers ? { Headers: Object.entries(m.headers).map(([Name, Value]) => ({ Name, Value })) } : {}) } },
+        Content: { Simple: { Subject: { Data: m.subject, Charset: 'UTF-8' }, Body: { Html: { Data: m.html, Charset: 'UTF-8' }, Text: { Data: m.text, Charset: 'UTF-8' } }, ...(m.headers ? { Headers: Object.entries(m.headers).map(([Name, Value]) => ({ Name, Value })) } : {}), ...(m.attachments?.length ? { Attachments: m.attachments.map((a) => ({ FileName: a.filename, RawContent: attachmentBytes(a).toString('base64'), ContentType: a.contentType, ContentDisposition: 'ATTACHMENT', ContentTransferEncoding: 'BASE64' })) } : {}) } },
         ...(c.config.configuration_set ? { ConfigurationSetName: c.config.configuration_set } : {}),
       });
       const j = await ses(fetcher, c, 'POST', '/v2/email/outbound-emails', body);
@@ -189,20 +198,22 @@ export async function sendMail(p: MailProvider, c: MailCreds, m: Outgoing, fetch
       const r = await fetcher('https://api.brevo.com/v3/smtp/email', {
         method: 'POST',
         headers: { ...json, 'api-key': c.secrets.api_key },
-        body: JSON.stringify({ sender: { email: m.fromEmail, ...(m.fromName ? { name: m.fromName } : {}) }, to: [{ email: m.to }], subject: m.subject, htmlContent: m.html, textContent: m.text, ...(m.replyTo ? { replyTo: { email: m.replyTo } } : {}), ...(m.headers ? { headers: m.headers } : {}) }),
+        body: JSON.stringify({ sender: { email: m.fromEmail, ...(m.fromName ? { name: m.fromName } : {}) }, to: [{ email: m.to }], subject: m.subject, htmlContent: m.html, textContent: m.text, ...(m.replyTo ? { replyTo: { email: m.replyTo } } : {}), ...(m.headers ? { headers: m.headers } : {}), ...(m.attachments?.length ? { attachment: m.attachments.map((a) => ({ name: a.filename, content: attachmentBytes(a).toString('base64') })) } : {}) }),
         signal: T(),
       });
       const j = await readJson(r, 'Brevo');
       return { providerId: stripId(j.messageId) };
     }
     case 'mailgun': {
-      const form = new URLSearchParams({ from: fromHeader(m.fromName, m.fromEmail), to: m.to, subject: m.subject, text: m.text, html: m.html });
+      const form = new FormData();
+      for (const [key, value] of Object.entries({ from: fromHeader(m.fromName, m.fromEmail), to: m.to, subject: m.subject, text: m.text, html: m.html })) form.set(key, value);
       if (m.replyTo) form.set('h:Reply-To', m.replyTo);
       for (const [k, v] of Object.entries(m.headers ?? {})) form.set(`h:${k}`, v);
+      for (const a of m.attachments ?? []) form.append('attachment', new Blob([attachmentBytes(a)], { type: a.contentType }), a.filename);
       const r = await fetcher(`https://${mailgunHost(c)}/v3/${encodeURIComponent(c.config.domain)}/messages`, {
         method: 'POST',
-        headers: { authorization: `Basic ${Buffer.from(`api:${c.secrets.api_key}`).toString('base64')}`, 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
-        body: form.toString(),
+        headers: { authorization: `Basic ${Buffer.from(`api:${c.secrets.api_key}`).toString('base64')}`, accept: 'application/json' },
+        body: form,
         signal: T(),
       });
       const j = await readJson(r, 'Mailgun');

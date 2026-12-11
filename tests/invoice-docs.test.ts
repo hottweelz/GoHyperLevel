@@ -79,7 +79,7 @@ describe('PDF', () => {
 describe('mail with the PDF (and the XRechnung)', () => {
   it('attaches the PDF to the invoice mail, archives it, and the mail names the number', async () => {
     mails.length = 0;
-    const d = (await t.api.post('/api/invoices', { contact_id: contactId, items: [item(8000)], title: 'Beratung' })).data;
+    const d = (await t.api.post('/api/invoices', { contact_id: contactId, items: [item(8000)], title: 'Beratung', due_at: '2026-12-11' })).data;
     const r = await t.api.post(`/api/invoices/${d.id}/send`, {});
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     expect(r.data).toMatchObject({ status: 'sent', locked: true });
@@ -88,11 +88,16 @@ describe('mail with the PDF (and the XRechnung)', () => {
     const m = mails[0];
     expect(m.subject).toBe(`Rechnung ${r.data.number} von Testfirma`);
     expect(m.text).toContain(r.data.number);
+    expect(m.text).toContain('Fällig am: 11.12.2026');
+    const page = await (await t.api.raw(`/i/${d.public_token}`)).text();
+    expect(page).toContain('PDF herunterladen');
+    expect(page).toContain('11.12.2026');
     expect(m.attachments).toHaveLength(1);
     const a = m.attachments[0];
     expect(a).toMatchObject({ filename: `Rechnung-${r.data.number}.pdf`, contentType: 'application/pdf', encoding: 'base64' });
     const bytes = Buffer.from(a.content, 'base64');
     expect(bytes.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(bytes.toString('latin1')).toContain('11.12.2026');
     // what was sent is in the archive, with its SHA-256
     const docs = (await t.api.get(`/api/invoices/${d.id}/documents`)).data;
     expect(docs).toHaveLength(1);

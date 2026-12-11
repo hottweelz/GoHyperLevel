@@ -46,6 +46,8 @@ export interface BankInfo {
 /** Everything that is frozen when an invoice is finalised (plus the two fields that stay editable: notes and due date). */
 export interface DocSnapshot {
   v: 1;
+  /** Older snapshots render in German. Keep this field optional to preserve their hashes. */
+  locale?: 'en-US' | 'de-DE';
   kind: 'invoice' | 'credit_note' | 'estimate';
   inv_type: InvType;
   credit_type: CreditType | '';

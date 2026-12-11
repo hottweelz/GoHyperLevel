@@ -167,8 +167,8 @@ export function openCents(inv: { total_cents: number; deducted_cents?: number | 
  */
 export function daysOverdue(dueAt: string | Date | null | undefined, at: Date = new Date(), tz = 'Europe/Berlin'): number {
   if (!dueAt) return 0;
-  const d = calendarDaysBetween(dueAt, at, tz);
-  return Number.isFinite(d) ? Math.max(0, d) : 0;
+  if (!Number.isFinite(new Date(dueAt).getTime()) || !Number.isFinite(at.getTime())) return 0;
+  return Math.max(0, daysBetweenYmd(invoiceDueYmd(dueAt, tz), ymdInTz(at, tz)));
 }
 
 /**
@@ -179,6 +179,20 @@ export function calendarDaysBetween(from: string | Date, to: Date = new Date(), 
   const a = new Date(from);
   if (!Number.isFinite(a.getTime()) || !Number.isFinite(to.getTime())) return NaN;
   return daysBetweenYmd(ymdInTz(a, tz), ymdInTz(to, tz));
+}
+
+/**
+ * The invoice due date is a calendar date. Older clients stored it as UTC midnight; keep that date literal
+ * instead of converting it to the previous day in western time zones. Other timestamps remain instants.
+ */
+export function invoiceDueYmd(value: string | Date | null | undefined, tz = 'Europe/Berlin'): string {
+  if (!value || (value instanceof Date && !Number.isFinite(value.getTime()))) return '';
+  const raw = value instanceof Date ? value.toISOString() : value;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  const legacyMidnight = /^(\d{4}-\d{2}-\d{2})T00:00:00(?:\.000)?Z$/.exec(raw);
+  if (legacyMidnight) return legacyMidnight[1];
+  const instant = new Date(raw);
+  return Number.isFinite(instant.getTime()) ? ymdInTz(instant, tz) : '';
 }
 
 /** The instant before which a due date lies when the invoice is at least `days` (≥ 1) calendar days overdue at `at`: `due_at < overdueBefore(…)`. */

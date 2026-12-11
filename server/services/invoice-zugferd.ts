@@ -4,7 +4,7 @@ import { ciiXml } from './einvoice-cii.js';
 import { buildEInvoice, type DocSnapshot } from './einvoice-model.js';
 import { validateEInvoice, type ValidationResult } from './einvoice-validate.js';
 import type { Inv } from './invoice-flow.js';
-import { docTitle } from './invoice-model.js';
+import { documentTitle, isEnglishInvoice } from './invoice-presentation.js';
 import { invoicePdfOf, pdfFilename } from './invoice-render.js';
 import { FX_PROFILES, makeHybridPdf, readEmbeddedFiles, type FxProfile } from './zugferd-pdf.js';
 
@@ -26,7 +26,7 @@ export interface ZugferdOut {
   doc: DocSnapshot;
 }
 
-export const zugferdFilename = (doc: Pick<DocSnapshot, 'kind' | 'inv_type' | 'credit_type' | 'number'>, profile: FxProfile) => pdfFilename(doc).replace(/\.pdf$/, profile === 'xrechnung' ? '-zugferd-xrechnung.pdf' : '-zugferd.pdf');
+export const zugferdFilename = (doc: Pick<DocSnapshot, 'kind' | 'inv_type' | 'credit_type' | 'number' | 'locale'>, profile: FxProfile) => pdfFilename(doc).replace(/\.pdf$/, profile === 'xrechnung' ? '-zugferd-xrechnung.pdf' : '-zugferd.pdf');
 
 /** The CII of the profile (refuses like the XRechnung when information is missing or a rule fails). */
 export function zugferdXml(doc: DocSnapshot, profile: FxProfile): { xml: string; validation: ValidationResult } {
@@ -45,15 +45,15 @@ export function zugferdOf(app: App, inv: Inv, profile: FxProfile = 'en16931'): Z
   const doc = base.doc;
   const { xml, validation } = zugferdXml(doc, profile);
   const fx = FX_PROFILES[profile];
-  const title = `${docTitle(doc)} ${doc.number}`;
+  const title = `${documentTitle(doc)} ${doc.number}`;
   const pdf = makeHybridPdf(base.pdf, {
     xml,
     profile,
     meta: {
       title,
       author: doc.seller.name || 'HyperLevel',
-      subject: `${title} an ${doc.buyer.company || doc.buyer.name || 'Kunde'}`,
-      creator: 'HyperLevel Rechnungen',
+      subject: `${title} ${isEnglishInvoice(doc) ? 'to' : 'an'} ${doc.buyer.company || doc.buyer.name || (isEnglishInvoice(doc) ? 'Customer' : 'Kunde')}`,
+      creator: isEnglishInvoice(doc) ? 'HyperLevel Invoices' : 'HyperLevel Rechnungen',
       producer: `HyperLevel (ZUGFeRD 2.3 / Factur-X 1.07, ${fx.conformance})`,
       date: String(inv.finalised_at),
     },

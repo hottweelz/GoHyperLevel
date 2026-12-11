@@ -2,6 +2,7 @@ import { createSign, generateKeyPairSync } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startTestApp } from './helpers.js';
 import { parseBrevo, parseMailgun, parseMultipart, parsePostmark, parseResend, parseSesMessage, sigV4, signMailgun, signSvix, snsStringToSign, verifyMailgun, verifySvix } from '../server/services/email-providers.js';
+import { sendToContact } from '../server/services/messaging.js';
 
 const RESEND_SECRET = `whsec_${Buffer.from('resend-signing-secret-1234').toString('base64')}`;
 const MAILGUN_KEY = 'key-mailgun-signing-0123456789abcdef';
@@ -9,19 +10,34 @@ const { publicKey: snsPublic, privateKey: snsPrivate } = generateKeyPairSync('rs
 const SNS_CERT_URL = 'https://sns.eu-central-1.amazonaws.com/SimpleNotificationService-abc.pem';
 const calls: { url: string; method: string; body: any; headers: Record<string, string> }[] = [];
 let n = 0;
+let failNextSend = false;
 
 const json = (d: any, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json' } });
 const fake = async (input: string, init: RequestInit = {}) => {
   const url = String(input);
   const headers = Object.fromEntries(Object.entries((init.headers as Record<string, string>) ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]));
-  const raw = init.body ? String(init.body) : '';
+  let raw = init.body ? String(init.body) : '';
   let body: any = raw;
-  try {
-    body = raw ? JSON.parse(raw) : undefined;
-  } catch {
-    body = Object.fromEntries(new URLSearchParams(raw));
+  if (init.body instanceof FormData) {
+    body = {};
+    for (const [key, value] of init.body.entries()) {
+      if (value instanceof Blob) {
+        const files = body[key] ??= [];
+        files.push({ name: value.name, contentType: value.type, content: Buffer.from(await value.arrayBuffer()).toString('base64') });
+      } else body[key] = value;
+    }
+  } else {
+    try {
+      body = raw ? JSON.parse(raw) : undefined;
+    } catch {
+      body = Object.fromEntries(new URLSearchParams(raw));
+    }
   }
   calls.push({ url, method: init.method ?? 'GET', body, headers });
+  if (failNextSend && ['/emails', '/email', '/outbound-emails', '/smtp/email', '/messages'].some((path) => new URL(url).pathname.endsWith(path))) {
+    failNextSend = false;
+    return json({ message: 'provider rejected attachment' }, 400);
+  }
   if (url === SNS_CERT_URL) return new Response(snsPublic.export({ type: 'spki', format: 'pem' }) as string, { status: 200 });
   if (url.startsWith('https://sns.eu-central-1.amazonaws.com/?Action=ConfirmSubscription')) return new Response('<ok/>', { status: 200 });
   if (url === 'https://api.resend.com/emails') return headers.authorization === 'Bearer re_test_123456789' ? json({ id: `re-${++n}` }) : json({ message: 'API key is invalid' }, 401);
@@ -153,6 +169,34 @@ describe('email providers: settings, sending, delivery reports, inbound', () => 
     expect(t.app.db.get('SELECT dnd FROM contacts WHERE id = ?', contactId).dnd).toBe(1);
     expect(bounced).toMatchObject({ contactId, messageId: m.id });
     t.app.db.run('UPDATE contacts SET dnd = 0 WHERE id = ?', contactId);
+  });
+
+  it('carries PDF bytes from sendToContact into every API provider request', async () => {
+    const pdf = Buffer.from('%PDF-1.7\nfixture bytes\n%%EOF');
+    const attachment = { filename: 'invoice.pdf', content: pdf.toString('base64'), contentType: 'application/pdf', encoding: 'base64' as const };
+    const cases = [
+      { provider: 'resend', config: { api_key: 're_test_123456789' }, expected: (b: any) => b.attachments?.[0]?.content },
+      { provider: 'postmark', config: { server_token: 'pm-server-token-0000000000' }, expected: (b: any) => b.Attachments?.[0]?.Content },
+      { provider: 'ses', config: { access_key_id: 'AKIAIOSFODNN7EXAMPLE', secret_access_key: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY', region: 'eu-central-1' }, expected: (b: any) => b.Content?.Simple?.Attachments?.[0]?.RawContent },
+      { provider: 'brevo', config: { api_key: 'xkeysib-0123456789abcdef0123456789' }, expected: (b: any) => b.attachment?.[0]?.content },
+      { provider: 'mailgun', config: { api_key: 'key-0123456789abcdef0123', domain: 'mg.example.com', region: 'eu' }, expected: (b: any) => b.attachment?.[0]?.content },
+    ];
+    for (const c of cases) {
+      const activated = await t.api.put(`/api/settings/channels/mail/${c.provider}`, { ...c.config, fromName: 'Malerei Paul', fromEmail: 'info@example.com', activate: true });
+      expect(activated.status).toBe(200);
+      const sent = await sendToContact(t.app, loc, { contactId, channel: 'email', subject: 'Invoice', body: 'PDF attached', source: 'Rechnung', ignoreDnd: true, attachments: [attachment] });
+      expect(sent.status).toBe('sent');
+      const request = calls.at(-1)!;
+      expect(c.expected(request.body)).toBe(pdf.toString('base64'));
+      if (c.provider === 'mailgun') {
+        expect(request.headers['content-type']).toBeUndefined(); // Fetch adds the multipart boundary.
+        expect(request.body.attachment[0]).toMatchObject({ name: 'invoice.pdf', contentType: 'application/pdf' });
+      }
+    }
+    failNextSend = true;
+    const failed = await sendToContact(t.app, loc, { contactId, channel: 'email', subject: 'Invoice', body: 'PDF attached', source: 'Rechnung', ignoreDnd: true, attachments: [attachment] });
+    expect(failed.status).toBe('failed');
+    expect(failed.error).toContain('provider rejected attachment');
   });
 
   it('Postmark: sends, delivery + spam complaint, inbound mail', async () => {

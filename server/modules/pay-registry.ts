@@ -5,6 +5,7 @@ import { publicPage } from '../core/page.js';
 import { escapeHtml } from '../core/template.js';
 import { centsToMoney, normalizeEmail, now } from '../core/util.js';
 import { getContact } from '../services/contacts.js';
+import type { DocSnapshot } from '../services/einvoice-model.js';
 import { openCents } from '../services/invoice-model.js';
 import { MOLLIE_METHODS, isMollieKey, mollieApi, mollieProvider, paymentState, testMollie } from '../services/pay-mollie.js';
 import { PAYPAL_EVENTS, captureOrder, paypalProvider, testPaypal, verifyPaypalWebhook } from '../services/pay-paypal.js';
@@ -434,19 +435,25 @@ ${gift ? `<form method="post" action="/pay/${s.id}/gift" style="margin:16px 0"><
     const inProgress = (inv: any) =>
       !!db.get(`SELECT 1 AS x FROM pay_sessions WHERE location_id = ? AND purpose = 'invoice' AND ref_id = ? AND status = 'pending' LIMIT 1`, inv.location_id, inv.id) ||
       !!db.get(`SELECT 1 AS x FROM stripe_checkouts WHERE invoice_id = ? AND status = 'pending' AND created_at > ? LIMIT 1`, inv.id, new Date(Date.now() - 21 * 864e5).toISOString());
-    const prevPayHtml = app.services.invoicePayHtml as ((inv: any) => string) | undefined;
-    app.services.invoicePayHtml = (inv: any) => {
-      const base = prevPayHtml?.(inv) ?? '';
+    const prevPayHtml = app.services.invoicePayHtml as ((inv: any, locale?: DocSnapshot['locale']) => string) | undefined;
+    app.services.invoicePayHtml = (inv: any, locale?: DocSnapshot['locale']) => {
+      const english = locale === 'en-US';
+      const base = prevPayHtml?.(inv, locale) ?? '';
       if (!payable(inv) || inProgress(inv)) return base;
       const extra = others(inv.location_id);
       const gift = giftActive(inv.location_id);
       if (!extra.length && !gift && base) return base;
       if (!extra.length && !gift && !readyProviders(app, inv.location_id).length) return base;
       const what = [...(base ? [] : readyProviders(app, inv.location_id).filter((p) => p.id === 'stripe')), ...extra].map((p) => p.label);
-      const label = base ? `Mit ${[...what, ...(gift ? ['Gutschein'] : [])].join(', ').replace(/, ([^,]*)$/, ' oder $1')} bezahlen` : 'Jetzt online bezahlen';
+      const options = [...what, ...(gift ? [english ? 'gift card' : 'Gutschein'] : [])];
+      const names = new Intl.ListFormat(locale ?? 'de-DE', { type: 'disjunction' }).format(options);
+      const label = english ? (base ? `Pay with ${names}` : 'Pay online now') : (base ? `Mit ${names} bezahlen` : 'Jetzt online bezahlen');
+      const methodNames: Record<string, string> = { Kreditkarte: 'Credit card', 'SEPA-Überweisung': 'SEPA bank transfer', 'PayPal (über Mollie)': 'PayPal (via Mollie)', 'Später bezahlen': 'Pay later' };
+      const methods = extra.flatMap((p) => p.methods(app, inv.location_id)).map((m) => english ? methodNames[m] ?? m : m);
+      if (gift) methods.push(english ? 'Redeem a gift card' : 'Gutschein einlösen');
       return `${base}<form method="post" action="/i/${encodeURIComponent(inv.public_token)}/pay-options" class="noprint" style="margin:0 0 14px">
       <button type="submit" class="${base ? 'btn secondary' : ''}" style="width:100%;max-width:420px">${escapeHtml(label)}</button>
-      <div class="muted" style="font-size:12px;margin-top:6px">${escapeHtml([...extra.flatMap((p) => p.methods(app, inv.location_id)), ...(gift ? ['Gutschein einlösen'] : [])].join(' · '))}</div></form>`;
+      <div class="muted" style="font-size:12px;margin-top:6px">${escapeHtml(methods.join(' · '))}</div></form>`;
     };
     router.post('/i/:token/pay-options', 'public', (ctx) => {
       const inv = parseJson(db.get<any>('SELECT * FROM invoices WHERE public_token = ?', ctx.params.token), ['items']);

@@ -209,7 +209,7 @@ export const OPS_TOOLS: Tool[] = [
         contact_id: { type: 'string' },
         title: { type: 'string' },
         items: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, qty: { type: 'number' }, price_cents: { type: 'number' }, tax_rate: { type: 'number' }, description: { type: 'string' } }, required: ['name'] } },
-        currency: { type: 'string', description: 'ISO-Code, Standard EUR' },
+        currency: { type: 'string', description: 'Optionaler ISO-4217-Code. Ohne Angabe gilt die Standardwährung des Sub-Accounts.' },
         notes: { type: 'string' },
       },
       ['items'],

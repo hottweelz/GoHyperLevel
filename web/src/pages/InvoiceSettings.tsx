@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
-import { Check, Field, Input, Select, Spinner, act, confirmAsk, useLoad } from '../ui';
+import { Check, Field, Input, Select, Spinner, Textarea, act, confirmAsk, useLoad } from '../ui';
 import { MoreFields, SimpleOnly } from '../areas/fields';
+import { useT } from '../i18n';
 
 /**
  * Settings → Rechnungen: who sends the invoice (the mandatory seller data), bank, tax defaults, the checks before finalising,
@@ -14,7 +15,31 @@ type Range = { label: string; prefix: string; with_year: boolean; year_reset: bo
 
 const exampleOf = (r: { prefix: string; with_year: boolean; digits: number }, n: number) => `${r.prefix}${r.with_year ? `${new Date().getFullYear()}-` : ''}${r.digits > 0 ? String(n).padStart(r.digits, '0') : n}`;
 
+export function InvoicePreferences({ s, set }: { s: any; set: (patch: any) => void }) {
+  const t = useT('settings');
+  return (
+    <div className="card" style={{ marginTop: 12 }}>
+      <h3 style={{ marginTop: 0, marginBottom: 8 }}>{t('Sprache und Währung für Rechnungen')}</h3>
+      <div className="grid2">
+        <Field label={t('Rechnungssprache')}>
+          <Select value={s.invoice_language ?? ''} onChange={(v) => set({ invoice_language: v })} options={[['', t('Automatisch')], ['de-DE', t('Deutsch (Deutschland)')], ['en-US', t('Englisch (USA)')]]} />
+        </Field>
+        <Field label={t('Standardwährung für Rechnungen')} hint={t('Leer lassen, um die Währung automatisch zu wählen.')}>
+          <Input value={s.default_currency ?? ''} onChange={(v) => set({ default_currency: v.toUpperCase() })} placeholder={s.resolved_default_currency ?? 'EUR'} maxLength={3} />
+        </Field>
+      </div>
+      <Field label={t('Betreff der Rechnungs-E-Mail')} hint={t('Leer lassen, um den Standardbetreff für die gewählte Rechnungssprache zu verwenden.')}>
+        <Input value={s.email_subject ?? ''} onChange={(v) => set({ email_subject: v })} maxLength={200} />
+      </Field>
+      <Field label={t('Text der Rechnungs-E-Mail')} hint={t('Leer lassen, um den Standardtext für die gewählte Rechnungssprache zu verwenden.')}>
+        <Textarea value={s.email_body ?? ''} onChange={(v) => set({ email_body: v })} rows={6} />
+      </Field>
+    </div>
+  );
+}
+
 export function InvoiceSettings() {
+  const t = useT('settings');
   const cfg = useLoad(() => api.get<any>('/api/invoice-settings'), []);
   const [s, setS] = useState<any>();
   const [ranges, setRanges] = useState<Record<string, any>>({});
@@ -40,7 +65,7 @@ export function InvoiceSettings() {
         }),
       ),
     };
-    const r = await act(() => api.put<any>('/api/invoice-settings', body), 'Gespeichert');
+    const r = await act(() => api.put<any>('/api/invoice-settings', body), t('Gespeichert'));
     if (r) cfg.setData(r);
   };
 
@@ -90,6 +115,8 @@ export function InvoiceSettings() {
         </Field>
         </MoreFields>
       </div>
+
+      <InvoicePreferences s={s} set={set} />
 
       <div className="card" style={{ marginTop: 12 }}>
         <h3 style={{ marginTop: 0, marginBottom: 8 }}>Bank</h3>
@@ -200,7 +227,7 @@ export function InvoiceSettings() {
             void save();
           }}
         >
-          Speichern
+          {t('Speichern')}
         </button>
       </div>
     </div>

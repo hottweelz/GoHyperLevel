@@ -136,7 +136,7 @@ export const emailProvidersModule: Module = {
       const cfg = loc.settings.email ?? {};
       const fromEmail = String(cfg.fromEmail ?? '').trim();
       if (!fromEmail) throw new Error(`Absender-E-Mail fehlt (${SETTINGS})`);
-      const r = await sendMail(p, mailCreds(a), { fromEmail, fromName: mail.fromName || cfg.fromName, to: mail.to, subject: mail.subject, html: mail.html, text: mail.text, replyTo: mail.replyTo || cfg.replyTo || undefined, ...(mail.headers ? { headers: mail.headers } : {}) }, fetcher());
+      const r = await sendMail(p, mailCreds(a), { fromEmail, fromName: mail.fromName || cfg.fromName, to: mail.to, subject: mail.subject, html: mail.html, text: mail.text, replyTo: mail.replyTo || cfg.replyTo || undefined, ...(mail.headers ? { headers: mail.headers } : {}), ...(mail.attachments?.length ? { attachments: mail.attachments } : {}) }, fetcher());
       return { status: 'sent' as const, providerId: r.providerId || undefined };
     };
     app.services.emailTransports = { ...(app.services.emailTransports ?? {}), ...Object.fromEntries((Object.keys(MAIL_PROVIDERS) as MailProvider[]).map((p) => [p, transport(p)])) };

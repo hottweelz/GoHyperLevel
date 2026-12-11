@@ -6,6 +6,7 @@ import { centsToMoney, id, now, token } from '../core/util.js';
 import { contactName, getContact, logActivity } from './contacts.js';
 import type { BankInfo, BuyerParty, DocSnapshot, SellerParty } from './einvoice-model.js';
 import { composeSnapshot, snapshotHash } from './invoice-doc.js';
+import { invoiceLocale } from './invoice-preferences.js';
 import {
   calcTotals,
   checkCompliance,
@@ -31,6 +32,7 @@ import {
   type RangeKey,
   type TaxMode,
   ymd,
+  invoiceDueYmd,
 } from './invoice-model.js';
 
 /**
@@ -179,7 +181,7 @@ export function deductionCandidates(app: App, loc: string, inv: Inv) {
 /** The document of an invoice as it reads now: the frozen snapshot (plus the two editable fields) for finalised ones, a live composition for drafts and quotes. */
 export function docOf(app: App, inv: Inv): DocSnapshot {
   const tz = tzOf(app, inv.location_id);
-  if (inv.snapshot && inv.finalised_at) return { ...inv.snapshot, notes: inv.notes ?? '', due_ymd: inv.due_at ? ymd(inv.due_at, tz) : '' };
+  if (inv.snapshot && inv.finalised_at) return { ...inv.snapshot, notes: inv.notes ?? '', due_ymd: inv.due_at ? invoiceDueYmd(inv.due_at, tz) : '' };
   return composeLive(app, inv.location_id, inv);
 }
 
@@ -188,6 +190,7 @@ export function composeLive(app: App, loc: string, inv: Inv, over: { number?: st
   const skonto = inv.skonto_percent && inv.skonto_days ? { percent: Number(inv.skonto_percent), days: Number(inv.skonto_days) } : null;
   const deductions = over.deductions ?? (inv.inv_type === 'final' && !inv.finalised_at ? safeDeductions(app, loc, inv) : []);
   return composeSnapshot({
+    locale: invoiceLocale(app.location(loc)!),
     kind: inv.kind,
     inv_type: (inv.inv_type as InvType) || 'standard',
     credit_type: (inv.credit_type as CreditType | '') || '',
@@ -540,7 +543,8 @@ export function stornoInvoice(app: App, loc: string, invoiceId: string, o: { rea
       );
     }
     if (!orig.finalised_at) orig = ensureFinal(app, loc, orig.id, { actor, adopt: true });
-    const cn = insertCreditNote(app, loc, orig, { type: 'storno', items: negateItems(orig.items), title: `Storno zu ${orig.number}${orig.title ? ` – ${orig.title}` : ''}`.slice(0, 300), notes: reason ? `Grund der Stornierung: ${reason}` : '' });
+    const english = invoiceLocale(app.location(loc)!) === 'en-US';
+    const cn = insertCreditNote(app, loc, orig, { type: 'storno', items: negateItems(orig.items), title: `${english ? 'Cancellation of' : 'Storno zu'} ${orig.number}${orig.title ? ` – ${orig.title}` : ''}`.slice(0, 300), notes: reason ? `${english ? 'Reason for cancellation' : 'Grund der Stornierung'}: ${reason}` : '' });
     const fin = finaliseInvoice(app, loc, cn.id, { actor });
     const t = now();
     app.db.run(`UPDATE invoices SET status = 'void', cancelled_at = ?, storno_id = ?, updated_at = ? WHERE id = ? AND status != 'void'`, t, fin.invoice.id, t, orig.id);
@@ -579,9 +583,10 @@ function remainderCredit(app: App, loc: string, orig: Inv, mode: TaxMode): { ite
     for (const g of calcTotals(JSON.parse(row.items || '[]'), mode, row.calc === 'line' ? 'line' : 'group').groups) add(g.rate, g.net_cents);
   const rates = [...net.entries()].filter(([, n]) => n !== 0).sort((a, b) => b[0] - a[0]);
   if (!rates.length || rates.some(([, n]) => n < 0)) throw new HttpError(409, 'Die bisherigen Gutschriften verteilen sich anders auf die Steuersätze als die Rechnung – bitte den Rest von Hand gutschreiben');
+  const english = invoiceLocale(app.location(loc)!) === 'en-US';
   const items: LineItem[] = rates.map(([rate, n]) => ({
-    name: `Restbetrag zu ${orig.number}`,
-    description: rates.length > 1 ? `Anteil mit ${String(rate).replace('.', ',')} % USt.` : '',
+    name: `${english ? 'Remaining balance on' : 'Restbetrag zu'} ${orig.number}`,
+    description: rates.length > 1 ? (english ? `Portion taxed at ${rate}%` : `Anteil mit ${String(rate).replace('.', ',')} % USt.`) : '',
     qty: 1,
     price_cents: n,
     tax_rate: rate,
@@ -641,7 +646,8 @@ export function createCreditNote(app: App, loc: string, invoiceId: string, input
   if ((orig.credited_cents ?? 0) + total > orig.total_cents) throw new HttpError(409, `Die Gutschriften würden die Rechnung übersteigen (Rechnung ${centsToMoney(orig.total_cents, orig.currency)}, schon gutgeschrieben ${centsToMoney(orig.credited_cents ?? 0, orig.currency)})`);
   const reason = clip(input.reason, 300);
   const cn = app.db.tx(() => {
-    const row = insertCreditNote(app, loc, orig, { type: 'credit', items: negateItems(items), title: `Gutschrift zu ${orig.number}${orig.title ? ` – ${orig.title}` : ''}`.slice(0, 300), notes: reason ? `Grund: ${reason}` : '' });
+    const english = invoiceLocale(app.location(loc)!) === 'en-US';
+    const row = insertCreditNote(app, loc, orig, { type: 'credit', items: negateItems(items), title: `${english ? 'Credit for' : 'Gutschrift zu'} ${orig.number}${orig.title ? ` – ${orig.title}` : ''}`.slice(0, 300), notes: reason ? `${english ? 'Reason' : 'Grund'}: ${reason}` : '' });
     invAudit(app, loc, orig.id, 'credit_note.created', `Entwurf einer Gutschrift über ${centsToMoney(Math.abs(row.total_cents), orig.currency)}${rest ? ' (Restbetrag)' : ''}`, actor);
     return row;
   });

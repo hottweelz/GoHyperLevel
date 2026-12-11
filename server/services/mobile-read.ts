@@ -2,7 +2,7 @@ import type { App } from '../core/app.js';
 import { notFound, type Ctx } from '../core/http.js';
 import { addDaysYmd, tzOffsetMinutes } from '../core/time.js';
 import { now } from '../core/util.js';
-import { openCents, paidRevenueSql } from './invoice-model.js';
+import { daysOverdue, openCents, paidRevenueSql } from './invoice-model.js';
 import { locationStats } from './location-stats.js';
 import { bounds, byTz, callRoute, checkArea, clampInt, contactName, deepLink, dueOn, marks, overdue, ownLocation, plain, scope, type Loc } from './mobile.js';
 import { maskContactFields, permits, resolve, scopeClauseFor, type Entity, type Resolved } from './record-access.js';
@@ -552,17 +552,17 @@ export function payments(app: App, ctx: Ctx) {
   const n = names(locs);
   const out = { today_cents: 0, month_cents: 0, open_invoices_cents: 0, overdue_count: 0, latest: [] as any[], currency: 'EUR' };
   if (!locs.length) return out;
-  const t = now();
+  const at = new Date();
+  const zones = new Map(locs.map((l) => [l.id, l.timezone || 'Europe/Berlin']));
   for (const [tz, g] of byTz(locs)) {
-    const b = bounds(tz);
+    const b = bounds(tz, at);
     const q = marks(g.length);
     out.today_cents += one(app, `SELECT COALESCE(SUM(${paidRevenueSql()}), 0) FROM invoices WHERE location_id IN (${q}) AND status = 'paid' AND paid_at >= ?`, ...ids(g), b.dayStart);
     out.month_cents += one(app, `SELECT COALESCE(SUM(${paidRevenueSql()}), 0) FROM invoices WHERE location_id IN (${q}) AND status = 'paid' AND paid_at >= ?`, ...ids(g), b.monthStart);
     // overdue from the day after the due day in each sub-account's zone (calendar days, like dunning and reports)
-    out.overdue_count += one(app, `SELECT COUNT(*) FROM invoices WHERE location_id IN (${q}) AND kind = 'invoice' AND status = 'sent' AND total_cents - paid_cents - credited_cents - deducted_cents > 0 AND due_at IS NOT NULL AND due_at < ?`, ...ids(g), b.dayStart);
+    out.overdue_count += one(app, `SELECT COUNT(*) FROM invoices WHERE location_id IN (${q}) AND kind = 'invoice' AND status = 'sent' AND total_cents - paid_cents - credited_cents - deducted_cents > 0 AND due_at IS NOT NULL AND ${overdue()}`, ...ids(g), b.today, b.dayStart);
   }
   const q = marks(locs.length);
-  const dayStartOf = new Map(locs.map((l) => [l.id, bounds(l.timezone || 'Europe/Berlin').dayStart]));
   out.open_invoices_cents = one(app, `SELECT COALESCE(SUM(MAX(0, total_cents - paid_cents - credited_cents - deducted_cents)), 0) FROM invoices WHERE location_id IN (${q}) AND kind = 'invoice' AND status = 'sent'`, ...ids(locs));
   out.latest = app.db
     .all(
@@ -581,7 +581,7 @@ export function payments(app: App, ctx: Ctx) {
       total_cents: Number(i.total_cents ?? 0),
       currency: i.currency || 'EUR',
       status: i.status,
-      overdue: i.kind === 'invoice' && i.status === 'sent' && openCents(i as any) > 0 && !!i.due_at && i.due_at < (dayStartOf.get(i.location_id) ?? t),
+      overdue: i.kind === 'invoice' && i.status === 'sent' && openCents(i as any) > 0 && !!i.due_at && daysOverdue(i.due_at, at, zones.get(i.location_id)) > 0,
       paid_at: i.paid_at ?? null,
       location_id: i.location_id,
       location_name: n.get(i.location_id) ?? '',

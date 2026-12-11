@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { epcPayload, girocodeFor, qrMatrix, qrRuns, qrSvg } from '../server/services/giro-code.js';
 import { invoicePdf } from '../server/services/invoice-pdf.js';
+import { pdfFilename } from '../server/services/invoice-render.js';
+import { amount, date, documentTitle, paymentTerms, supplyDisplay, taxNote, unitLabel } from '../server/services/invoice-presentation.js';
 import { negateItems, TAX_MODES } from '../server/services/invoice-model.js';
 import { BANK, BUYER, ITEMS, SELLER, doc } from './invoice-fixtures.js';
 
@@ -58,6 +60,24 @@ describe('GiroCode (EPC069-12)', () => {
 });
 
 describe('invoice PDF', () => {
+  it('uses US English presentation for US English invoices and keeps German as the default', () => {
+    const english = doc({ locale: 'en-US', currency: 'USD', supply_from: '2026-10-05', tax_mode: 'reverse_charge', tax_note: TAX_MODES.reverse_charge.note, buyer: { ...BUYER, vat_id: 'FR12345678901', country: 'FR' } });
+    const s = text(invoicePdf(english));
+    expect(documentTitle(english)).toBe('Invoice');
+    expect(pdfFilename(english)).toBe('Invoice-RE-2026-0001.pdf');
+    expect(date('2026-10-05', 'en-US')).toBe('10/05/2026');
+    expect(amount(27534, 'USD', 'en-US')).toBe('$275.34');
+    expect(supplyDisplay(english)).toBe('10/05/2026');
+    expect(taxNote(english)).toContain('Reverse charge:');
+    expect(unitLabel('HUR', 'en-US')).toBe('hours');
+    expect(paymentTerms({ due_ymd: '2026-10-19', skonto: { percent: 2, days: 10 }, issued_ymd: '2026-10-05', total_cents: 27534, currency: 'USD', locale: 'en-US' })).toContain('Payment is due by 10/19/2026.');
+    for (const word of ['Invoice RE-2026-0001', 'Date', 'Supply date', 'Description', 'Quantity', 'Unit price', 'VAT', 'Payment details', 'Payee', 'Page 1 of 1', '$234.90']) expect(s).toContain(word);
+    for (const word of ['Rechnung RE-2026-0001', 'Leistungsdatum', 'Bezeichnung', 'Zahlungsinformationen', 'Seite 1 von 1']) expect(s).not.toContain(word);
+    expect(documentTitle(doc())).toBe('Rechnung');
+    expect(date('2026-10-05')).toBe('05.10.2026');
+    expect(pdfFilename(doc())).toBe('Rechnung-RE-2026-0001.pdf');
+  });
+
   it('produces a valid, deterministic A4 PDF with the content of the invoice', () => {
     const pdf = invoicePdf(doc());
     const s = text(pdf);

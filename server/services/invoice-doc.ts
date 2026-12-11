@@ -4,9 +4,10 @@
  */
 
 import type { BankInfo, BuyerParty, DocSnapshot, SellerParty } from './einvoice-model.js';
-import { calcTotals, cleanYmd, sha256Hex, canonicalJson, ymd, type CreditType, type Deduction, type InvType, type LineItem, type Skonto, type TaxMode } from './invoice-model.js';
+import { calcTotals, cleanYmd, sha256Hex, canonicalJson, ymd, invoiceDueYmd, type CreditType, type Deduction, type InvType, type LineItem, type Skonto, type TaxMode } from './invoice-model.js';
 
 export interface ComposeInput {
+  locale?: DocSnapshot['locale'];
   kind: 'invoice' | 'credit_note' | 'estimate';
   inv_type?: InvType;
   credit_type?: CreditType | '';
@@ -44,13 +45,14 @@ export function composeSnapshot(i: ComposeInput): DocSnapshot {
   const deductions = i.deductions ?? [];
   return {
     v: 1,
+    ...(i.locale ? { locale: i.locale } : {}),
     kind: i.kind,
     inv_type: i.inv_type ?? 'standard',
     credit_type: i.credit_type ?? '',
     number: i.number,
     issued_at: i.issued_at,
     issued_ymd,
-    due_ymd: i.due_at ? ymd(i.due_at, tz) : '',
+    due_ymd: i.due_at ? invoiceDueYmd(i.due_at, tz) : '',
     currency: i.currency ?? 'EUR',
     title: i.title ?? '',
     notes: i.notes ?? '',

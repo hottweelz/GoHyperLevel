@@ -10,7 +10,8 @@ import { ublXml } from './einvoice-ubl.js';
 import { validateEInvoice, type ValidationResult } from './einvoice-validate.js';
 import { docOf, type Actor, type Inv } from './invoice-flow.js';
 import { invoicePdf } from './invoice-pdf.js';
-import { creditClosed, deYmd, docTitle, isDraftNumber, openCents } from './invoice-model.js';
+import { creditClosed, isDraftNumber, openCents } from './invoice-model.js';
+import { date, documentTitle, isEnglishInvoice } from './invoice-presentation.js';
 
 /**
  * Turns an invoice into files: the PDF, the XRechnung (CII or UBL) and their archive copies. The content always comes from
@@ -34,17 +35,22 @@ export function logoOf(app: App, loc: string): Buffer | null {
 
 const safe = (s: string) => s.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
 
-export function pdfFilename(doc: Pick<DocSnapshot, 'kind' | 'inv_type' | 'credit_type' | 'number'>): string {
-  return `${safe(docTitle(doc).replace('/', ''))}-${safe(doc.number || 'Entwurf')}.pdf`;
+export function pdfFilename(doc: Pick<DocSnapshot, 'kind' | 'inv_type' | 'credit_type' | 'number' | 'locale'>): string {
+  return `${safe(documentTitle(doc).replace('/', ''))}-${safe(doc.number || (isEnglishInvoice(doc) ? 'Draft' : 'Entwurf'))}.pdf`;
 }
 
-export const einvoiceFilename = (doc: Pick<DocSnapshot, 'number' | 'kind'>, syntax: 'cii' | 'ubl') => `${doc.kind === 'credit_note' ? 'Gutschrift' : 'Rechnung'}-${safe(doc.number)}-xrechnung-${syntax}.xml`;
+export function einvoiceFilename(doc: Pick<DocSnapshot, 'number' | 'kind' | 'locale'>, syntax: 'cii' | 'ubl'): string {
+  const credit = doc.kind === 'credit_note';
+  const title = isEnglishInvoice(doc) ? (credit ? 'Credit-Note' : 'Invoice') : (credit ? 'Gutschrift' : 'Rechnung');
+  return `${title}-${safe(doc.number)}-xrechnung-${syntax}.xml`;
+}
 
 /** What the live status adds to the printed page (not part of the frozen document). */
-export function statusStamp(app: App, inv: Inv): { text: string; color: string } | null {
-  if (inv.status === 'paid' && inv.kind === 'invoice') return { text: `Bezahlt${inv.paid_at ? ` am ${deYmd(String(inv.paid_at).slice(0, 10))}` : ''}`, color: '#15803d' };
-  if (creditClosed(inv)) return { text: 'Gutgeschrieben', color: '#475569' };
-  if (inv.status === 'void' && inv.finalised_at) return { text: 'Storniert', color: '#b91c1c' };
+export function statusStamp(app: App, inv: Inv, locale?: string): { text: string; color: string } | null {
+  const en = locale === 'en-US';
+  if (inv.status === 'paid' && inv.kind === 'invoice') return { text: `${en ? 'Paid' : 'Bezahlt'}${inv.paid_at ? `${en ? ' on ' : ' am '}${date(String(inv.paid_at).slice(0, 10), locale)}` : ''}`, color: '#15803d' };
+  if (creditClosed(inv)) return { text: en ? 'Credited' : 'Gutgeschrieben', color: '#475569' };
+  if (inv.status === 'void' && inv.finalised_at) return { text: en ? 'Cancelled' : 'Storniert', color: '#b91c1c' };
   void app;
   return null;
 }
@@ -61,7 +67,7 @@ export function invoicePdfOf(app: App, inv: Inv): PdfOut {
   const pdf = invoicePdf(doc, {
     logo: logoOf(app, inv.location_id),
     draft,
-    status: statusStamp(app, inv),
+    status: statusStamp(app, inv, doc.locale),
     url: inv.kind === 'estimate' || inv.status === 'draft' ? undefined : `${app.baseUrl()}/i/${inv.public_token}`,
     open_cents: inv.kind === 'invoice' ? openCents(inv) : undefined,
   });

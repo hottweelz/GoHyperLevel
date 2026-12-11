@@ -6,6 +6,8 @@ import { id, now, sha256, token } from '../core/util.js';
 import { portableMarkdown } from '../services/wiki-markdown.js';
 import { APP_VERSION } from '../version.js';
 import { classify } from '../services/agent-safety.js';
+import { localizeMcpMetadata } from '../services/mcp-localization.js';
+import { pickLocale } from './language.js';
 import { BUILTIN_SKILLS, findSkillFile, skillEntry, skillName, wikiSkill, type Skill } from '../services/mcp-skills.js';
 import {
   argsDigest,
@@ -432,7 +434,10 @@ export const TOOLS: Tool[] = [
   },
 ];
 
-const describe = (t: Tool) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: { title: t.title, ...t.annotations } });
+const describe = (t: { name: string; title: string; description: string; inputSchema: Json; annotations?: Tool['annotations'] }, english = false) => {
+  const localized = localizeMcpMetadata(t, english);
+  return { name: localized.name, title: localized.title, description: localized.description, inputSchema: t.inputSchema, annotations: { ...t.annotations, title: localized.title } };
+};
 
 /** The two tools of the compact mode: find a tool by keyword, then run it by name. */
 export const COMPACT_TOOLS = [
@@ -471,8 +476,10 @@ export function searchTools(list: Tool[], query: string, limit = 8) {
   const scored = list
     .map((t) => {
       const name = t.name.toLowerCase();
-      const title = t.title.toLowerCase();
-      const desc = t.description.toLowerCase();
+      // Search both catalog languages even when the client asks for German metadata.
+      const english = localizeMcpMetadata(t, true);
+      const title = `${t.title} ${english.title}`.toLowerCase();
+      const desc = `${t.description} ${english.description}`.toLowerCase();
       let score = 0;
       let hits = 0;
       for (const term of terms) {
@@ -835,6 +842,7 @@ export const mcpModule: Module = {
       // Compact mode (/mcp?tools=compact or header x-mcp-tools: compact): tools/list names only ghl_search and ghl_execute, so a client
       // spends a few hundred tokens of context instead of the whole catalogue; every tool stays reachable through ghl_execute.
       const compact = /^(compact|search)$/i.test(String(ctx.query.get('tools') ?? ctx.req.headers['x-mcp-tools'] ?? ''));
+      const english = pickLocale(ctx.req.headers['accept-language']) === 'en';
       const visibleTools = async () => [...tools(), ...(await callerTools(c))].filter((t) => c.agency || !t.agencyOnly);
       const toResult = (out: unknown) => {
         const textOut = JSON.stringify(out ?? { ok: true });
@@ -982,7 +990,7 @@ export const mcpModule: Module = {
               result = {};
               break;
             case 'tools/list':
-              result = complete({ tools: compact ? COMPACT_TOOLS : (await visibleTools()).map(describe), ttlMs: 300_000, cacheScope: 'private' });
+              result = complete({ tools: compact ? COMPACT_TOOLS.map((t) => describe(t, english)) : (await visibleTools()).map((t) => describe(t, english)), ttlMs: 300_000, cacheScope: 'private' });
               break;
             case 'tools/call': {
               const name = msg.params?.name;
@@ -995,6 +1003,10 @@ export const mcpModule: Module = {
                   throw new RpcError(-32602, (e as Error).message);
                 }
                 const out = searchTools(await visibleTools(), String(a.query ?? ''), Number(a.limit ?? 8));
+                out.tools = out.tools.map((tool) => {
+                  const localized = localizeMcpMetadata(tool, english);
+                  return { ...localized, annotations: { ...tool.annotations, title: localized.title } };
+                });
                 result = { content: [{ type: 'text', text: JSON.stringify(out) }], structuredContent: out, isError: false };
                 break;
               }

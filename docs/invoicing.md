@@ -68,6 +68,14 @@ Drafts have **no number** (the API shows `""`; the screen says "Entwurf"). Quote
 - Rounding is symmetric (half away from zero), so a Storno **exactly negates** the invoice, cent for cent.
 - A payment that was received on a cancelled invoice is not refunded automatically – the dialog says so; the refund is a separate step at your bank or Stripe (a Stripe refund of an invoice triggers the Storno automatically for team-calendar bookings).
 
+## US English invoices
+
+Open **Settings → Invoices** in the sub-account that will issue the invoices. Select **English (United States)** as the invoice language and enter **USD** as the default currency. Set the sub-account timezone under company settings. For a New York business, use `America/New_York`. Review the location's tax rate and seller details before creating a draft. The currency setting applies to new drafts. A caller can supply a different currency when creating an invoice.
+
+The PDF, public invoice page, and default email use the document language. Finalizing an invoice saves its language in the snapshot. Older finalized snapshots use German. To customize future invoice emails from a location, save a subject and body in invoice settings. For example, `Invoice {{invoice.number}} from {{location.name}}` is a subject, and `Your invoice total is {{invoice.total}}. Payment is due {{invoice.due_date}}. View your invoice at {{invoice.url}}.` is a body. A subject or body supplied for an individual send takes precedence.
+
+**VM acceptance check.** The default Compose image points to upstream. To use this fork, set `GOHIGH_IMAGE=gohyperlevel-local:us-invoicing` in the VM checkout’s `.env` and run `docker compose build gohigh` before starting the stack. In a test location, enter a fictional $1,000.00 line with zero tax and a due date of December 11, 2026. Leave the currency at its location default. Finalize the invoice and compare the PDF, customer link, and email. Each should show `$1,000.00` and `12/11/2026`. To check actual delivery, configure the Mailgun sandbox, enable PDF attachments in invoice settings, and send to its authorized test recipient. Open the PDF in the received message and compare its invoice number with the public download.
+
 ## Fields of an invoice
 
 | Field | Notes |

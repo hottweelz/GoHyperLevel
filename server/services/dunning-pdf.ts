@@ -1,5 +1,6 @@
 import { money, deDate } from './creator-kit.js';
 import { A4, Page, fitLine, latin, pdfOf, sizeToFit, textW } from './creator-pdf.js';
+import { deYmd, invoiceDueYmd } from './invoice-model.js';
 
 /**
  * The dunning letter as a PDF (A4): sender, recipient, subject, the claim in lines (invoice, fee, interest, flat fee, total),
@@ -72,7 +73,7 @@ export function dunningPage(i: LetterInput): Page {
     y += 22;
   };
   const a = i.amounts;
-  row(`Rechnung ${i.reference.number} vom ${deDate(i.reference.issued_at, i.tz)}, fällig am ${deDate(i.reference.due_at, i.tz)}`, money(a.principal_cents, i.currency));
+  row(`Rechnung ${i.reference.number} vom ${deDate(i.reference.issued_at, i.tz)}, fällig am ${deYmd(invoiceDueYmd(i.reference.due_at, i.tz))}`, money(a.principal_cents, i.currency));
   if (a.prior_fee_cents) row('Mahngebühren früherer Schreiben', money(a.prior_fee_cents, i.currency));
   if (a.fee_cents) row(`Mahngebühr (${i.levelLabel})`, money(a.fee_cents, i.currency));
   if (a.interest_cents) row(`Verzugszinsen ${String(a.rate).replace('.', ',')} % p. a. für ${a.days} Tage`, money(a.interest_cents, i.currency));

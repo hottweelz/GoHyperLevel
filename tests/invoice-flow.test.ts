@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Db } from '../server/core/db.js';
-import { actionFor, StateError, docState, openCents, formatNumber, rangeCfg, cleanRange, checkCompliance, TAX_MODES } from '../server/services/invoice-model.js';
+import { actionFor, StateError, docState, openCents, formatNumber, rangeCfg, cleanRange, checkCompliance, TAX_MODES, invoiceDueYmd, daysOverdue } from '../server/services/invoice-model.js';
 import { finaliseInvoice } from '../server/services/invoice-flow.js';
 import { createInvoice } from '../server/modules/payments.js';
 import { verifyChain } from '../server/services/acc-ledger.js';
@@ -71,6 +71,35 @@ describe('the state machine (pure)', () => {
     expect(openCents({ total_cents: 11900, paid_cents: 2000, credited_cents: 1900, deducted_cents: 1000 })).toBe(7000);
     expect(openCents({ total_cents: 11900, paid_cents: 20000 })).toBe(0);
     expect(openCents({ total_cents: -11900, kind: 'credit_note' })).toBe(0);
+  });
+
+  it('keeps a date-only due date literal in New York and treats other timestamps as instants across DST', () => {
+    expect(invoiceDueYmd('2026-03-08T00:00:00.000Z', 'America/New_York')).toBe('2026-03-08');
+    expect(invoiceDueYmd('2026-03-08T04:30:00.000Z', 'America/New_York')).toBe('2026-03-07');
+    expect(invoiceDueYmd('2026-03-08', 'America/New_York')).toBe('2026-03-08');
+    expect(daysOverdue('2026-03-08T00:00:00.000Z', new Date('2026-03-09T03:59:00.000Z'), 'America/New_York')).toBe(0);
+    expect(daysOverdue('2026-03-08T00:00:00.000Z', new Date('2026-03-09T05:00:00.000Z'), 'America/New_York')).toBe(1);
+  });
+
+  it('returns the same date-only due date through the API and hosted invoice page in New York', async () => {
+    const originalLoc = t.api.location;
+    const tempLoc = (await t.api.post('/api/locations', { name: 'Invoice date test' })).data.id;
+    t.api.setLocation(tempLoc);
+    t.app.db.run('UPDATE locations SET timezone = ? WHERE id = ?', 'America/New_York', tempLoc);
+    try {
+      const draft = (await t.api.post('/api/invoices', { items: [item()], due_at: '2026-03-08' })).data;
+      const result = await finalise(draft.id);
+      expect(result.status, JSON.stringify(result.data)).toBe(200);
+      const inv = result.data;
+      expect(inv.due_at).toBe('2026-03-08T05:00:00.000Z');
+      expect((await t.api.patch(`/api/invoices/${inv.id}`, { due_at: '2026-02-30' })).status).toBe(400);
+      expect((await get(inv.id)).due_ymd).toBe('2026-03-08');
+      const html = await (await t.api.raw(`/i/${inv.public_token}`)).text();
+      expect(html).toContain('08.03.2026');
+    } finally {
+      t.api.setLocation(originalLoc);
+      await t.api.del(`/api/locations/${tempLoc}`);
+    }
   });
 
   it('formats numbers by range: prefix, year, padding', () => {

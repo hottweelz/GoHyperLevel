@@ -18,7 +18,7 @@ export interface OutMail {
   html: string;
   text: string;
   replyTo?: string;
-  /** Files to attach (calendar invites). SMTP sends them; senders of other providers may ignore them – the message links the file as well. */
+  /** Files to attach. API providers encode binary content as required by their send API. */
   attachments?: { filename: string; content: string; contentType: string; /** 'base64' when `content` is base64 text of a binary file (a PDF), otherwise it is sent as text. */ encoding?: 'base64' }[];
   /** Extra mail headers (List-Unsubscribe …). Providers that send through an API pass them on as far as they allow. */
   headers?: Record<string, string>;
