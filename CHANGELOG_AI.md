@@ -1,5 +1,15 @@
 # AI handoff
 
+## 2026-12-11 16:10 EST · Codex · Local Docker packaging check
+
+Codex ran the previously skipped image test on fork revision `90dee70`. A Luna worker checked existing fork CI results using read-only GitHub API calls. This handoff is the only tracked change.
+
+- **Verification.** On the Mac’s Docker Desktop engine, `GOHIGH_DOCKER_SMOKE=1 node node_modules/vitest/vitest.mjs run --maxWorkers=1 tests/docker.test.ts` passed 4/4 on Node 22.23.4. The resulting `linux/arm64` image `gohigh:test-smoke` has ID `sha256:ed57d566afe7b51caacc63b210ec4b4a24213f9adc5ead0e628139f78a84e3e8`. A fresh container reported the expected version and initial setup state, ran the app as UID 1000, and served health and license responses. The test removed its container.
+- **Scope.** The maintainer’s existing image is on the OptiPlex. This check exercised a fresh local build. The OptiPlex, VM, and Mailgun were outside this run.
+- **Open items.** The fork’s Actions API returned zero runs and no checks for `9aff9bc`, `d1dddbc`, or `90dee70`. The local packaging check does not resolve the recorded regression failures.
+- **Next agent.** Compare the OptiPlex image tag, build revision (if recorded), and architecture with the intended fork release before using it. Rehearse backup and restore with a fictional finalized invoice on disposable storage and compare the public PDF before and after restore. Resume the live sandbox check after Mailgun confirms sending access.
+- **Lessons learned.** None. MEMORY.md update: not needed.
+
 ## 2026-12-11 15:51 EST · Codex · Corrected sandbox recipient
 
 The maintainer corrected the test inbox. Codex confirmed the exact address had `activated: true` in Mailgun’s sandbox recipient list, then ran the existing invoice check once for that address. Only this handoff changed.
