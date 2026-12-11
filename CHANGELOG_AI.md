@@ -1,5 +1,36 @@
 # AI handoff
 
+## 2026-12-11 16:51 EST · Codex · OptiPlex Docker release
+
+The maintainer requested deployment to the existing OptiPlex Docker service. Codex built and deployed fork revision `acdb1c0ad83cf988c5aedb76d5314b9a15406c08`. A Luna worker reviewed the changes since upstream `09ea313` for migration and rollback concerns. The fork uses the existing database schema.
+
+### Release and rollback
+
+- Built `gohyperlevel-local:acdb1c0` on the host from a checksum-verified Git archive. The running `linux/amd64` image ID is `sha256:97c91316517bf76ed15b9998135d3ce54f251f0ea1b27bbb7042b017a9383bc6`. The source and revision labels identify the fork. The app still reports package version 1.0.77.
+- Added a host-local `docker-compose.override.yml` with a pinned image, pull policy, and separate clean build context. The base checkout remains at `09ea313`. Keep the override and the release directory together. The original private binding, environment, and named data volume are in use.
+- Retained `gohyperlevel-local:rollback-09ea313` and a private pre-release backup of the full stopped data volume, environment and Compose configuration on the OptiPlex. The old container exceeded the 30-second stop timeout and exited 137. The backup included the SQLite write-ahead log and app secret. Verified the archive checksum and restored it in temporary memory before starting the replacement.
+- For a rollback, verify the prior image ID, point the override at the rollback image, and recreate just the app with `--no-build --pull never`. Preserve newer writes. A data restore requires a separate decision.
+- Repository files changed for this deployment are `CHANGELOG_AI.md` and `MEMORY.md`. The temporary test container and superseded candidate image were removed.
+
+### Verification
+
+- Compared effective Compose configurations. Ran `docker build`, `docker inspect`, and a network-isolated container test with disposable data. A fictional USD invoice displayed $1,000.00 and 12/25/2026 in the English PDF and public page, verified its snapshot, and returned HTTP 409 on a locked edit. The test confirmed packaged Mailgun attachment support. No email was sent.
+- Ran `docker compose up -d --no-build --no-deps --pull never --wait` for the app. The running image and revision matched the tested build. Verified healthy status, UID 1000, zero restarts, strict health, version, setup state, and the client entry and settings assets through the private network. The existing location resolves to US English, USD, and America/New_York.
+- SQLite integrity passed. Preflight, restored backup and live fingerprints matched for user and contact IDs, location settings, invoice snapshots and identifying fields, migration names, and the app secret. The existing finalized invoice passed its snapshot hash verification.
+
+### Lessons learned
+
+- **Mistake.** The first release archive extraction applied the private staging directory’s restrictive permissions to packaged files.
+- **Root cause.** The extraction inherited a 077 umask.
+- **Future trigger.** Building from a staged Git archive for a non-root runtime.
+- **Required behavior change.** Keep the staging parent private and preserve readable modes for the tracked build context.
+- **Verification step.** Rebuilt and checked the package as UID 1000 before switching traffic.
+- **Durable memory update.** Recorded how to identify the running release when the host’s base checkout differs.
+
+### Known issues and next steps
+
+The requested rollout is complete. The previously documented upstream and intermittent suite failures remain open. Investigate slow shutdown before the next maintenance window and check for active connections when stopping the app. The next operator can identify this release by its OCI revision and image ID.
+
 ## 2026-12-11 16:42 EST · Codex · Mailgun sandbox receipt verified
 
 After Mailgun Support confirmed account activation, Codex checked for prior acceptance, confirmed the authorized sandbox recipient, and used a fresh local app on `4a5bcd5`. One new submission produced one accepted message. A Luna worker added offline regression cases. Codex handled the live check, integration, review, and Git sync.
