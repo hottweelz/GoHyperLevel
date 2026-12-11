@@ -1,5 +1,15 @@
 # AI handoff
 
+## 2026-12-11 15:51 EST · Codex · Corrected sandbox recipient
+
+The maintainer corrected the test inbox. Codex confirmed the exact address had `activated: true` in Mailgun’s sandbox recipient list, then ran the existing invoice check once for that address. Only this handoff changed.
+
+- **Submission.** HTTP 403. Mailgun’s send API explicitly required activation of the Mailgun account. Mailgun Logs confirmed rejection at 20:51:51 UTC, event `Zd9iG0EPRhKxi4801lyikQ`. It returned no accepted or delivered event for this invoice and recipient.
+- **Attachment.** The outgoing `Invoice-RE-1001.pdf` matched the finalized public PDF, 4,441 bytes, SHA-256 `689a74e267e53284a520a878933f12ec68cea358657e13badbb59cdbd33f0392`. The provider rejected the request before delivery, so the received-file comparison remains pending.
+- **Decision.** Stopped after the single submission to the corrected recipient. Across both addresses Mailgun accepted zero invoices. No VM deployment occurred.
+- **Next agent.** Wait for the maintainer to complete Mailgun account activation. Then run the check once, verify acceptance, and compare the received attachment with the public PDF from that run. The existing regression decisions remain pending before release.
+- **Lessons learned.** An active domain and an activated recipient can coexist with an account-level send restriction. For a rejected submission, inspect the provider’s response and event before deciding the next action. MEMORY.md update: not needed.
+
 ## 2026-12-11 15:50 EST · Codex · Live Mailgun sandbox result
 
 Codex ran the existing sandbox invoice check on fork commit `d1dddbc`. The maintainer specified the credential file and one test inbox. Only this handoff changed.
