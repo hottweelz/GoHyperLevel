@@ -1,5 +1,30 @@
 # AI handoff
 
+## 2026-12-12 10:24 EST · Codex · Rebase English demo PR #47 on 1.0.78
+
+Codex handled integration, tests and Git. One Luna reviewer checked the language selection rules. After `git fetch --prune`, Codex rebased `pr/issue-25-english-demo` from `949404f` onto upstream `565b193` and pushed with `--force-with-lease` against the original head. [PR #47](https://github.com/BAISESYSTEMS/GoHyperLevel/pull/47) is open and GitHub reports `MERGEABLE` at [11f6815](https://github.com/hottweelz/GoHyperLevel/commit/11f681599bf143c27acf3c32a555bb1f86ff2407). No PR comment was posted.
+
+### Changes and verification
+
+- `5bbb812` and `4099144` replay the two demo commits. Only `server/services/demo-seed-more.ts` conflicted. Kept upstream employee profiles, IDs and weekend and holiday handling, with localized absence and approval text. Git combined the recent-win logic in `demo-seed-history.ts` and the Compose fix in `.env.example` automatically.
+- `11f6815` fixes lead scoring, workflow revisions and ticket ordering in `demo-seed-extras.ts`, `demo-seed.ts` and `demo-seed-depth.ts`. `server/modules/workflows.ts` only exports the existing recipe data for the seed. Updated `tests/demo.test.ts`, `docs/demo-mode.md` and the demo entry in `docs/translating.md`. The interface supports German, Spanish and English. The seed defaults to German and accepts `PGHL_DEMO_LANG=en` for English.
+- `git range-diff`, `git diff --check` and the GitHub file comparison confirmed 20 demo-related files (+1,963 / −177). No upstream catalogs, CI files or fork handoff files changed in the PR. Only this log changed on fork `main`.
+- Node 22.23.4, `npm ci` and Vitest. All 26 demo tests passed in each of the `de`, `es` and `en` runs. The English run passed 84 tests including HQ, docs, i18n, lead scoring and workflow canvas. Verified the three UI catalogs and the saved demo language preference. `npm run build`, `typecheck`, `docs:check`, `i18n:check` and `oss:check` passed.
+- Two fresh `npm run demo:seed` databases each completed 5,550 steps. Row counts matched in all 692 non-shadow tables. Only two SQLite full-text index tables differed. All 51 pipeline stage/status groups matched across 438 deals. Task, deal, appointment, absence and ticket dates matched. Weekend and holiday checks passed in both seed languages.
+
+### Lessons learned
+
+- **Mistake.** The original comparison missed differences in lead scores, workflow versions and ticket replies.
+- **Root cause.** The scoring rule used a different tag, translating saved workflows created extra revisions, and tied ticket timestamps changed reply order.
+- **Future trigger.** A demo translation changes selectors, write order or dated history.
+- **Required behavior change.** Use the plan's lead tag, translate recipes before creation and assign replies in insertion order.
+- **Verification step.** Compare fresh database counts and the same-time seed snapshots, including scores, workflow versions and ticket dates.
+- **Durable memory update.** MEMORY.md update: not needed.
+
+### Known issues and next steps
+
+GitHub reports `UNSTABLE` for checks. [CI](https://github.com/BAISESYSTEMS/GoHyperLevel/actions/runs/48991185165) requires action. The [CLA workflow](https://github.com/BAISESYSTEMS/GoHyperLevel/actions/runs/48991184977) failed to start. The signature file still lists `hottweelz` for #47. Check the results on this head after upstream approval. Keep the fork handoff files off the PR branch.
+
 ## 2026-12-11 19:01 EST · Codex · English demo PR #47
 
 Codex opened [PR #47](https://github.com/BAISESYSTEMS/GoHyperLevel/pull/47) for [issue #25](https://github.com/BAISESYSTEMS/GoHyperLevel/issues/25) as a draft. It is now ready for review. The fork branch `pr/issue-25-english-demo` starts at upstream `main` (`09ea313`). Its two commits are `4adce61` (seed, tests and documentation) and `949404f` (self-hosting reference). `git diff --stat` showed 18 demo-related files. This handoff changes only `CHANGELOG_AI.md` on the fork’s `main`.
