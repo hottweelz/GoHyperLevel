@@ -1,5 +1,21 @@
 # AI handoff
 
+## 2026-12-11 19:01 EST · Codex · English demo PR #47
+
+Codex opened [PR #47](https://github.com/BAISESYSTEMS/GoHyperLevel/pull/47) for [issue #25](https://github.com/BAISESYSTEMS/GoHyperLevel/issues/25) as a draft. It is now ready for review. The fork branch `pr/issue-25-english-demo` starts at upstream `main` (`09ea313`). Its two commits are `4adce61` (seed, tests and documentation) and `949404f` (self-hosting reference). `git diff --stat` showed 18 demo-related files. This handoff changes only `CHANGELOG_AI.md` on the fork’s `main`.
+
+- **Local verification.** Vitest passed 25 tests with German as the default and 54 tests with `PGHL_DEMO_LANG=en` across the demo, HQ template and documentation suites. Both seeds produced the same record counts, pipeline values and dates at the same seed time. `npm run typecheck` and `npm run build` passed.
+- **Upstream status.** The [CLA check](https://github.com/BAISESYSTEMS/GoHyperLevel/actions/runs/48901622716) passed and the bot confirmed all contributors signed. [Upstream CI](https://github.com/BAISESYSTEMS/GoHyperLevel/actions/runs/48900723055) reported `action_required`. Check for maintainer approval and review the results on the PR head before reporting CI success.
+
+### Lessons learned
+
+- **Mistake.** The first `recheck` comment did not start the CLA job.
+- **Root cause.** A trailing line break prevented an exact match in the workflow.
+- **Future trigger.** The bot still requests a signature after a contributor posts the required text.
+- **Required behavior change.** Post `recheck` alone in a new comment with no trailing line break.
+- **Verification step.** Confirm that the job passed and the signature file lists the contributor. Both checks passed for `hottweelz`.
+- **Durable memory update.** MEMORY.md update: not needed.
+
 ## 2026-12-11 18:33 EST · Codex · OptiPlex ae189ce rollout and upstream preparation
 
 Codex owned the rollout, verification, contribution documents and Git sync on the fork's tracked `main`. Two Luna workers reviewed the i18n overlaps and mapped the invoice, transport and agency changes. Updated this log, `MEMORY.md`, the [issue 25 description](.github/upstream/issue-25-demo.md) and the [six-part PR plan](.github/upstream/pr-plan.md). No PR was opened.
