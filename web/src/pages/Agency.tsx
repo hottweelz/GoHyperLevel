@@ -2,9 +2,8 @@ import { useState } from 'react';
 import { ago, api, d, dt, euro } from '../api';
 import { useSession, type Branding } from '../session';
 import { useAppInfo } from '../demo';
-import { useT } from '../i18n';
-import { AcademyWelcome } from '../tour/welcome';
 import { LearnLink } from '../tour/learn';
+import { AcademyWelcome } from '../tour/welcome';
 // The default tab is in this chunk; every other tab loads when opened (web/src/lazy.tsx).
 import { PageSuspense, lazyPages } from '../lazy';
 const { AllTasks, ApiAndMcp, AuditLog, MailAccounts } = lazyPages(() => import('./AgencyPlatform'), 'AllTasks', 'ApiAndMcp', 'AuditLog', 'MailAccounts');
@@ -32,28 +31,29 @@ import { SignupLink } from '../referrals';
 import { Badge, Check, CodeBox, Empty, Field, Input, Modal, PageHead, Select, Spinner, Textarea, act, confirmAsk, navigate, toast, useLoad } from '../ui';
 import { SnapshotTemplates } from './SnapshotTemplates';
 import { Slot } from '../slots';
-import { MoreFields } from '../areas/fields';
 import { AgencyTabs } from '../areas/SettingsTabs';
+import { MoreFields } from '../areas/fields';
 import { DEFAULT_CLIENT_PERMS, PermissionPicker } from './PermissionPicker';
+import { useT } from '../i18n';
 const { AgencyFeedback } = lazyPages(() => import('./FeedbackAdmin'), 'AgencyFeedback');
 const { SystemHealth } = lazyPages(() => import('./SystemHealth'), 'SystemHealth');
 const { UmzugAssistent } = lazyPages(() => import('./UmzugAssistent'), 'UmzugAssistent');
 
 
 export function DomainBadge({ status }: { status?: { status: string; message?: string } }) {
-  const t = useT('agency');
+  const tx = useT('agency');
   if (!status) return null;
   const map: Record<string, [string, any]> = {
-    active: [t('HTTPS aktiv'), 'green'],
-    pending_dns: [t('wartet auf DNS'), 'yellow'],
-    pending: [t('wird eingerichtet'), 'blue'],
-    unverified: [t('nicht bestätigt'), 'yellow'],
-    error: [t('Fehler'), 'red'],
+    active: ['HTTPS aktiv', 'green'],
+    pending_dns: ['wartet auf DNS', 'yellow'],
+    pending: ['wird eingerichtet', 'blue'],
+    unverified: ['nicht bestätigt', 'yellow'],
+    error: ['Fehler', 'red'],
   };
   const [label, tone] = map[status.status] ?? [status.status, 'gray'];
   return (
     <span title={status.message}>
-      <Badge tone={tone}>{label}</Badge>
+      <Badge tone={tone}>{tx(label)}</Badge>
     </span>
   );
 }
@@ -65,7 +65,7 @@ function randomPassword() {
 
 
 function NewClient({ snapshots, onClose, onDone }: { snapshots: any[]; onClose: () => void; onDone: (r: any) => void }) {
-  const t = useT('agency');
+  const tx = useT('agency');
   const [f, setF] = useState<any>({ name: '', timezone: 'Europe/Berlin', email: '', phone: '', website: '', snapshot_id: '', activate_workflows: false });
   const [login, setLogin] = useState(false);
   const [u, setU] = useState<any>({ email: '', name: '', password: randomPassword(), permissions: DEFAULT_CLIENT_PERMS });
@@ -78,39 +78,39 @@ function NewClient({ snapshots, onClose, onDone }: { snapshots: any[]; onClose: 
   };
   return (
     <Modal
-      title={t('Neuer Kunde')}
+      title={tx('Neuer Kunde')}
       onClose={onClose}
       wide
       footer={
         <button className="btn" disabled={!f.name || busy} onClick={save}>
-          {t('Kunde anlegen')}
+          {tx('Kunde anlegen')}
         </button>
       }
     >
       <div className="grid2">
-        <Field label={t('Firmenname *')}>
+        <Field label={tx('Firmenname *')}>
           <Input value={f.name} onChange={(v) => setF({ ...f, name: v })} autoFocus />
         </Field>
-        <Field label={t('E-Mail der Firma (bekommt Benachrichtigungen)')}>
+        <Field label={tx('E-Mail der Firma (bekommt Benachrichtigungen)')}>
           <Input value={f.email} onChange={(v) => setF({ ...f, email: v })} />
         </Field>
       </div>
       <MoreFields id="agency-new-client" values={[f.website, f.timezone !== 'Europe/Berlin' && f.timezone]}>
         <div className="grid2">
-          <Field label={t('Zeitzone')}>
+          <Field label={tx('Zeitzone')}>
             <Input value={f.timezone} onChange={(v) => setF({ ...f, timezone: v })} />
           </Field>
-          <Field label={t('Webseite')}>
+          <Field label={tx('Webseite')}>
             <Input value={f.website} onChange={(v) => setF({ ...f, website: v })} />
           </Field>
         </div>
       </MoreFields>
-      <Field label={t('Startpaket (Snapshot)')} hint={t('Kopiert Websites (mit Blog), Funnels, Formulare, Kalender, Workflows, Pipelines, Vorlagen, Kurse und Community-Gruppen – keine Kontakte, Teilnehmer oder Beiträge.')}>
-        <Select value={f.snapshot_id} onChange={(v) => setF({ ...f, snapshot_id: v })} placeholder={t('– leer starten –')} options={snapshots.map((s) => [s.id, t('{name} ({projects} page projects, {workflows} workflows)', { name: s.name, projects: s.summary.funnels, workflows: s.summary.workflows })])} />
+      <Field label={tx('Startpaket (Snapshot)')} hint={tx('Kopiert Websites (mit Blog), Funnels, Formulare, Kalender, Workflows, Pipelines, Vorlagen, Kurse und Community-Gruppen – keine Kontakte, Teilnehmer oder Beiträge.')}>
+        <Select value={f.snapshot_id} onChange={(v) => setF({ ...f, snapshot_id: v })} placeholder={tx('– leer starten –')} options={snapshots.map((s) => [s.id, `${s.name} (${s.summary.funnels} Seiten-Projekte, ${s.summary.workflows} Workflows)`])} />
       </Field>
-      {f.snapshot_id && <Check checked={f.activate_workflows} onChange={(v) => setF({ ...f, activate_workflows: v })} label={t('Workflows gleich aktivieren (sonst als Entwurf)')} />}
+      {f.snapshot_id && <Check checked={f.activate_workflows} onChange={(v) => setF({ ...f, activate_workflows: v })} label={tx('Workflows gleich aktivieren (sonst als Entwurf)')} />}
       <hr />
-      <Check checked={login} onChange={setLogin} label={t('Login für den Kunden anlegen')} />
+      <Check checked={login} onChange={setLogin} label={tx('Login für den Kunden anlegen')} />
       {login && (
         <>
           <div className="grid3">
@@ -120,12 +120,12 @@ function NewClient({ snapshots, onClose, onDone }: { snapshots: any[]; onClose: 
             <Field label="Name">
               <Input value={u.name} onChange={(v) => setU({ ...u, name: v })} />
             </Field>
-            <Field label="Passwort">
+            <Field label={tx('Passwort')}>
               <Input value={u.password} onChange={(v) => setU({ ...u, password: v })} />
             </Field>
           </div>
-          <MoreFields id="agency-new-client-perms" label={t('Bereiche einschränken')}>
-            <Field label={t('Darf sehen')}>
+          <MoreFields id="agency-new-client-perms" label={tx('Bereiche einschränken')}>
+            <Field label={tx('Darf sehen')}>
               <PermissionPicker value={u.permissions} onChange={(v) => setU({ ...u, permissions: v })} />
             </Field>
           </MoreFields>
@@ -136,7 +136,7 @@ function NewClient({ snapshots, onClose, onDone }: { snapshots: any[]; onClose: 
 }
 
 function Clients() {
-  const t = useT('agency');
+  const tx = useT('agency');
   const session = useSession();
   const overview = useLoad(() => api.get<any[]>('/api/agency/overview'), []);
   const snapshots = useLoad(() => api.get<any[]>('/api/snapshots'), []);
@@ -150,24 +150,24 @@ function Clients() {
     <>
       <div className="row" style={{ marginBottom: 12, justifyContent: 'space-between' }}>
         <span className="muted">
-          {list.length} {t('Kunden')} · {list.reduce((n, l) => n + l.contacts, 0)} {t('Kontakte')} · {list.reduce((n, l) => n + l.funnels.length, 0)} {t('Websites/Funnels')}
+          {tx('{length} Kunden ·', { length: list.length })} {list.reduce((n, l) => n + l.contacts, 0)} {tx('Kontakte ·')} {list.reduce((n, l) => n + l.funnels.length, 0)} {tx('Websites/Funnels')}
         </span>
         <button className="btn" data-tour="clients-new" onClick={() => setModal(true)}>
-          + {t('Neuer Kunde')}
+          {tx('+ Neuer Kunde')}
         </button>
       </div>
       <div className="table-wrap" data-tour="clients-list">
         <table className="t">
           <thead>
             <tr>
-              <th>{t('Kunde')}</th>
-              <th>{t('Kontakte')}</th>
-              <th>{t('Leads (30 T.)')}</th>
-              <th>{t('Pipeline')}</th>
-              <th>{t('Termine')}</th>
-              <th>{t('Websites & Funnels')}</th>
-              <th>{t('Logins')}</th>
-              <th>{t('Aktiv')}</th>
+              <th>{tx('Kunde')}</th>
+              <th>{tx('Kontakte')}</th>
+              <th>{tx('Leads (30 T.)')}</th>
+              <th>Pipeline</th>
+              <th>{tx('Termine')}</th>
+              <th>{tx('Websites & Funnels')}</th>
+              <th>{tx('Logins')}</th>
+              <th>{tx('Aktiv')}</th>
               <th></th>
             </tr>
           </thead>
@@ -179,14 +179,14 @@ function Clients() {
                   {l.unread > 0 && (
                     <>
                       {' '}
-                      <Badge tone="blue">{l.unread} {t('ungelesen')}</Badge>
+                      <Badge tone="blue">{l.unread} ungelesen</Badge>
                     </>
                   )}
-                  <div className="muted small">{t('seit')} {d(l.created_at)}</div>
+                  <div className="muted small">seit {d(l.created_at)}</div>
                 </td>
                 <td>{l.contacts}</td>
                 <td>
-                  {l.new_contacts} <span className="muted small">· {l.submissions} {t('Formulare')}</span>
+                  {l.new_contacts} <span className="muted small">· {l.submissions} {tx('Formulare')}</span>
                 </td>
                 <td>{euro(l.open_value)}</td>
                 <td>{l.appointments}</td>
@@ -205,19 +205,19 @@ function Clients() {
                 <td className="muted small">{l.last_activity ? ago(l.last_activity) : '–'}</td>
                 <td className="actions">
                   <button className="btn small" onClick={() => open(l.id)}>
-                    {t('Öffnen')}
+                    {tx('Öffnen')}
                   </button>
                   <button
                     className="btn small secondary"
                     onClick={async () => {
-                      const r = await act(() => api.post('/api/snapshots', { location_id: l.id, name: `${l.name} – ${t('Vorlage')}` }), t('Snapshot erstellt'));
+                      const r = await act(() => api.post('/api/snapshots', { location_id: l.id, name: `${l.name} – Vorlage` }), tx('Snapshot erstellt'));
                       if (r) snapshots.reload();
                     }}
                   >
-                    {t('Als Vorlage')}
+                    {tx('Als Vorlage')}
                   </button>
                   <button className="btn small secondary" onClick={() => setBrand(l)}>
-                    {t('Branding')}
+                    {tx('Branding')}
                   </button>
                 </td>
               </tr>
@@ -226,7 +226,7 @@ function Clients() {
         </table>
       </div>
       {brand && (
-        <Modal title={`${t('Branding')}: ${brand.name}`} onClose={() => setBrand(null)} wide>
+        <Modal title={tx('Branding: {name}', { name: String(brand.name) })} onClose={() => setBrand(null)} wide>
           <BrandingSettings locationId={brand.id} onSaved={() => setBrand(null)} />
         </Modal>
       )}
@@ -243,19 +243,19 @@ function Clients() {
         />
       )}
       {done && (
-        <Modal title={t('{name} ist angelegt', { name: done.location.name })} onClose={() => setDone(null)} footer={<button className="btn" onClick={() => (setDone(null), open(done.location.id))}>{t('Zum Kunden wechseln')}</button>}>
+        <Modal title={tx('{name} ist angelegt', { name: String(done.location.name) })} onClose={() => setDone(null)} footer={<button className="btn" onClick={() => (setDone(null), open(done.location.id))}>{tx('Zum Kunden wechseln')}</button>}>
           {done.created && (
             <p>
-              {t('Aus dem Snapshot:')} {done.created.funnels.length} {t('Websites/Funnels')}, {done.created.forms.length} {t('Formulare')}, {done.created.calendars.length} {t('Kalender')}, {done.created.workflows.length} {t('Workflows')}.
+              {tx('Aus dem Snapshot:')} {done.created.funnels.length} {tx('Websites/Funnels,')} {done.created.forms.length} {tx('Formulare,')} {done.created.calendars.length} {tx('Kalender,')} {done.created.workflows.length} {tx('Workflows.')}
             </p>
           )}
           {done.user && (
             <>
-              <p>{t('Zugang für den Kunden (jetzt notieren, das Passwort wird nicht noch mal angezeigt):')}</p>
-              <CodeBox text={t('{url}/app · {email} · {password}', { url: location.origin, email: done.user.email, password: done.password })} />
+              <p>{tx('Zugang für den Kunden (jetzt notieren, das Passwort wird nicht noch mal angezeigt):')}</p>
+              <CodeBox text={tx('{origin}/app  ·  {email}  ·  {password}', { origin: location.origin, email: String(done.user.email), password: String(done.password) })} />
             </>
           )}
-          <p className="muted">{t('Nächster Schritt: beim Kunden unter Funnels & Websites die Domain eintragen.')}</p>
+          <p className="muted">{tx('Nächster Schritt: beim Kunden unter Funnels & Websites die Domain eintragen.')}</p>
         </Modal>
       )}
     </>
@@ -266,7 +266,7 @@ function Clients() {
 const hasKnowledge = (s: any) => !!(s?.summary?.agents || s?.summary?.memories || s?.summary?.wiki_pages || s?.summary?.kb_articles || s?.summary?.learnings);
 
 function Snapshots() {
-  const t = useT('agency');
+  const tx = useT('agency');
   const session = useSession();
   const list = useLoad(() => api.get<any[]>('/api/snapshots'), []);
   const [src, setSrc] = useState(session.locationId);
@@ -284,33 +284,33 @@ function Snapshots() {
     } catch {
       /* the server reports bad files */
     }
-    const r = await act(() => api.post('/api/snapshots/import', { name, data: text }), t('Snapshot importiert'));
+    const r = await act(() => api.post('/api/snapshots/import', { name, data: text }), tx('Snapshot importiert'));
     if (r) list.reload();
   };
   return (
     <>
       <SnapshotTemplates />
-      <p className="muted">{t('Ein Snapshot ist ein Startpaket: Websites mit Blog-Beiträgen, Funnels, Formulare, Kalender, Workflows, Pipelines, Vorlagen, Produkte, eigene Felder, Kurse (Module & Lektionen) und die Struktur der Community-Gruppen eines Sub-Accounts – ohne Kontakte, Kursteilnehmer oder Community-Beiträge. Damit legst du neue Kunden in Sekunden an.')}</p>
+      <p className="muted">{tx('Ein Snapshot ist ein Startpaket: Websites mit Blog-Beiträgen, Funnels, Formulare, Kalender, Workflows, Pipelines, Vorlagen, Produkte, eigene Felder, Kurse (Module & Lektionen) und die Struktur der Community-Gruppen eines Sub-Accounts – ohne Kontakte, Kursteilnehmer oder Community-Beiträge. Damit legst du neue Kunden in Sekunden an.')}</p>
       <p className="muted">
-        <b>{t('Wissen mitnehmen')}</b> {t('packt zusätzlich das Gelernte ein: KI-Agenten mit ihren Anweisungen, ihr Gedächtnis und gemerkte Notizen, das Wiki, die Hilfe-Artikel und eine Learnings-Seite aus deinen Zahlen (beste Betreffzeilen, Lead-Quellen, Kanäle). Ideal für ein neues Land oder eine neue Marke – beim Anwenden lässt sich alles übersetzen. Solche Snapshots enthalten internes Wissen: nicht an Kunden weitergeben.')}
+        <b>{tx('Wissen mitnehmen')}</b> {tx('packt zusätzlich das Gelernte ein: KI-Agenten mit ihren Anweisungen, ihr Gedächtnis und gemerkte Notizen, das Wiki, die Hilfe-Artikel und eine Learnings-Seite aus deinen Zahlen (beste Betreffzeilen, Lead-Quellen, Kanäle). Ideal für ein neues Land oder eine neue Marke – beim Anwenden lässt sich alles übersetzen. Solche Snapshots enthalten internes Wissen: nicht an Kunden weitergeben.')}
       </p>
       <div className="card row" style={{ alignItems: 'flex-end' }} data-tour="snapshots-create">
-        <Field label={t('Aus Sub-Account')}>
+        <Field label={tx('Aus Sub-Account')}>
           <Select value={src} onChange={setSrc} options={session.locations.map((l) => [l.id, l.name])} />
         </Field>
         <div className="grow">
-          <Field label={t('Name')}>
-            <Input value={nameV} onChange={setName} placeholder={t('z. B. Handwerker-Website')} />
+          <Field label="Name">
+            <Input value={nameV} onChange={setName} placeholder={tx('z. B. Handwerker-Website')} />
           </Field>
         </div>
-        <button className="btn" style={{ marginBottom: 12 }} onClick={() => act(() => api.post('/api/snapshots', { location_id: src, name: nameV, include_knowledge: knowledge }), t('Snapshot erstellt')).then(() => (setName(''), list.reload()))}>
-          {t('Snapshot erstellen')}
+        <button className="btn" style={{ marginBottom: 12 }} onClick={() => act(() => api.post('/api/snapshots', { location_id: src, name: nameV, include_knowledge: knowledge }), tx('Snapshot erstellt')).then(() => (setName(''), list.reload()))}>
+          {tx('Snapshot erstellen')}
         </button>
         <div style={{ marginBottom: 12 }}>
-          <Check checked={knowledge} onChange={setKnowledge} label={t('Wissen mitnehmen')} />
+          <Check checked={knowledge} onChange={setKnowledge} label={tx('Wissen mitnehmen')} />
         </div>
         <label className="btn secondary" style={{ marginBottom: 12 }}>
-          {t('JSON importieren')}
+          {tx('JSON importieren')}
           <input type="file" accept="application/json,.json" hidden onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])} />
         </label>
       </div>
@@ -319,9 +319,9 @@ function Snapshots() {
           <table className="t">
             <thead>
               <tr>
-                <th>{t('Name')}</th>
-                <th>{t('Inhalt')}</th>
-                <th>{t('Erstellt')}</th>
+                <th>Name</th>
+                <th>{tx('Inhalt')}</th>
+                <th>{tx('Erstellt')}</th>
                 <th></th>
               </tr>
             </thead>
@@ -333,26 +333,26 @@ function Snapshots() {
                     {s.description && <div className="muted small">{s.description}</div>}
                   </td>
                   <td className="small">
-                    {s.summary.funnels} {t('Websites/Funnels')} ({s.summary.pages} {t('Seiten')}) · {s.summary.forms} {t('Formulare')} · {s.summary.calendars} {t('Kalender')} · {s.summary.workflows} {t('Workflows')} · {s.summary.pipelines} {t('Pipelines')} · {s.summary.templates} {t('Vorlagen')}
-                    {s.summary.blog_posts ? ` · ${s.summary.blog_posts} ${t('Blog-Beiträge')}` : ''}
-                    {s.summary.courses ? ` · ${s.summary.courses} ${t('Kurse')} (${s.summary.lessons} ${t('Lektionen')})` : ''}
-                    {s.summary.community_groups ? ` · ${s.summary.community_groups} ${t('Community-Gruppen')}` : ''}
+                    {s.summary.funnels} {tx('Websites/Funnels (')}{s.summary.pages} {tx('Seiten) ·')} {s.summary.forms} {tx('Formulare ·')} {s.summary.calendars} {tx('Kalender ·')} {s.summary.workflows} {tx('Workflows ·')} {s.summary.pipelines} {tx('Pipelines ·')} {s.summary.templates} {tx('Vorlagen')}
+                    {s.summary.blog_posts ? (' ' + tx('· {blog_posts} Blog-Beiträge', { blog_posts: String(s.summary.blog_posts) })) : ''}
+                    {s.summary.courses ? (' ' + tx('· {courses} Kurse ({lessons} Lektionen)', { courses: String(s.summary.courses), lessons: String(s.summary.lessons) })) : ''}
+                    {s.summary.community_groups ? (' ' + tx('· {community_groups} Community-Gruppen', { community_groups: String(s.summary.community_groups) })) : ''}
                     {hasKnowledge(s) && (
                       <div className="muted">
-                        {t('Wissen:')} {s.summary.agents} {t('KI-Agenten')} · {s.summary.memories} {t('Notizen')} · {s.summary.wiki_pages} {t('Wiki-Seiten')} · {s.summary.kb_articles} {t('Hilfe-Artikel')}{s.summary.learnings ? ` · ${t('Learnings-Seite')}` : ''}
+                        {tx('Wissen:')} {s.summary.agents} {tx('KI-Agenten ·')} {s.summary.memories} {tx('Notizen ·')} {s.summary.wiki_pages} {tx('Wiki-Seiten ·')} {s.summary.kb_articles} {tx('Hilfe-Artikel')}{s.summary.learnings ? (' ' + tx('· Learnings-Seite')) : ''}
                       </div>
                     )}
                   </td>
                   <td className="muted">{dt(s.created_at)}</td>
                   <td className="actions">
                     <button className="btn small" onClick={() => (setApply(s), setTarget(''), setLang(''))}>
-                      {t('Anwenden')}
+                      {tx('Anwenden')}
                     </button>
                     <a className="btn small secondary" href={`/api/snapshots/${s.id}/download`}>
-                      {t('Download')}
+                      {tx('Download')}
                     </a>
-                    <button className="btn small ghost" onClick={() => confirmAsk(t('Snapshot löschen?')) && act(() => api.del(`/api/snapshots/${s.id}`)).then(list.reload)}>
-                      {t('Löschen')}
+                    <button className="btn small ghost" onClick={() => confirmAsk(tx('Snapshot löschen?')) && act(() => api.del(`/api/snapshots/${s.id}`)).then(list.reload)}>
+                      {tx('Löschen')}
                     </button>
                   </td>
                 </tr>
@@ -361,11 +361,11 @@ function Snapshots() {
           </table>
         </div>
       ) : (
-        <Empty>{t('Noch keine Snapshots. Bau einen Muster-Kunden mit Website & Workflows auf und speichere ihn als Vorlage.')}</Empty>
+        <Empty>{tx('Noch keine Snapshots. Bau einen Muster-Kunden mit Website & Workflows auf und speichere ihn als Vorlage.')}</Empty>
       )}
       {apply && (
         <Modal
-          title={t('„{name}“ anwenden', { name: apply.name })}
+          title={tx('„{name}“ anwenden', { name: String(apply.name) })}
           onClose={() => setApply(null)}
           footer={
             <button
@@ -374,24 +374,24 @@ function Snapshots() {
               onClick={async () => {
                 const r = await act(() => api.post(`/api/snapshots/${apply.id}/apply`, { location_id: target, activate_workflows: activate, translate_to: lang }));
                 if (r) {
-                  const k = hasKnowledge(apply) ? `, ${r.knowledge_agents ?? 0} ${t('KI-Agenten')}, ${r.knowledge_wiki ?? 0} ${t('Wiki-Seiten')}${r.translated ? `, ${r.translated} ${t('Texte übersetzt')}` : ''}` : '';
-                  toast(`${t('Kopiert:')} ${r.funnels.length} ${t('Websites/Funnels')}, ${r.forms.length} ${t('Formulare')}, ${r.workflows.length} ${t('Workflows')}${k}`);
+                  const k = hasKnowledge(apply) ? `, ${tx('{n} KI-Agenten', { n: String(r.knowledge_agents ?? 0) })}, ${tx('{n} Wiki-Seiten', { n: String(r.knowledge_wiki ?? 0) })}${r.translated ? `, ${tx('{n} Texte übersetzt', { n: String(r.translated) })}` : ''}` : '';
+                  toast(tx('Kopiert: {length} Websites/Funnels, {length2} Formulare, {length3} Workflows{k}', { length: String(r.funnels.length), length2: String(r.forms.length), length3: String(r.workflows.length), k }));
                   setApply(null);
                 }
               }}
             >
-              {t('Hinzufügen')}
+              {tx('Hinzufügen')}
             </button>
           }
         >
-          <p className="muted">{t('Fügt alles als Kopie zum Sub-Account hinzu. Bestehendes bleibt unverändert.')}</p>
-          <Field label={t('Ziel-Sub-Account')}>
-            <Select value={target} onChange={setTarget} placeholder={t('wählen…')} options={session.locations.map((l) => [l.id, l.name])} />
+          <p className="muted">{tx('Fügt alles als Kopie zum Sub-Account hinzu. Bestehendes bleibt unverändert.')}</p>
+          <Field label={tx('Ziel-Sub-Account')}>
+            <Select value={target} onChange={setTarget} placeholder={tx('wählen…')} options={session.locations.map((l) => [l.id, l.name])} />
           </Field>
-          <Check checked={activate} onChange={setActivate} label={t('Workflows gleich aktivieren')} />
+          <Check checked={activate} onChange={setActivate} label={tx('Workflows gleich aktivieren')} />
           {hasKnowledge(apply) && (
-            <Field label={t('Wissen übersetzen in')} hint={t('Agenten-Anweisungen, Notizen, Wiki, Hilfe-Artikel und Learnings – mit dem KI-Assistenten des Ziel-Sub-Accounts (kostet KI-Guthaben). Leer: unverändert übernehmen.')}>
-              <Select value={lang} onChange={setLang} options={[['', t('– nicht übersetzen –')], ['Englisch', t('Englisch')], ['Französisch', t('Französisch')], ['Spanisch', t('Spanisch')], ['Italienisch', t('Italienisch')], ['Niederländisch', t('Niederländisch')], ['Polnisch', t('Polnisch')], ['Deutsch', t('Deutsch')]]} />
+            <Field label={tx('Wissen übersetzen in')} hint={tx('Agenten-Anweisungen, Notizen, Wiki, Hilfe-Artikel und Learnings – mit dem KI-Assistenten des Ziel-Sub-Accounts (kostet KI-Guthaben). Leer: unverändert übernehmen.')}>
+              <Select value={lang} onChange={setLang} options={[['', tx('– nicht übersetzen –')], ['Englisch', tx('Englisch')], ['Französisch', tx('Französisch')], ['Spanisch', tx('Spanisch')], ['Italienisch', tx('Italienisch')], ['Niederländisch', tx('Niederländisch')], ['Polnisch', tx('Polnisch')], ['Deutsch', tx('Deutsch')]]} />
             </Field>
           )}
         </Modal>
@@ -401,32 +401,32 @@ function Snapshots() {
 }
 
 function Domains() {
-  const t = useT('agency');
+  const tx = useT('agency');
   const data = useLoad(() => api.get('/api/agency/domains'), []);
   if (!data.data) return <Spinner />;
   const { server_ip, agent, domains } = data.data;
   return (
     <>
       <div className="card" data-tour="domains-howto">
-        <h2>{t('So kommt eine Kundendomain online')}</h2>
+        <h2>{tx('So kommt eine Kundendomain online')}</h2>
         <ol>
-          <li>{t('Beim Kunden unter Funnels & Websites → Einstellungen & Domain die Domain eintragen (z. B.')} <code>malerbetrieb-meier.de</code>).</li>
+          <li>{tx('Beim Kunden unter Funnels & Websites → Einstellungen & Domain die Domain eintragen (z. B.')} <code>malerbetrieb-meier.de</code>).</li>
           <li>
-            {t('Beim Domain-Anbieter einen')} <strong>{t('A-Record')}</strong> {t('auf')} <code>{server_ip || t('die Server-IP')}</code> {t('setzen – für')} <code>@</code> {t('und')} <code>www</code>.
+            {tx('Beim Domain-Anbieter einen')} <strong>{tx('A-Record')}</strong> {tx('auf')} <code>{server_ip || tx('die Server-IP')}</code> {tx('setzen – für')} <code>@</code> {tx('und')} <code>www</code>.
           </li>
-          <li>{t('Fertig: Innerhalb weniger Minuten richtet der Domain-Agent nginx und das SSL-Zertifikat ein. Der Status steht unten.')}</li>
+          <li>{tx('Fertig: Innerhalb weniger Minuten richtet der Domain-Agent nginx und das SSL-Zertifikat ein. Der Status steht unten.')}</li>
         </ol>
-        {!agent && <p style={{ color: 'var(--red)' }}>{t('Der Domain-Agent ist auf diesem Server nicht eingerichtet (PGHL_AGENT_TOKEN fehlt) – Domains müssen dann von Hand im Proxy eingetragen werden.')}</p>}
+        {!agent && <p style={{ color: 'var(--red)' }}>{tx('Der Domain-Agent ist auf diesem Server nicht eingerichtet (PGHL_AGENT_TOKEN fehlt) – Domains müssen dann von Hand im Proxy eingetragen werden.')}</p>}
       </div>
       <div className="table-wrap" style={{ marginTop: 12 }} data-tour="domains-list">
         <table className="t">
           <thead>
             <tr>
-              <th>{t('Domain')}</th>
-              <th>{t('Art')}</th>
-              <th>{t('Kunde')}</th>
-              <th>{t('Status')}</th>
-              <th>{t('Geprüft')}</th>
+              <th>{tx('Domain')}</th>
+              <th>{tx('Art')}</th>
+              <th>{tx('Kunde')}</th>
+              <th>Status</th>
+              <th>{tx('Geprüft')}</th>
             </tr>
           </thead>
           <tbody>
@@ -438,7 +438,7 @@ function Domains() {
                   </a>
                   {x.alias && <div className="muted small">+ {x.alias}</div>}
                 </td>
-                <td>{x.kind === 'app' ? t('Agentur-App') : t('Website/Funnel')}</td>
+                <td>{x.kind === 'app' ? tx('Agentur-App') : tx('Website/Funnel')}</td>
                 <td>{x.location ?? '–'}</td>
                 <td>
                   <DomainBadge status={x} />
@@ -449,11 +449,11 @@ function Domains() {
             ))}
           </tbody>
         </table>
-        {!domains.length && <Empty>{t('Noch keine eigenen Domains.')}</Empty>}
+        {!domains.length && <Empty>{tx('Noch keine eigenen Domains.')}</Empty>}
       </div>
       <p>
         <button className="btn small secondary" onClick={() => data.reload()}>
-          {t('Aktualisieren')}
+          {tx('Aktualisieren')}
         </button>
       </p>
     </>
@@ -461,7 +461,7 @@ function Domains() {
 }
 
 function BrandingSettings({ locationId, onSaved }: { locationId?: string; onSaved?: () => void }) {
-  const t = useT('agency');
+  const tx = useT('agency');
   const session = useSession();
   const url = locationId ? `/api/agency/locations/${locationId}/branding` : '/api/agency/branding';
   const b = useLoad(() => api.get(url), [url]);
@@ -479,42 +479,42 @@ function BrandingSettings({ locationId, onSaved }: { locationId?: string; onSave
     <div className="row" style={{ alignItems: 'flex-start' }}>
       <div className="card" style={{ flex: '2 1 420px' }} data-tour="branding-form">
         <div className="grid2">
-          <Field label={locationId ? t('App-Name für diesen Kunden') : t('Name deiner Agentur / App')}>
+          <Field label={locationId ? tx('App-Name für diesen Kunden') : tx('Name deiner Agentur / App')}>
             <Input value={v.name} onChange={(x) => set({ name: x })} placeholder={fb.name} />
           </Field>
-          <Field label={t('Markenfarbe')}>
+          <Field label={tx('Markenfarbe')}>
             <input type="color" value={shown.color} onChange={(e) => set({ color: e.target.value })} />
             {locationId && v.color && (
               <button className="btn small secondary" onClick={() => set({ color: '' })}>
-                {t('Agentur-Farbe')}
+                {tx('Agentur-Farbe')}
               </button>
             )}
           </Field>
         </div>
-        <h3 style={{ margin: '4px 0 8px' }}>{t('Logos und Favicon')}</h3>
+        <h3 style={{ margin: '4px 0 8px' }}>{tx('Logos und Favicon')}</h3>
         <LogoSet v={v as Branding} fb={fb} set={set} client={!!locationId} />
-        <MoreFields id="agency-branding-login" label={t('Texte der Login-Seite')} values={[v.login_title, v.login_text, v.support_email]}>
-          <Field label={t('Login: Überschrift')}>
-            <Input value={v.login_title} onChange={(x) => set({ login_title: x })} placeholder={t('Anmelden bei {name}', { name: shown.name })} />
+        <MoreFields id="agency-branding-login" label={tx('Texte der Login-Seite')} values={[v.login_title, v.login_text, v.support_email]}>
+          <Field label={tx('Login: Überschrift')}>
+            <Input value={v.login_title} onChange={(x) => set({ login_title: x })} placeholder={tx('Anmelden bei {name}', { name: String(shown.name) })} />
           </Field>
-          <Field label={t('Login: Text')}>
-            <Textarea value={v.login_text} onChange={(x) => set({ login_text: x })} rows={2} placeholder={t('Willkommen in deinem Kundenportal.')} />
+          <Field label={tx('Login: Text')}>
+            <Textarea value={v.login_text} onChange={(x) => set({ login_text: x })} rows={2} placeholder={tx('Willkommen in deinem Kundenportal.')} />
           </Field>
-          <Field label={t('Support-E-Mail (auf der Login-Seite)')}>
+          <Field label={tx('Support-E-Mail (auf der Login-Seite)')}>
             <Input value={v.support_email} onChange={(x) => set({ support_email: x })} />
           </Field>
         </MoreFields>
         <Field
           tour="branding-domain"
-          label={locationId ? t('Login-Domain des Kunden (optional)') : t('Eigene App-Domain')}
+          label={locationId ? tx('Login-Domain des Kunden (optional)') : tx('Eigene App-Domain')}
           hint={
             locationId ? (
               <>
-                {t('z. B.')} <code>crm.kunde.de</code> – {t('A-Record')} {t('auf')} <code>{info.data?.server_ip || t('die Server-IP')}</code>. {t('Die Login-Seite dort zeigt das Branding des Kunden.')}
+                {tx('z. B.')} <code>crm.kunde.de</code> {tx('– A-Record auf')} <code>{info.data?.server_ip || tx('die Server-IP')}</code>{tx('. Die Login-Seite dort zeigt das Branding des Kunden.')}
               </>
             ) : (
               <>
-                {t('z. B.')} <code>app.deine-agentur.de</code> – {t('A-Record')} {t('auf')} <code>{info.data?.server_ip || t('die Server-IP')}</code>. {t('Kunden loggen sich dann dort ein, und Links in Mails (Buchung, Rechnung) nutzen diese Domain, sobald HTTPS aktiv ist.')}
+                {tx('z. B.')} <code>app.deine-agentur.de</code> {tx('– A-Record auf')} <code>{info.data?.server_ip || tx('die Server-IP')}</code>{tx('. Kunden loggen sich dann dort ein, und Links in Mails (Buchung, Rechnung) nutzen diese Domain, sobald HTTPS aktiv ist.')}
               </>
             )
           }
@@ -526,7 +526,7 @@ function BrandingSettings({ locationId, onSaved }: { locationId?: string; onSave
           <button
             className="btn"
             onClick={async () => {
-              const r = await act(() => api.patch(url, v), t('Branding gespeichert'));
+              const r = await act(() => api.patch(url, v), tx('Branding gespeichert'));
               if (r) {
                 b.setData(r);
                 if (onSaved) onSaved();
@@ -534,14 +534,14 @@ function BrandingSettings({ locationId, onSaved }: { locationId?: string; onSave
               }
             }}
           >
-            {t('Speichern')}
+            {tx('Speichern')}
           </button>
         </p>
       </div>
       <div className="card" style={{ flex: '1 1 260px' }} data-tour="branding-preview">
-        <h2>{t('Vorschau')}</h2>
+        <h2>{tx('Vorschau')}</h2>
         <LogoPreview shown={{ ...merged, name: shown.name, color: shown.color }} />
-        <p className="muted small">{locationId ? t('Das sehen die Logins dieses Kunden. Leere Felder = dein Agentur-Branding.') : t('„HyperLevel“ taucht danach nirgends mehr auf – auch nicht für Kunden-Logins.')}</p>
+        <p className="muted small">{locationId ? tx('Das sehen die Logins dieses Kunden. Leere Felder = dein Agentur-Branding.') : tx('„HyperLevel“ taucht danach nirgends mehr auf – auch nicht für Kunden-Logins.')}</p>
       </div>
     </div>
     <BrandingLook locationId={locationId} />
@@ -550,7 +550,7 @@ function BrandingSettings({ locationId, onSaved }: { locationId?: string; onSave
 }
 
 function Integrations() {
-  const t = useT('agency');
+  const tx = useT('agency');
   const s = useLoad(() => api.get<any>('/api/agency/social'), []);
   const locs = useLoad(() => api.get<any[]>('/api/agency/overview'), []);
   const [url, setUrl] = useState<string | null>(null);
@@ -560,31 +560,31 @@ function Integrations() {
   return (
     <div className="row" style={{ alignItems: 'flex-start' }}>
       <div className="card" style={{ flex: '1 1 340px' }} data-tour="integrations-postiz">
-        <h2>{t('Postiz (Social Planner)')} <SignupLink id="postiz" /></h2>
-        <p className="muted small">{t('Postiz veröffentlicht die Posts. Deine Kunden planen im Social Planner, ohne Postiz zu sehen.')}</p>
-        <Field label={t('Adresse')}>
+        <h2>{tx('Postiz (Social Planner)')} <SignupLink id="postiz" /></h2>
+        <p className="muted small">{tx('Postiz veröffentlicht die Posts. Deine Kunden planen im Social Planner, ohne Postiz zu sehen.')}</p>
+        <Field label={tx('Adresse')}>
           <Input value={url ?? v.url} onChange={setUrl} placeholder="https://postiz.deine-domain.de" />
         </Field>
-        <Field label={t('API-Schlüssel')} hint={t('Postiz → Einstellungen → Public API')}>
-          <Input type="password" value={key} onChange={setKey} placeholder={v.key_set ? t('•••••••• (gespeichert)') : ''} autoComplete="off" />
+        <Field label={tx('API-Schlüssel')} hint={tx('Postiz → Einstellungen → Public API')}>
+          <Input type="password" value={key} onChange={setKey} placeholder={v.key_set ? tx('•••••••• (gespeichert)') : ''} autoComplete="off" />
         </Field>
         <p>
           <button
             className="btn"
             onClick={async () => {
-              const r = await act(() => api.patch('/api/agency/social', { url: url ?? v.url, ...(key ? { api_key: key } : {}) }), t('Verbunden'));
+              const r = await act(() => api.patch('/api/agency/social', { url: url ?? v.url, ...(key ? { api_key: key } : {}) }), tx('Verbunden'));
               if (r) (setKey(''), setUrl(null), s.reload());
             }}
           >
-            {t('Speichern & testen')}
+            {tx('Speichern & testen')}
           </button>{' '}
-          {v.key_set && (v.connected ? <Badge tone="green">{t('verbunden')}</Badge> : <Badge tone="red">{t(v.error || 'nicht erreichbar')}</Badge>)}
+          {v.key_set && (v.connected ? <Badge tone="green">{tx('verbunden')}</Badge> : <Badge tone="red">{v.error || tx('nicht erreichbar')}</Badge>)}
         </p>
       </div>
       {v.connected && (
         <div className="card" style={{ flex: '2 1 480px' }}>
-          <h2>{t('Kanäle → Projekte')}</h2>
-          <p className="muted small">{t('Ein Kanal kann mehreren Projekten dienen (z. B. dein X-Account für die Agentur und ein Produkt). Verbindet ein Kunde selbst einen Kanal, wird er automatisch zugeordnet.')}</p>
+          <h2>{tx('Kanäle → Projekte')}</h2>
+          <p className="muted small">{tx('Ein Kanal kann mehreren Projekten dienen (z. B. dein X-Account für die Agentur und ein Produkt). Verbindet ein Kunde selbst einen Kanal, wird er automatisch zugeordnet.')}</p>
           {v.channels.length ? (
             <table className="t">
               <tbody>
@@ -592,7 +592,7 @@ function Integrations() {
                   <tr key={c.id}>
                     <td>
                       <strong>{c.name}</strong> <span className="muted small">{c.identifier}{c.profile ? ` · ${c.profile}` : ''}</span>
-                      {!c.supported && <div className="muted small">{t('Planen nur in Postiz (Video/Newsletter)')}</div>}
+                      {!c.supported && <div className="muted small">{tx('Planen nur in Postiz (Video/Newsletter)')}</div>}
                     </td>
                     <td style={{ width: 280 }}>
                       <div className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
@@ -602,8 +602,8 @@ function Integrations() {
                             <button
                               className="btn small ghost"
                               style={{ padding: '0 4px' }}
-                              aria-label={t('Zuordnung entfernen')}
-                              onClick={async () => (await act(() => api.put(`/api/agency/social/channels/${c.id}`, { location_ids: c.location_ids.filter((x: string) => x !== id) }), t('Entfernt'))) && s.reload()}
+                              aria-label={tx('Zuordnung entfernen')}
+                              onClick={async () => (await act(() => api.put(`/api/agency/social/channels/${c.id}`, { location_ids: c.location_ids.filter((x: string) => x !== id) }), tx('Entfernt'))) && s.reload()}
                             >
                               ✕
                             </button>
@@ -612,9 +612,9 @@ function Integrations() {
                       </div>
                       <Select
                         value=""
-                        placeholder={t('+ Projekt zuordnen')}
+                        placeholder={tx('+ Projekt zuordnen')}
                         onChange={async (loc) => {
-                          if (loc && (await act(() => api.put(`/api/agency/social/channels/${c.id}`, { location_ids: [...(c.location_ids ?? []), loc] }), t('Zugeordnet')))) s.reload();
+                          if (loc && (await act(() => api.put(`/api/agency/social/channels/${c.id}`, { location_ids: [...(c.location_ids ?? []), loc] }), tx('Zugeordnet')))) s.reload();
                         }}
                         options={locs.data!.filter((l: any) => !(c.location_ids ?? []).includes(l.id)).map((l: any) => [l.id, l.name])}
                       />
@@ -624,7 +624,7 @@ function Integrations() {
               </tbody>
             </table>
           ) : (
-            <Empty>{t('In Postiz sind noch keine Kanäle verbunden.')}</Empty>
+            <Empty>{tx('In Postiz sind noch keine Kanäle verbunden.')}</Empty>
           )}
         </div>
       )}
@@ -633,11 +633,42 @@ function Integrations() {
 }
 
 export function Agency({ tab = 'projects' }: { tab?: string }) {
+  const tx = useT('agency');
   const cloud = !!useAppInfo()?.cloud?.enabled;
   return (
     <>
-      <AgencyHeader tab={tab} cloud={cloud} />
+      <PageHead title={tx('Agentur')} sub={tx('Alle Projekte und Kunden, Vorlagen, Domains, White-Label, API und Protokoll an einem Ort')}>
+        <LearnLink label="learn" />
+      </PageHead>
       {tab === 'projects' && <AcademyWelcome />}
+      <AgencyTabs
+        tabs={[
+          ['projects', tx('Projekte')],
+          ['contacts', tx('Kontakte')],
+          ['deals', tx('Deals')],
+          ['tasks', tx('Aufgaben')],
+          ['docs', tx('Dokumente')],
+          ['clients', tx('Kunden')],
+          ['saas', tx('SaaS')],
+          ...(cloud ? ([['cloud', tx('Cloud')]] as [string, string][]) : []),
+          ['snapshots', tx('Snapshots')],
+          ['umzug', tx('Umzug')],
+          ['domains', tx('Domains')],
+          ['branding', tx('White-Label')],
+          ['login', tx('Anmeldung')],
+          ['integrations', tx('Integrationen')],
+          ['partner-links', tx('Partner-Links')],
+          ['api', tx('API & MCP')],
+          ['mcp-servers', tx('MCP-Server')],
+          ['ai-tools', tx('KI-Werkzeuge')],
+          ['ai-providers', tx('KI-Anbieter (BYOK)')],
+          ['feedback', tx('Fehler & Wünsche')],
+          ['audit', tx('Protokoll')],
+          ['system', tx('System')],
+        ]}
+        value={tab}
+        onChange={(t) => navigate(`agency/${t}`)}
+      />
       <PageSuspense key={tab}>
       {tab === 'projects' && <ProjectsOverview />}
       {tab === 'contacts' && <AllContacts />}
@@ -690,45 +721,6 @@ export function Agency({ tab = 'projects' }: { tab?: string }) {
         </>
       )}
       </PageSuspense>
-    </>
-  );
-}
-
-function AgencyHeader({ tab, cloud }: { tab: string; cloud: boolean }) {
-  const t = useT('agency');
-  return (
-    <>
-      <PageHead title={t('Agentur')} sub={t('Alle Projekte und Kunden, Vorlagen, Domains, White-Label, API und Protokoll an einem Ort')}>
-        <LearnLink label="learn" />
-      </PageHead>
-      <AgencyTabs
-        tabs={[
-          ['projects', 'Projekte'],
-          ['contacts', 'Kontakte'],
-          ['deals', 'Deals'],
-          ['tasks', 'Aufgaben'],
-          ['docs', 'Dokumente'],
-          ['clients', 'Kunden'],
-          ['saas', 'SaaS'],
-          ...(cloud ? ([['cloud', 'Cloud']] as [string, string][]) : []),
-          ['snapshots', 'Snapshots'],
-          ['umzug', 'Umzug'],
-          ['domains', 'Domains'],
-          ['branding', 'White-Label'],
-          ['login', 'Anmeldung'],
-          ['integrations', 'Integrationen'],
-          ['partner-links', 'Partner-Links'],
-          ['api', 'API & MCP'],
-          ['mcp-servers', 'MCP-Server'],
-          ['ai-tools', 'KI-Werkzeuge'],
-          ['ai-providers', 'KI-Anbieter (BYOK)'],
-          ['feedback', 'Fehler & Wünsche'],
-          ['audit', 'Protokoll'],
-          ['system', 'System'],
-        ].map(([id, label]) => [id, t(label)])}
-        value={tab}
-        onChange={(t) => navigate(`agency/${t}`)}
-      />
     </>
   );
 }

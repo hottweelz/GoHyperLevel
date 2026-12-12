@@ -20,7 +20,7 @@ jobs:
     outputs:
       android: ${{ steps.filter.outputs.android }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v3
         id: filter
         with:
@@ -32,10 +32,10 @@ jobs:
   server-web:
     name: Server & web (Node 22)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -59,6 +59,11 @@ jobs:
             tests/creator-dunning.test.ts
             tests/creator-mobile.test.ts
             tests/mcp-localization.test.ts
+            tests/location-export.test.ts
+            tests/password-async.test.ts
+            tests/pre-migrations.test.ts
+            tests/data-i18n-integrations.test.ts
+            tests/data-i18n-status.test.ts
             tests/easy-settings.test.ts
             tests/i18n.test.ts
             tests/bundle-budget.test.ts
@@ -86,7 +91,7 @@ jobs:
   full-regression:
     name: Full regression (shard ${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     continue-on-error: true
     # Keep the other results if one test worker terminates before writing JSON.
     strategy:
@@ -94,8 +99,8 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           # Baseline runtime. Node 22.23.5 crashes in SQLite FTS5 in mcp-sweep
           # on both upstream and the fork. Check that file before advancing.
@@ -121,8 +126,8 @@ jobs:
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - uses: actions/download-artifact@v4
@@ -204,9 +209,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: .
           load: true
@@ -232,7 +237,7 @@ jobs:
       run:
         working-directory: android
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -241,7 +246,7 @@ jobs:
         with:
           # The action's default includes the retired "tools" package.
           packages: 'platform-tools platforms;android-36'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - run: ./gradlew --no-daemon assembleDebug testDebugUnitTest
       - uses: actions/upload-artifact@v4
         if: always()
