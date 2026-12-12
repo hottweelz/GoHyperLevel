@@ -1,5 +1,50 @@
 # AI handoff
 
+## 2026-12-12 10:53 EST · Codex · HyperLevel 1.0.78 on the OptiPlex
+
+Merged upstream `565b193` into fork `c22a298` as [aa32410](https://github.com/hottweelz/GoHyperLevel/commit/aa32410f5143f3f380226e003ccd2424a6e75b54). Codex handled integration, demo parity, CI, validation, rollout and Git. Two Luna reviewers checked the baseline and feature overlaps. Two Terra 6.1 workers reconciled the invoice API with its UI and the agency pages with their server-side translations. Those changes crossed modules and language catalogs. PR #47 stayed at `11f6815`. The follow-up on fork main changes only this log and `MEMORY.md`.
+
+### Merge decisions
+
+| Conflicting files | Resolution |
+| --- | --- |
+| `.env.example` | Kept the demo switch and a single commented PEM line with literal `\n` for Compose. |
+| `.github/workflows/ci.yml` | Kept the fork’s focused checks, four full-suite shards, runtime pin and Android SDK packages. Applied upstream action versions and 40-minute server timeout. Added export, async password, migration and translated data checks. |
+| `server/modules/invoicing.ts` | Preserved invoice defaults, overrides and mail templates. Both GET and PUT return upstream localized range and tax labels. |
+| `server/services/demo-seed-more.ts` | Used employee work profiles and weekend and holiday shifts with translated notes. Reused the verified demo history, scoring and ticket corrections from `11f6815` on main. |
+| `web/src/i18n/en/agency.ts`, `web/src/i18n/en/integrations.ts` | Adopted upstream catalogs and server data translations. Removed redundant fork dictionaries and the status helper. |
+| `web/src/i18n/registry.ts` | Retained upstream loaders and three languages. Registered invoice preferences under settings and the remaining invoice settings under accounting. |
+| `web/src/pages/Agency.tsx`, `AgencyLists.tsx`, `AgencyPlatform.tsx`, `CogneeAgency.tsx` | Used upstream localized components. Retained English MCP discovery separately. |
+| `web/src/pages/Integrations.tsx` | Refresh the catalog on language changes and replace domain placeholders in each language. |
+| `web/src/pages/InvoiceSettings.tsx` | Kept invoice language, currency and mail controls alongside the accounting translations. Added Spanish preference and price strings. |
+
+### Verification and release gate
+
+- Node 22.23.4. `npm run build`, `typecheck`, `i18n:check`, `docs:check`, `licenses`, `oss:check` and Git whitespace checks passed. The focused English Vitest run covered 33 files, with 351 passes and one opt-in Docker skip. German and Spanish runs each passed 26 demo tests. The English run includes those same 26 cases. Verified English USD settings with GET and PUT in each UI language. The Mailgun mock compared the attached PDF bytes to the public PDF. No live email was sent.
+- Ran `vitest run --maxWorkers=2 --minWorkers=1 --shard=N/4` with JSON reports on each revision. Upstream covered 445/445 files, with 6,141 passes, 13 failed assertions, eight skips and one teardown timeout. The fork covered 450/450 files, with 6,170 passes, eight failed assertions, the same eight skips and no suite errors. All eight failures matched upstream by file and full test name. No new failures, missing tests or additional skips.
+- Shared failures were four Office engine expectations, two XR stylesheet scans on paths with spaces, one voice upload and one MCP body-limit fetch. Upstream alone also showed two mobile failures, one record-access fetch, one testimonial upload, another request-limit fetch and a tenant-isolation teardown timeout. These results describe the two local runs. The historical CI allowlist was unchanged.
+
+### Deployment and recovery
+
+- Verified `git archive` on both hosts, including its embedded revision and SHA-256 `ebece13bb04b0dd57b7ce3a7796c974b451eb69a197e303575b6f4aacbd47119`. Built the linux/amd64 image on the OptiPlex. Compose pins `gohyperlevel-local:aa32410` at `sha256:a0937bcceac9a1cdcaa3bf03cf9ce408f233fcb5f43d6f5a32eaf79077649b6e` with a clean source directory and pull policy `never`.
+- Rehearsed startup without networking on a tmpfs copy using SQLite online backup. The image stopped in 187 ms. A second disposable container seeded six English businesses and 438 deals. German, Spanish and English UI switches preserved the English data. A connected presence stream closed cleanly in 273 ms.
+- Retained `gohyperlevel-local:rollback-ae189ce` at `sha256:a55b8d5f7ed75603cedb8bbb1d772da83bfee74cd07535f5baf40c084c594f5c`. Stopped only `gohigh` (426 ms). Saved Compose files, environment and a full volume archive under `~/gohyperlevel-rollback/pre-aa32410`. Verified gzip, archive SHA-256 and every restored file against the stopped volume. The database, existing backup and app secret were present. The clean stop left no WAL files.
+- Recreated only `gohigh` with `docker compose up -d --no-deps --no-build --pull never --wait`. The new app passed `docker compose stop --timeout 30` in 340 ms with exit 0. Explicitly started the same container and checked again. Healthy, strict HTTP 200, v1.0.78, UID 1000, zero automatic restarts, same private binding and volume, demo off.
+- Preflight, copied startup, backup restore and both live starts matched for users, location, contacts, invoices, invoice audit, 309 migrations and the app secret. SQLite integrity and foreign keys passed. The existing finalized invoice passed snapshot verification. The issuing location retained en-US, USD and America/New_York.
+
+### Lessons learned
+
+- **Mistake.** The initial candidate could not read a packaged form asset as UID 1000.
+- **Root cause.** A private extraction mask left the source and copied asset readable only by their owners.
+- **Future trigger.** Preparing a release from a Git archive in a private staging directory.
+- **Required behavior change.** Extract tracked source with `umask 022` and keep private material under `umask 077`. Use `docker stop -t 30` for standalone containers on this host.
+- **Verification step.** Compared source contents, checked asset access as UID 1000, repeated the offline startup and verified clean shutdown before touching production. Removed the rejected image.
+- **Durable memory update.** Added release permissions, rehearsal, UI language boundaries and baseline comparison guidance.
+
+### Next steps
+
+Track the shared upstream failures separately. Reassess the agency contribution against upstream’s translated screens and keep the remaining MCP discovery work separate. Sub-account ZIP export is now available to admins. Keep the full-volume backup for recovery. For an image rollback, restore the saved override against the current volume and verify the retained image ID. A data restore needs separate authorization.
+
 ## 2026-12-12 10:24 EST · Codex · Rebase English demo PR #47 on 1.0.78
 
 Codex handled integration, tests and Git. One Luna reviewer checked the language selection rules. After `git fetch --prune`, Codex rebased `pr/issue-25-english-demo` from `949404f` onto upstream `565b193` and pushed with `--force-with-lease` against the original head. [PR #47](https://github.com/BAISESYSTEMS/GoHyperLevel/pull/47) is open and GitHub reports `MERGEABLE` at [11f6815](https://github.com/hottweelz/GoHyperLevel/commit/11f681599bf143c27acf3c32a555bb1f86ff2407). No PR comment was posted.
