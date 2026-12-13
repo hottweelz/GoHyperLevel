@@ -4,6 +4,7 @@ import { num } from '../core/http.js';
 import { escapeHtml } from '../core/template.js';
 import { getForm, renderForm } from '../modules/forms.js';
 import { cssUrl, videoEmbed } from './markdown.js';
+import { locationEnglish } from './location-money.js';
 import { resolveHref, safeUrl } from './site-url.js';
 import { Rules, cid, colorCss, colorHex, contrast, hideClasses, readableOn, type Tokens } from './site-style.js';
 
@@ -233,21 +234,22 @@ const CORE: BlockDef[] = [
     type: 'form',
     css: `.form-card{text-align:left;max-width:560px;margin:0 auto;padding:1.4em;background:var(--c-bg);border:1px solid var(--line);border-radius:var(--r-md);box-shadow:var(--sh-sm)}`,
     render: (env, b, o) => {
+      const en = (env.page?.layout?.lang || env.funnel.settings?.languages?.default ? env.lang.startsWith('en') : locationEnglish(env.app, env.locationId));
       const found = b.form_id ? getForm(env.app, b.form_id) : undefined;
       // A page only ever shows forms of its own sub-account.
       const f = found && (!env.locationId || found.location_id === env.locationId) ? found : undefined;
       // In the editor and in template previews a block without a form shows how it will look (a form that does nothing).
       if (!f && env.preview && !b.form_id) {
         const k = cid(b.id);
-        return wrap(env, b, o.bare, `<div class="card form-card">${b.heading ? `<h2>${escapeHtml(b.heading)}</h2>` : ''}<form onsubmit="return false" aria-label="Beispiel-Formular"><label for="${k}n">Vorname</label><input id="${k}n" type="text" autocomplete="given-name"><label for="${k}e">E-Mail</label><input id="${k}e" type="email" autocomplete="email"><p style="margin:16px 0 0"><button type="button">Absenden</button></p></form><p class="muted" style="font-size:.8em;margin:.8em 0 0">Vorschau – hier erscheint dein Formular.</p></div>`);
+        return wrap(env, b, o.bare, `<div class="card form-card">${b.heading ? `<h2>${escapeHtml(b.heading)}</h2>` : ''}<form onsubmit="return false" aria-label="${en ? 'Example form' : 'Beispiel-Formular'}"><label for="${k}n">${en ? 'First name' : 'Vorname'}</label><input id="${k}n" type="text" autocomplete="given-name"><label for="${k}e">${en ? 'Email' : 'E-Mail'}</label><input id="${k}e" type="email" autocomplete="email"><p style="margin:16px 0 0"><button type="button">${en ? 'Submit' : 'Absenden'}</button></p></form><p class="muted" style="font-size:.8em;margin:.8em 0 0">${en ? 'Preview – your form appears here.' : 'Vorschau – hier erscheint dein Formular.'}</p></div>`);
       }
-      return wrap(env, b, o.bare, f ? `<div class="card form-card">${b.heading ? `<h2>${escapeHtml(b.heading)}</h2>` : ''}${renderForm(f)}</div>` : env.preview ? '<p class="muted">Formular wählen</p>' : '');
+      return wrap(env, b, o.bare, f ? `<div class="card form-card">${b.heading ? `<h2>${escapeHtml(b.heading)}</h2>` : ''}${renderForm(f)}</div>` : env.preview ? `<p class="muted">${en ? 'Choose a form' : 'Formular wählen'}</p>` : '');
     },
   },
   {
     type: 'calendar',
     render: (env, b, o) =>
-      wrap(env, b, o.bare, b.calendar_slug ? `<iframe src="/book/${encodeURIComponent(b.calendar_slug)}?embed=1" title="${escapeHtml(String(b.title || 'Terminbuchung'))}" loading="lazy" style="width:100%;min-height:720px;border:0"></iframe>` : env.preview ? `<div class="card" style="min-height:300px;display:grid;place-items:center;text-align:center"><p class="muted">Vorschau – hier erscheint dein Terminkalender.</p></div>` : '', { wide: true }),
+      wrap(env, b, o.bare, b.calendar_slug ? `<iframe src="/book/${encodeURIComponent(b.calendar_slug)}?embed=1" title="${escapeHtml(String(b.title || ((env.page?.layout?.lang || env.funnel.settings?.languages?.default ? env.lang.startsWith('en') : locationEnglish(env.app, env.locationId)) ? 'Book an appointment' : 'Terminbuchung')))}" loading="lazy" style="width:100%;min-height:720px;border:0"></iframe>` : env.preview ? `<div class="card" style="min-height:300px;display:grid;place-items:center;text-align:center"><p class="muted">${(env.page?.layout?.lang || env.funnel.settings?.languages?.default ? env.lang.startsWith('en') : locationEnglish(env.app, env.locationId)) ? 'Preview – your calendar appears here.' : 'Vorschau – hier erscheint dein Terminkalender.'}</p></div>` : '', { wide: true }),
   },
   {
     type: 'features',
@@ -293,7 +295,7 @@ const CORE: BlockDef[] = [
         env,
         b,
         o.bare,
-        `<div class="countdown" id="${c}" role="timer" aria-label="Countdown"></div><script>(function(){const e=document.getElementById('${c}'),u=${until};function t(){let s=Math.max(0,Math.floor((u-Date.now())/1000));const d=Math.floor(s/86400);s%=86400;const h=Math.floor(s/3600);s%=3600;const m=Math.floor(s/60);s%=60;e.innerHTML=[[d,'Tage'],[h,'Std'],[m,'Min'],[s,'Sek']].map(([v,l])=>'<div><b>'+String(v).padStart(2,'0')+'</b><span>'+l+'</span></div>').join('')}t();setInterval(t,1000)})()</script>`,
+        `<div class="countdown" id="${c}" role="timer" aria-label="Countdown"></div><script>(function(){const e=document.getElementById('${c}'),u=${until};function t(){let s=Math.max(0,Math.floor((u-Date.now())/1000));const d=Math.floor(s/86400);s%=86400;const h=Math.floor(s/3600);s%=3600;const m=Math.floor(s/60);s%=60;e.innerHTML=[[d,'${(env.page?.layout?.lang || env.funnel.settings?.languages?.default ? env.lang.startsWith('en') : locationEnglish(env.app, env.locationId)) ? 'Days' : 'Tage'}'],[h,'${(env.page?.layout?.lang || env.funnel.settings?.languages?.default ? env.lang.startsWith('en') : locationEnglish(env.app, env.locationId)) ? 'Hrs' : 'Std'}'],[m,'Min'],[s,'${(env.page?.layout?.lang || env.funnel.settings?.languages?.default ? env.lang.startsWith('en') : locationEnglish(env.app, env.locationId)) ? 'Sec' : 'Sek'}']].map(([v,l])=>'<div><b>'+String(v).padStart(2,'0')+'</b><span>'+l+'</span></div>').join('')}t();setInterval(t,1000)})()</script>`,
       );
     },
   },

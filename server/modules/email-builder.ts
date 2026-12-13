@@ -7,6 +7,9 @@ import { contactVars, getContact } from '../services/contacts.js';
 import { parseDesign } from '../services/email-design.js';
 import { designIssues, normalizeDesign, renderEmailHtml, renderEmailText, type EmailDesign } from '../services/email-render.js';
 import { STARTERS } from '../services/email-starters.js';
+import { usStarter } from '../services/us-templates.js';
+import { dataLang } from '../i18n/data.js';
+import { locationEnglish } from '../services/location-money.js';
 import { composeEmail, deliverEmail } from '../services/messaging.js';
 import type { Tool } from './mcp.js';
 
@@ -62,9 +65,10 @@ const TOOLS: Tool[] = [
       let design = a.design;
       let subject = a.subject;
       if (!design && a.starter) {
-        const st = STARTERS.find((s) => s.key === a.starter);
+        const starters = await call.api('GET', '/api/email-builder/starters', { location: a.location_id });
+        const st = starters.find((s: any) => s.key === a.starter);
         if (!st) throw new HttpError(400, 'Unbekannte Startvorlage');
-        design = st.build();
+        design = st.design;
         subject ??= st.subject;
       }
       const body: Record<string, unknown> = { channel: 'email' };
@@ -94,7 +98,7 @@ export const emailBuilderModule: Module = {
     const { db, router } = app;
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
 
-    router.get('/api/email-builder/starters', 'location', () => STARTERS.map((s) => ({ key: s.key, name: s.name, description: s.description, subject: s.subject, design: s.build() })));
+    router.get('/api/email-builder/starters', 'location', (ctx) => STARTERS.map((s) => (dataLang(ctx.req) === 'en' || (!ctx.req?.headers['x-pghl-lang'] && locationEnglish(app, ctx.locationId))) ? usStarter(s.key)! : ({ key: s.key, name: s.name, description: s.description, subject: s.subject, design: s.build() })));
 
     /** Renders a design like the server does on save – for API users and checks before sending. */
     router.post('/api/email-builder/render', 'location', (ctx) => {
@@ -114,7 +118,9 @@ export const emailBuilderModule: Module = {
       const contact = ctx.body.contact_id ? getContact(app, ctx.locationId, String(ctx.body.contact_id)) : undefined;
       if (ctx.body.contact_id && !contact) throw notFound('Kontakt nicht gefunden');
       const vars = { contact: contact ? contactVars(contact) : SAMPLE_CONTACT, location: loc };
+      const english = design.settings.lang === 'en' || (!design.settings.lang && locationEnglish(app, loc.id));
       const mail = composeEmail({
+        english,
         body: render(renderEmailHtml(design), vars, { escape: true }),
         text: render(renderEmailText(design), vars),
         isHtml: true,
@@ -123,7 +129,7 @@ export const emailBuilderModule: Module = {
         address: loc.address,
       });
       try {
-        const r = await deliverEmail(loc, { to, subject: `[TEST] ${render(str(ctx.body.subject, 'Betreff', { max: 300 }) || 'Test-E-Mail', vars)}`, html: mail.html, text: mail.text });
+        const r = await deliverEmail(loc, { to, subject: `[TEST] ${render(str(ctx.body.subject, 'Betreff', { max: 300 }) || (english ? 'Test email' : 'Test-E-Mail'), vars)}`, html: mail.html, text: mail.text });
         return { ...r, to };
       } catch (e) {
         throw bad(`Versand fehlgeschlagen: ${(e as Error).message}`);

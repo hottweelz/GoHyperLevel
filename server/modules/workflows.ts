@@ -6,6 +6,9 @@ import { upsertContact } from '../services/contacts.js';
 import { deliveryIdOf, firstSeen } from '../services/channel-kit.js';
 import { hasIdentity } from '../services/inbound-webhooks.js';
 import { designFields } from '../services/email-design.js';
+import { dataLang } from '../i18n/data.js';
+import { locationEnglish, locationCurrency } from '../services/location-money.js';
+import { ABANDONED_STEPS } from '../services/mk-gallery.js';
 import { cleanErrorSettings } from '../services/workflow-errors.js';
 import { TRIGGERS, branchKeys, installWorkflowEngine, processRun, startWorkflow, walk, type Step } from '../services/workflow-engine.js';
 
@@ -92,6 +95,38 @@ export const RECIPES: Record<string, Recipe> = {
   },
 };
 
+// Translate only built-in recipe copy. Tags and trigger settings are shared with existing workflows.
+const EN_RECIPE_COPY: Record<string, string> = {
+  'Neuer Lead: Willkommen + Follow-up': 'New lead: welcome and follow-up',
+  'Danke für deine Anfrage, {{contact.first_name|}}!': 'Thank you for your inquiry, {{contact.first_name|}}!',
+  'Hallo {{contact.first_name|du}},\n\ndanke für deine Nachricht! Wir melden uns innerhalb von 24 Stunden.\n\nViele Grüße\n{{location.name}}': 'Hi {{contact.first_name|there}},\n\nThank you for your message! We will get back to you within 24 hours.\n\nBest,\n{{location.name}}',
+  'Neuer Lead: {{contact.name}}': 'New lead: {{contact.name}}',
+  '{{contact.name}} ({{contact.email}}, {{contact.phone}}) hat ein Formular ausgefüllt.': '{{contact.name}} ({{contact.email}}, {{contact.phone}}) submitted a form.',
+  'Kurze Rückfrage': 'A quick follow-up',
+  'Hallo {{contact.first_name|du}},\n\nmagst du direkt einen Termin buchen? Hier geht es zum Kalender: …\n\n{{location.name}}': 'Hi {{contact.first_name|there}},\n\nWould you like to book an appointment? Here is the calendar: …\n\n{{location.name}}',
+  'Termin gebucht: Tag + Aufgabe': 'Appointment booked: tag and task',
+  'Termin mit {{contact.name}} vorbereiten': 'Prepare for appointment with {{contact.name}}',
+  'No-Show: neu buchen lassen': 'No-show: invite to reschedule',
+  'Schade, dass es nicht geklappt hat': 'Sorry we missed you',
+  'Hallo {{contact.first_name|du}},\n\nwir haben dich heute verpasst. Buch dir gern einen neuen Termin.\n\n{{location.name}}': 'Hi {{contact.first_name|there}},\n\nWe missed you today. Please book another appointment when you can.\n\n{{location.name}}',
+  'Hi {{contact.first_name|}}, sollen wir einen neuen Termin finden? {{location.name}}': 'Hi {{contact.first_name|}}, would you like to reschedule? {{location.name}}',
+  'Nach dem Termin: Bewertung anfragen': 'After the appointment: request a review',
+  'Deal gewonnen: Kunde taggen': 'Deal won: tag customer',
+  'Warenkorbabbruch-Serie': 'Abandoned cart series',
+  'Willkommen an Bord!': 'Welcome aboard!',
+  'Hallo {{contact.first_name|du}},\n\nschön, dass wir zusammenarbeiten!\n\n{{location.name}}': 'Hi {{contact.first_name|there}},\n\nWe are glad to work with you!\n\n{{location.name}}',
+};
+const recipeCopy = (text: string) => EN_RECIPE_COPY[text] ?? text;
+const englishRecipe = (recipe: Recipe): Recipe => ({
+  ...recipe,
+  name: recipeCopy(recipe.name),
+  steps: recipe.steps.map((step) => {
+    const copy = { ...step };
+    for (const field of ['subject', 'body', 'title']) if (typeof copy[field] === 'string') copy[field] = recipeCopy(copy[field] as string);
+    return copy;
+  }),
+});
+
 export const workflowsModule: Module = {
   name: 'workflows',
   migrations: [
@@ -128,7 +163,7 @@ export const workflowsModule: Module = {
     // Other modules add triggers (e.g. call.missed) and recipes via app.services.
     const triggers = (): string[] => [...TRIGGERS, ...(app.services.workflowTriggers ?? [])];
     const recipes = (): Record<string, Recipe> => ({ ...RECIPES, ...(app.services.workflowRecipes ?? {}) });
-    router.get('/api/workflows/meta', 'location', () => ({ triggers: triggers(), steps: [...STEP_TYPES, ...extraSteps()], recipes: Object.entries(recipes()).map(([k, r]) => ({ key: k, name: r.name })) }));
+    router.get('/api/workflows/meta', 'location', (ctx) => ({ triggers: triggers(), steps: [...STEP_TYPES, ...extraSteps()], recipes: Object.entries(recipes()).map(([k, r]) => ({ key: k, name: (dataLang(ctx.req) === 'en' || (!ctx.req?.headers['x-pghl-lang'] && locationEnglish(app, ctx.locationId))) ? recipeCopy(r.name) : r.name })) }));
 
     router.get('/api/workflows', 'location', (ctx) =>
       parseRows(
@@ -149,13 +184,15 @@ export const workflowsModule: Module = {
       return out(w);
     });
     router.post('/api/workflows', 'location', (ctx) => {
-      const recipe = recipes()[ctx.body.recipe];
+      const sourceRecipe = recipes()[ctx.body.recipe];
+      const english = (dataLang(ctx.req) === 'en' || (!ctx.req?.headers['x-pghl-lang'] && locationEnglish(app, ctx.locationId)));
+      const recipe = sourceRecipe && english && Object.hasOwn(RECIPES, ctx.body.recipe) ? englishRecipe(sourceRecipe) : sourceRecipe && english && ctx.body.recipe === 'abandoned_checkout' ? { ...sourceRecipe, name: 'Abandoned cart series', steps: ABANDONED_STEPS(true, locationCurrency(app, ctx.locationId)) } : sourceRecipe;
       const trigger = recipe?.trigger ?? ctx.body.trigger ?? { type: 'contact.tag_added', config: {} };
       if (!triggers().includes(trigger.type)) throw bad('Unbekannter Auslöser');
       const row = {
         id: id(),
         location_id: ctx.locationId,
-        name: str(ctx.body.name, 'Name') || recipe?.name || 'Neuer Workflow',
+        name: str(ctx.body.name, 'Name') || recipe?.name || ((dataLang(ctx.req) === 'en' || (!ctx.req?.headers['x-pghl-lang'] && locationEnglish(app, ctx.locationId))) ? 'New workflow' : 'Neuer Workflow'),
         status: 'draft',
         trigger,
         steps: cleanSteps(recipe?.steps ?? ctx.body.steps ?? []),

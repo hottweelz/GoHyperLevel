@@ -10,6 +10,9 @@ import { imgTag, siteBlocks, type Block, type BlockEnv } from '../services/site-
 import { cleanBlocks } from '../services/site-layout.js';
 import { renderPage } from '../services/site-render.js';
 import { pageUrl } from '../services/site-url.js';
+import { locationEnglish, locationMoney } from '../services/location-money.js';
+import { englishSitePreset } from '../services/site-cms-en.js';
+import { dataLang } from '../i18n/data.js';
 
 /**
  * CMS collections for websites: your own record types (team, projects, products, testimonials, FAQ, jobs …) with fields you define.
@@ -112,7 +115,6 @@ export const siteCmsModule: Module = {
 
     const collUrl = (f: any, c: Coll) => pageUrl(app, f, { slug: c.slug });
     const itemUrl = (f: any, c: Coll, it: Item) => `${collUrl(f, c)}/${it.slug}`;
-    const money = (cents: number, cur: string) => new Intl.NumberFormat('de-DE', { style: 'currency', currency: String(cur || 'EUR').toUpperCase() }).format(cents / 100);
     /** Product field → name, price and buy link (only for products that can be bought). */
     const productOf = (loc: string) => (pid: string) => {
       if (!pid) return undefined;
@@ -120,11 +122,12 @@ export const siteCmsModule: Module = {
       const found = sb?.resolveProduct?.(pid);
       if (!found || found.p.location_id !== loc) return undefined;
       const { gross } = sb.grossOf(found.p);
-      return { name: String(found.p.name), price: money(gross, found.p.currency), url: `${app.baseUrl()}/buy/${encodeURIComponent(found.link?.slug || found.p.id)}` };
+      return { name: String(found.p.name), price: locationMoney(app, loc, gross, found.p.currency), url: `${app.baseUrl()}/buy/${encodeURIComponent(found.link?.slug || found.p.id)}` };
     };
     const viewOf = (f: any, c: Coll, it: Item): ItemView => ({ id: it.id, slug: it.slug, data: it.data, url: itemUrl(f, c, it), product: productOf(f.location_id) });
 
-    const titleOf = (c: Coll, it: Item) => display(c.fields.find((x) => x.key === c.settings.title_field), it.data[c.settings.title_field]) || it.slug;
+    const localeOf = (loc: string) => locationEnglish(app, loc) ? 'en-US' : 'de-DE';
+    const titleOf = (c: Coll, it: Item) => display(c.fields.find((x) => x.key === c.settings.title_field), it.data[c.settings.title_field], localeOf(c.location_id)) || it.slug;
     const uniqueSlug = (cid: string, base: string, except = '') => {
       const root = slugify(base) || 'eintrag';
       let slug = root;
@@ -139,6 +142,7 @@ export const siteCmsModule: Module = {
       const lvl = Math.min(3, Math.max(1, o.level ?? 2));
       const cardLvl = o.heading ? lvl + 1 : 2;
       const f = env.funnel;
+      const en = env.page?.layout?.lang || f.settings?.languages?.default ? env.lang.startsWith('en') : locationEnglish(app, f.location_id);
       const s = c.settings;
       const q = env.ctx?.query ?? new URLSearchParams();
       const filters: Record<string, string> = {};
@@ -161,8 +165,8 @@ export const siteCmsModule: Module = {
         s.meta_fields
           .map((k) => {
             const fd = c.fields.find((x) => x.key === k);
-            const v = display(fd, it.data[k]);
-            return v ? (fd?.type === 'rating' ? `<span class="cstars" role="img" aria-label="${Number(it.data[k])} von 5 Sternen">${escapeHtml(v)}</span>` : escapeHtml(v)) : '';
+            const v = display(fd, it.data[k], localeOf(c.location_id));
+            return v ? (fd?.type === 'rating' ? `<span class="cstars" role="img" aria-label="${Number(it.data[k])} ${en ? 'out of 5 stars' : 'von 5 Sternen'}">${escapeHtml(v)}</span>` : escapeHtml(v)) : '';
           })
           .filter(Boolean)
           .join(' · ');
@@ -186,19 +190,19 @@ export const siteCmsModule: Module = {
           const values = fd.type === 'bool' ? ['1'] : fd.type === 'tags' ? [...new Set(published.flatMap((it) => (Array.isArray(it.data[fd.key]) ? it.data[fd.key] : [])))] : (fd.options ?? []).filter((v) => published.some((it) => it.data[fd.key] === v));
           if (!values.length) continue;
           const cur = q.get(`f_${fd.key}`) ?? '';
-          chips.push(`<a class="chip${cur ? '' : ' on'}" href="${escapeHtml(href({}, [`f_${fd.key}`]))}"${cur ? '' : ' aria-current="true"'}>Alle ${escapeHtml(fd.label)}</a>`);
+          chips.push(`<a class="chip${cur ? '' : ' on'}" href="${escapeHtml(href({}, [`f_${fd.key}`]))}"${cur ? '' : ' aria-current="true"'}>${en ? 'All' : 'Alle'} ${escapeHtml(fd.label)}</a>`);
           for (const v of values as string[]) chips.push(`<a class="chip${cur === v ? ' on' : ''}" href="${escapeHtml(href({ [`f_${fd.key}`]: v }))}"${cur === v ? ' aria-current="true"' : ''}>${escapeHtml(fd.type === 'bool' ? fd.label : v)}</a>`);
         }
         const hidden = [...q.entries()].filter(([k]) => /^f_[a-z0-9_]+$/.test(k)).map(([k, v]) => `<input type="hidden" name="${escapeHtml(k)}" value="${escapeHtml(v)}">`).join('');
-        bar = `<div class="cfilter">${chips.join('')}<form role="search" action="${escapeHtml(base)}" method="get">${hidden}<input type="search" name="q" value="${escapeHtml(q.get('q') ?? '')}" aria-label="In ${escapeHtml(c.name)} suchen" placeholder="Suchen …" maxlength="80"><button type="submit">Suchen</button></form></div>`;
+        bar = `<div class="cfilter">${chips.join('')}<form role="search" action="${escapeHtml(base)}" method="get">${hidden}<input type="search" name="q" value="${escapeHtml(q.get('q') ?? '')}" aria-label="${en ? `Search ${escapeHtml(c.name)}` : `In ${escapeHtml(c.name)} suchen`}" placeholder="${en ? 'Search …' : 'Suchen …'}" maxlength="80"><button type="submit">${en ? 'Search' : 'Suchen'}</button></form></div>`;
       }
       const pager =
         o.paginate && res.pages > 1
-          ? `<nav class="cpager" aria-label="Seiten">${res.page > 1 ? `<a class="btn secondary" rel="prev" href="${escapeHtml(href(res.page - 1 > 1 ? { page: String(res.page - 1) } : {}))}">← Zurück</a>` : ''}<span>Seite ${res.page} von ${res.pages}</span>${res.page < res.pages ? `<a class="btn secondary" rel="next" href="${escapeHtml(href({ page: String(res.page + 1) }))}">Weiter →</a>` : ''}</nav>`
+          ? `<nav class="cpager" aria-label="${en ? 'Pages' : 'Seiten'}">${res.page > 1 ? `<a class="btn secondary" rel="prev" href="${escapeHtml(href(res.page - 1 > 1 ? { page: String(res.page - 1) } : {}))}">← ${en ? 'Previous' : 'Zurück'}</a>` : ''}<span>${en ? `Page ${res.page} of ${res.pages}` : `Seite ${res.page} von ${res.pages}`}</span>${res.page < res.pages ? `<a class="btn secondary" rel="next" href="${escapeHtml(href({ page: String(res.page + 1) }))}">${en ? 'Next' : 'Weiter'} →</a>` : ''}</nav>`
           : '';
       const cols = Math.min(4, Math.max(1, Math.round(o.columns || s.columns)));
       const layout = (o.layout || s.layout) === 'list' ? 'list' : 'grid';
-      const empty = `<p class="muted">${Object.keys(filters).length || q.get('q') ? 'Nichts gefunden – andere Filter probieren.' : 'Hier erscheinen bald die ersten Einträge.'}</p>`;
+      const empty = `<p class="muted">${Object.keys(filters).length || q.get('q') ? (en ? 'No results found. Try different filters.' : 'Nichts gefunden – andere Filter probieren.') : (en ? 'Entries will appear here soon.' : 'Hier erscheinen bald die ersten Einträge.')}</p>`;
       return `<div class="coll">${o.heading ? `<h${lvl}>${escapeHtml(o.heading)}</h${lvl}>` : ''}${o.intro ? `<p class="cintro">${escapeHtml(o.intro)}</p>` : ''}${bar}${cards ? `<div class="cgrid${layout === 'list' ? ' lst' : ''}" style="--cc:${cols}">${cards}</div>` : empty}${pager}</div>`;
     }
 
@@ -207,7 +211,8 @@ export const siteCmsModule: Module = {
       css: CSS,
       render: (env, b, o) => {
         // Template previews: a collection that does not exist yet shows the preset's example entries.
-        const preset = env.preview && String(b.collection_id ?? '').startsWith('preset:') ? presetOf(String(b.collection_id).slice(7)) : undefined;
+        const presetKey = String(b.collection_id ?? '').slice(7);
+        const preset = env.preview && String(b.collection_id ?? '').startsWith('preset:') ? ((env.page?.layout?.lang || env.funnel.settings?.languages?.default ? env.lang.startsWith('en') : locationEnglish(app, env.locationId)) ? englishSitePreset(presetKey) : presetOf(presetKey)) : undefined;
         if (preset) {
           const fields = cleanFields(preset.fields);
           const settings = cleanSettings(preset.settings, fields);
@@ -250,7 +255,7 @@ export const siteCmsModule: Module = {
     function detailPage(ctx: Ctx, f: any, c: Coll, it: Item, preview = false): RawResult {
       const view = viewOf(f, c, it);
       const site = String(f.settings?.site_name || f.name);
-      const fill = <T,>(x: T) => fillTemplate(x, view, c.fields, c.settings, { collection: c.name, site });
+      const fill = <T,>(x: T) => fillTemplate(x, view, c.fields, c.settings, { collection: c.name, site, locale: localeOf(c.location_id) });
       const tpl = c.detail_blocks.length ? c.detail_blocks : defaultDetail(c.fields, c.settings);
       const title = titleOf(c, it);
       const text = c.settings.text_field ? stripMarkdown(String(it.data[c.settings.text_field] ?? '')) : '';
@@ -328,7 +333,9 @@ export const siteCmsModule: Module = {
 
     router.get('/api/funnels/:id/collection-presets', 'location', (ctx) => {
       funnelOr404(ctx);
-      return { presets: PRESETS.map((p) => ({ key: p.key, name: p.name, singular: p.singular, description: p.description, slug: p.slug, fields: p.fields })), field_types: FIELD_TYPES.map((t) => ({ key: t, label: FIELD_LABEL[t] })) };
+      const en = locationEnglish(app, ctx.locationId) || dataLang(ctx.req) === 'en';
+      const labels: Record<string, string> = { text: 'Text (single line)', longtext: 'Long text (Markdown)', number: 'Number', image: 'Image', url: 'Link', email: 'Email', phone: 'Phone', date: 'Date', bool: 'Yes/No', select: 'Selection', tags: 'Tags', product: 'Product (buy button)', rating: 'Rating (1–5 stars)' };
+      return { presets: PRESETS.map((source) => { const p = en ? englishSitePreset(source.key)! : source; return { key: p.key, name: p.name, singular: p.singular, description: p.description, slug: p.slug, fields: p.fields }; }), field_types: FIELD_TYPES.map((t) => ({ key: t, label: en ? labels[t] : FIELD_LABEL[t] })) };
     });
     router.get('/api/funnels/:id/collections', 'location', (ctx) => {
       const f = funnelOr404(ctx);
@@ -339,7 +346,7 @@ export const siteCmsModule: Module = {
       const f = funnelOr404(ctx);
       const b = ctx.body ?? {};
       if (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM site_collections WHERE funnel_id = ?', f.id)!.n >= MAX_COLLECTIONS) throw bad(`Höchstens ${MAX_COLLECTIONS} Sammlungen je Website`);
-      const preset = presetOf(b.preset);
+      const preset = !b.fields && (locationEnglish(app, ctx.locationId) || dataLang(ctx.req) === 'en') ? englishSitePreset(b.preset) : presetOf(b.preset);
       const name = str(b.name || preset?.name, 'Name', { required: true, max: 80 });
       const slug = slugify(String(b.slug || preset?.slug || name));
       slugOk(f.id, slug);

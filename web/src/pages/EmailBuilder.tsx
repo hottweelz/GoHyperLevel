@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { api } from '../api';
 import { Icon, type IconName } from '../icons';
 import { useSession } from '../session';
-import { act, confirmAsk, Modal, pressable, toast, useLoad } from '../ui';
+import { act, confirmAsk, Modal, pressable, Spinner, toast, useLoad } from '../ui';
 import {
   DEFAULT_SETTINGS,
   FONTS,
@@ -31,11 +31,10 @@ import {
   type EmailSettings,
   type Section,
 } from '../../../server/services/email-render';
-import { STARTERS } from '../../../server/services/email-starters';
 import { MoreFields, useSimple } from '../areas/fields';
 import { changedAgainst } from '../areas/marketing-fields';
 import { GenImageButton } from './GenMediaKit';
-import { tr, useT } from '../i18n';
+import { getLocale, tr, useT } from '../i18n';
 import { lazyPages } from '../lazy';
 import './email-builder.css';
 
@@ -148,6 +147,13 @@ function issueText(text: string): string {
 
 /** Previews never get scripts; links open in a new tab. */
 const previewDoc = (html: string) => html.replace('<head>', '<head><base target="_blank">');
+
+function localEmptyDesign() {
+  const design = emptyDesign();
+  const lang = getLocale();
+  if (lang !== 'de') design.settings.lang = lang;
+  return design;
+}
 
 // --- history (undo/redo) -----------------------------------------------------------------------
 
@@ -446,18 +452,20 @@ function ImagePicker({ onPick, onClose }: { onPick: (url: string) => void; onClo
 
 function StarterPicker({ onPick, onClose, location }: { onPick: (d: EmailDesign, subject: string) => void; onClose: () => void; location?: Record<string, any> }) {
   const t = useT('email');
-  const starters = useMemo(() => STARTERS.map((s) => ({ ...s, design: s.build() })), []);
+  const starters = useLoad(() => api.get<{ key: string; name: string; description: string; design: EmailDesign; subject: string }[]>('/api/email-builder/starters'), [t.locale]);
   return (
     <Modal title={t('Vorlage wählen')} onClose={onClose} wide>
       <div className="eb-starters">
-        <button type="button" className="eb-starter" onClick={() => onPick(emptyDesign(), '')}>
+        <button type="button" className="eb-starter" onClick={() => onPick(localEmptyDesign(), '')}>
           <div className="eb-thumb empty">
             <Icon name="column1" size={28} />
           </div>
           <strong>{t('Leer beginnen')}</strong>
           <span className="muted small">{t('Eigene Blöcke zusammenstellen')}</span>
         </button>
-        {starters.map((s) => (
+        {starters.loading && <Spinner />}
+        {starters.error && <p role="alert">{starters.error}</p>}
+        {starters.data?.map((s) => (
           <button type="button" key={s.key} className="eb-starter" onClick={() => onPick(s.design, s.subject)}>
             <div className="eb-thumb">
               <iframe title={t(s.name)} srcDoc={fillSample(renderEmailHtml(s.design), location)} sandbox="" tabIndex={-1} />
@@ -550,9 +558,9 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
   const title = titleProp ?? t('E-Mail-Designer');
   const start = useMemo(() => {
     try {
-      return initial ? normalizeDesign(initial) : emptyDesign();
+      return initial ? normalizeDesign(initial) : localEmptyDesign();
     } catch {
-      return emptyDesign();
+      return localEmptyDesign();
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const { design, canUndo, canRedo, edit, undo, redo } = useDesignHistory(start);

@@ -4,6 +4,7 @@ import { escapeHtml } from '../core/template.js';
 import { now, sha256, token } from '../core/util.js';
 import { emailDomain, hostMethods, signupAllowed } from '../services/login-policy.js';
 import { deliverEmail, type OutMail } from '../services/messaging.js';
+import { locationEnglish } from '../services/location-money.js';
 import { getBranding } from './agency.js';
 import { safeNext } from './login-policy.js';
 
@@ -60,7 +61,7 @@ export const magicLinkModule: Module = {
       if (!loc) return 'skipped';
       const htmlBody = `<!doctype html><html><body style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#1f2937">${escapeHtml(text)
         .replace(/\n/g, '<br>')
-        .replace(escapeHtml(link), `<a href="${escapeHtml(link)}" style="display:inline-block;background:#2563eb;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">Anmelden</a>`)}</body></html>`;
+        .replace(escapeHtml(link), `<a href="${escapeHtml(link)}" style="display:inline-block;background:#2563eb;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">${locationEnglish(app, loc.id) ? 'Sign in' : 'Anmelden'}</a>`)}</body></html>`;
       try {
         return (await mailer(loc, { to, subject, text, html: htmlBody })).status;
       } catch (e) {
@@ -73,9 +74,11 @@ export const magicLinkModule: Module = {
       async sendInvite(email: string, origin: string, days: number) {
         const b = getBranding(app);
         const link = create(email, { userId: null, kind: 'invite', origin, next: '/app', ttlMs: days * 864e5, ip: '' });
-        const text = `Hallo,\n\ndu bist zu ${b.name} eingeladen. Mit diesem Link meldest du dich an (${days} Tage gültig, einmal nutzbar):\n${link}\n\nViele Grüße\n${b.name}`;
+        const en = !!sender(null) && locationEnglish(app, sender(null)!.id);
+        const text = en ? `Hello,\n\nYou are invited to ${b.name}. Use this link to sign in (valid for ${days} days, single use):\n${link}\n\nBest regards,\n${b.name}` : `Hallo,\n\ndu bist zu ${b.name} eingeladen. Mit diesem Link meldest du dich an (${days} Tage gültig, einmal nutzbar):\n${link}\n\nViele Grüße\n${b.name}`;
         // The agency's own wording, if set (modules/system-mails.ts).
-        const m = app.services.systemMail?.('invite', { subject: `Einladung zu ${b.name}`, text }, { brand: b, link, days }) ?? { subject: `Einladung zu ${b.name}`, text };
+        const fallback = { subject: en ? `Invitation to ${b.name}` : `Einladung zu ${b.name}`, text };
+        const m = app.services.systemMail?.('invite', fallback, { brand: b, link, days }) ?? fallback;
         return send(email, null, undefined, m.subject, m.text, link);
       },
     };
@@ -106,8 +109,11 @@ export const magicLinkModule: Module = {
       if (!user && !signupAllowed(lp().get(), email, !!lp().inviteOf(email))) return answer;
       const b = getBranding(app);
       const link = create(email, { userId: user?.id ?? null, kind: 'login', origin: h.origin, next: String(ctx.body.next ?? '/app'), ttlMs: LOGIN_TTL, ip: ctx.ip });
-      const text = `Hallo${user?.name ? ` ${user.name}` : ''},\n\nhier ist dein Anmelde-Link für ${b.name}. Er gilt 15 Minuten und nur einmal:\n${link}\n\nDu hast keinen Link angefordert? Dann ignoriere diese E-Mail einfach.\n\n${b.name}`;
-      const m = app.services.systemMail?.('magic_login', { subject: `Dein Anmelde-Link für ${b.name}`, text }, { brand: b, link, user: { name: user?.name ?? '' } }) ?? { subject: `Dein Anmelde-Link für ${b.name}`, text };
+      const loc = sender(user, h.locationId);
+      const en = !!loc && locationEnglish(app, loc.id);
+      const text = en ? `Hello${user?.name ? ` ${user.name}` : ''},\n\nHere is your sign-in link for ${b.name}. It is valid for 15 minutes and can be used once:\n${link}\n\nIf you did not request this link, you can ignore this email.\n\n${b.name}` : `Hallo${user?.name ? ` ${user.name}` : ''},\n\nhier ist dein Anmelde-Link für ${b.name}. Er gilt 15 Minuten und nur einmal:\n${link}\n\nDu hast keinen Link angefordert? Dann ignoriere diese E-Mail einfach.\n\n${b.name}`;
+      const fallback = { subject: en ? `Your sign-in link for ${b.name}` : `Dein Anmelde-Link für ${b.name}`, text };
+      const m = app.services.systemMail?.('magic_login', fallback, { brand: b, link, user: { name: user?.name ?? '' } }) ?? fallback;
       const status = await send(email, user, h.locationId, m.subject, m.text, link);
       app.services.audit?.({ ctx, action: 'login.magic_link', summary: `${email} (${status})`, userId: user?.id });
       return answer;

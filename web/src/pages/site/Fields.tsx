@@ -1,10 +1,10 @@
 import { createContext, useContext, useState } from 'react';
-import { api } from '../../api';
+import { api, money } from '../../api';
 import { Check, Input, Select, Spinner, Textarea, act } from '../../ui';
 import { GenImageButton } from '../GenMediaKit';
 import { coerce, imageKeys, type F } from './blocks';
 import { prepareImage } from './image-prep';
-import { intlLocale, useT } from '../../i18n';
+import { useT } from '../../i18n';
 
 /** What the fields of the editor choose from: the account's forms, calendars, products and the site's collections, components and pages. */
 export interface SiteData {
@@ -131,8 +131,6 @@ export function ImageField({ value, onChange }: { value: string; onChange: (v: s
     </div>
   );
 }
-
-const money = (c: number, cur: string) => new Intl.NumberFormat(intlLocale(), { style: 'currency', currency: cur || 'EUR' }).format(c / 100);
 
 /** One field of a block, by its type. `set(patch)` writes one or more keys (images also write width, height and srcset). */
 export function FieldInput({ f, value, set }: { f: F; value: any; set: (patch: Record<string, any>) => void }) {

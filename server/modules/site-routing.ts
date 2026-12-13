@@ -10,6 +10,7 @@ import { search as runSearch, type SearchDoc } from '../services/site-search.js'
 import { cleanPageLayout } from '../services/site-settings.js';
 import { renderPage, pageUrl, sitePages } from '../services/site-render.js';
 import { siteBlocks, wrap } from '../services/site-blocks.js';
+import { locationEnglish } from '../services/location-money.js';
 
 /**
  * Routing of a site beyond the pages themselves: redirect manager (301/302, wildcards, the list of paths visitors did not find),
@@ -286,7 +287,7 @@ export const siteRoutingModule: Module = {
         const pages = parseRows(db.all('SELECT id, name, slug, seo, blocks, layout FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at LIMIT 300', f.id), ['seo', 'blocks', 'layout']);
         pages.forEach((p, i) => {
           if (p.seo?.noindex || p.slug === '404' || p.layout?.hide_search || hidden.has(p.id)) return;
-          docs.push({ kind: 'page', title: String(p.seo?.title || p.name), url: pageUrl(app, f, p, i === 0), text: `${p.seo?.description ?? ''} ${pageText(p.blocks)}`.trim(), label: 'Seite' });
+          docs.push({ kind: 'page', title: String(p.seo?.title || p.name), url: pageUrl(app, f, p, i === 0), text: `${p.seo?.description ?? ''} ${pageText(p.blocks)}`.trim(), label: locationEnglish(app, f.location_id) ? 'Page' : 'Seite' });
         });
         // Blog posts, CMS items and others: app.services.siteSearchDocs = [(funnel) => SearchDoc[]].
         for (const fn of (app.services.siteSearchDocs ?? []) as ((f: any) => SearchDoc[])[]) {
@@ -310,12 +311,13 @@ export const siteRoutingModule: Module = {
 
     function searchPage(ctx: Ctx, f: any): RawResult {
       const q = String(ctx.query.get('q') ?? '').trim().slice(0, 80);
+      const en = locationEnglish(app, f.location_id);
       const hits = q && !limited(ctx.ip) ? runSearch(docsOf(f), q, 20) : [];
       const page = {
         id: 'search',
-        name: 'Suche',
+        name: en ? 'Search' : 'Suche',
         slug: 'search',
-        seo: { title: q ? `Suche: ${q}` : 'Suche' },
+        seo: { title: q ? `${en ? 'Search' : 'Suche'}: ${q}` : en ? 'Search' : 'Suche' },
         layout: {},
         blocks: [{ id: 'search1', type: 'search', q, results: hits.map((h) => ({ title: h.title, url: h.url, snippet: h.snippet, label: h.label })), padding: 56 }],
       };
@@ -330,15 +332,16 @@ export const siteRoutingModule: Module = {
       type: 'search',
       css: `.sform{display:flex;gap:8px;margin:0 0 1.2em}.sform input{flex:1;min-width:0}.sres{list-style:none;padding:0;margin:0}.sres li{padding:.9em 0;border-bottom:1px solid var(--line)}.sres a{font-weight:700;font-size:1.1em}.sres small{color:var(--muted);display:block}.sres p{margin:.2em 0 0}`,
       render: (env, b, o) => {
+        const en = env.page?.layout?.lang || env.funnel.settings?.languages?.default ? env.lang.startsWith('en') : locationEnglish(app, env.funnel.location_id);
         const action = pageUrl(env.app, env.funnel, { slug: 'search' });
         const q = typeof b.q === 'string' ? b.q : '';
         const results = Array.isArray(b.results) ? b.results : null;
         const list = results
           ? results.length
             ? `<ul class="sres">${results.slice(0, 20).map((r: any) => `<li><a href="${escapeHtml(String(r.url ?? '#'))}">${escapeHtml(String(r.title ?? ''))}</a>${r.label ? `<small>${escapeHtml(String(r.label))}</small>` : ''}${r.snippet ? `<p>${escapeHtml(String(r.snippet))}</p>` : ''}</li>`).join('')}</ul>`
-            : `<p class="muted">Nichts gefunden${q ? ` zu „${escapeHtml(q)}“` : ''}. Versuch es mit einem anderen Wort.</p>`
+            : `<p class="muted">${en ? `No results found${q ? ` for “${escapeHtml(q)}”` : ''}. Try another search term.` : `Nichts gefunden${q ? ` zu „${escapeHtml(q)}“` : ''}. Versuch es mit einem anderen Wort.`}</p>`
           : '';
-        return wrap(env, b, o.bare, `${b.heading ? `<h1>${escapeHtml(String(b.heading))}</h1>` : results ? '<h1>Suche</h1>' : ''}<form class="sform" role="search" action="${escapeHtml(action)}" method="get"><input type="search" name="q" value="${escapeHtml(q)}" aria-label="Suchbegriff" placeholder="${escapeHtml(String(b.placeholder || 'Suchen …'))}" maxlength="80"><button type="submit">Suchen</button></form>${list}`);
+        return wrap(env, b, o.bare, `${b.heading ? `<h1>${escapeHtml(String(b.heading))}</h1>` : results ? `<h1>${en ? 'Search' : 'Suche'}</h1>` : ''}<form class="sform" role="search" action="${escapeHtml(action)}" method="get"><input type="search" name="q" value="${escapeHtml(q)}" aria-label="${en ? 'Search term' : 'Suchbegriff'}" placeholder="${escapeHtml(String(b.placeholder || (en ? 'Search …' : 'Suchen …')))}" maxlength="80"><button type="submit">${en ? 'Search' : 'Suchen'}</button></form>${list}`);
       },
     });
   },

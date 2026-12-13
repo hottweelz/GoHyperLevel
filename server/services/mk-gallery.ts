@@ -4,6 +4,7 @@ import { ANGEBOT, NEWSLETTER, WILLKOMMEN } from './mk-gallery-a.js';
 import { EVENT, FEIERTAGE, KURS, RECHNUNG, WEBINAR } from './mk-gallery-b.js';
 import { B2B, COACH, ECOMMERCE, FEEDBACK, HANDWERK } from './mk-gallery-c.js';
 import type { CategoryKey, GalleryTemplate } from './mk-gallery-kit.js';
+import { usGalleryTemplate } from './us-templates.js';
 
 /**
  * The template gallery: finished, responsive German e-mail designs in the email builder's own format (so every block can be
@@ -88,8 +89,8 @@ export const sampleVars = (location: { name?: string; address?: string } = {}) =
 });
 
 /** The finished HTML and text of a template with sample data (for the preview, never sent). */
-export function preview(design: EmailDesign, location?: { name?: string; address?: string }, title = ''): { html: string; text: string } {
-  const vars = sampleVars(location);
+export function preview(design: EmailDesign, location?: { name?: string; address?: string }, title = '', english = false): { html: string; text: string } {
+  const vars = english ? { contact: { first_name: 'Alex', last_name: 'Taylor', name: 'Alex Taylor', full_name: 'Alex Taylor', email: 'alex@example.com', company: 'Example Company' }, location: { name: location?.name || 'Example Company', address: location?.address || '123 Main St, Springfield, IL 62701' }, event: { product_name: 'Online course', recovery_url: 'https://example.com/buy/online-course', invoice: { number: 'INV-1001' } } } : sampleVars(location);
   return { html: render(renderEmailHtml(design, { title }), vars, { escape: true }), text: render(renderEmailText(design), vars) };
 }
 
@@ -97,10 +98,11 @@ export function preview(design: EmailDesign, location?: { name?: string; address
  * The steps of the recipe "Warenkorbabbruch-Serie": three e-mails (the designs of the E-Commerce templates), waiting times, and a goal
  * after each wait that ends the series as soon as the contact bought the product (the purchase takes the tag away).
  */
-export function ABANDONED_STEPS(): { type: string; [k: string]: unknown }[] {
+export function ABANDONED_STEPS(english = false, currency = 'USD'): { type: string; [k: string]: unknown }[] {
   const mail = (key: string) => {
     const t = templateByKey(key)!;
-    return { type: 'send_email', subject: t.subject, design: t.build() };
+    const us = english ? usGalleryTemplate(t, currency) : undefined;
+    return { type: 'send_email', subject: us?.subject ?? t.subject, design: us?.design ?? t.build() };
   };
   const bought = { type: 'goal', conditions: [{ field: 'tag', op: 'not_has', value: 'warenkorbabbruch' }] };
   return [mail('shop-warenkorb-1'), { type: 'wait', amount: 2, unit: 'days' }, bought, mail('shop-warenkorb-2'), { type: 'wait', amount: 3, unit: 'days' }, { ...bought }, mail('shop-warenkorb-3'), { type: 'remove_tag', tags: ['warenkorbabbruch'] }];

@@ -135,13 +135,34 @@ const SPECS: Record<MailKind, (m: MailVars) => Spec> = {
   }),
 };
 
+const EN_SPECS: Record<MailKind, (m: MailVars) => Spec> = {
+  verify: (m) => ({ subject: `Confirm your email address – ${m.brand}`, lines: [`Hello ${v(m.name) || 'and welcome'},`, `You requested an account for “${v(m.company)}” with ${m.brand}. Confirm your email address to continue.`, 'This link is valid for 24 hours. If you did not request it, ignore this message.'], button: 'Confirm email' }),
+  account_exists: (m) => ({ subject: `You already have an account with ${m.brand}`, lines: ['Hello,', `An account with ${m.brand} already exists for this email address. Sign in, or reset your password on the sign-in page.`, 'If you did not sign up, you can ignore this message.'], button: 'Sign in' }),
+  welcome: (m) => ({ subject: `Welcome to ${m.brand} – your account is ready`, lines: [`Hello ${v(m.name)}`.trim() + ',', `Your account “${v(m.company)}” is ready (plan ${v(m.plan)}${m.trial_end ? `, trial until ${v(m.trial_end)}` : ''}).`, 'Get started:', ...((m.checklist as string[] | undefined) ?? []).map((x) => `• ${x}`), m.support ? `Questions? Contact us: ${v(m.support)}` : ''].filter(Boolean), button: 'Open account' }),
+  invite: (m) => ({ subject: `${v(m.inviter) || 'Your team'} invited you to ${v(m.company)}`, lines: [`Hello ${v(m.name)}`.trim() + ',', `${v(m.inviter) || 'Your team'} invited you to “${v(m.company)}” on ${m.brand}. Set your password to get started.`, 'This link is valid for 7 days and can be used once.'], button: 'Set password' }),
+  trial_ending: (m) => ({ subject: `Your trial ends in ${v(m.days)} days`, lines: [`Hello ${v(m.name)}`.trim() + ',', `Your ${m.brand} trial ends on ${v(m.trial_end)}. ${m.card ? 'Your subscription will continue automatically.' : 'Choose a plan and payment method to continue without interruption. Otherwise, your account will become read-only.'}`, 'You can cancel and export your data at any time.'], button: 'View subscription' }),
+  trial_expired: (m) => ({ subject: 'Your trial has ended – your account is now read-only', lines: [`Hello ${v(m.name)}`.trim() + ',', 'Your trial has ended. Your data remains available to read, but changes are locked until you subscribe.', `You can export your data at any time. Without a subscription, we will offer another export after ${v(m.retention_days)} days and then delete the account.`], button: 'Subscribe' }),
+  payment_failed: (m) => ({ subject: 'Payment failed – please check your payment method', lines: [`Hello ${v(m.name)}`.trim() + ',', `Your last payment to ${m.brand} failed. Update your payment method${m.grace_until ? ` by ${v(m.grace_until)}` : ''}. Otherwise, your account will become read-only; your data will remain available to read and export.`], button: 'Update payment' }),
+  payment_reminder: (m) => ({ subject: m.last ? 'Final reminder: payment due' : 'Reminder: payment due', lines: [`Hello ${v(m.name)}`.trim() + ',', `Your payment is still due. ${m.grace_until ? `Your account will remain unchanged until ${v(m.grace_until)}, then become read-only.` : ''}`], button: 'Update payment' }),
+  read_only: (m) => ({ subject: 'Your account is now read-only', lines: [`Hello ${v(m.name)}`.trim() + ',', `${v(m.reason) || 'Your account is read-only.'} You can still read and export your data. Paying the balance or starting a new subscription restores access.`], button: 'Open account' }),
+  deletion_scheduled: (m) => ({ subject: `Your account will be deleted on ${v(m.delete_at)}`, lines: [`Hello ${v(m.name)}`.trim() + ',', `Your account “${v(m.company)}” has been read-only for some time. It will be permanently deleted on ${v(m.delete_at)}.`, 'You can export all data as a ZIP file (JSON and CSV) before then. A new subscription will keep your account.'], button: 'Export data' }),
+  self_delete: (m) => ({ subject: `Your account will be deleted on ${v(m.delete_at)}`, lines: [`Hello ${v(m.name)}`.trim() + ',', `You requested deletion of “${v(m.company)}”. The account is now read-only and will be permanently deleted on ${v(m.delete_at)}. The subscription has ended.`, 'Until then, you can export your data or cancel the deletion.'], button: 'Manage deletion' }),
+  deleted: (m) => ({ subject: 'Your account has been deleted', lines: [`Hello ${v(m.name)}`.trim() + ',', `As announced, we deleted “${v(m.company)}” and its data. Thank you for trying ${m.brand}.`] }),
+  subscribed: (m) => ({ subject: `Thank you – your ${v(m.plan)} subscription is active`, lines: [`Hello ${v(m.name)}`.trim() + ',', `Your “${v(m.plan)}” subscription is active. Find your invoices under Settings → Cloud Account.`], button: 'Open account' }),
+  cancel_scheduled: (m) => ({ subject: 'Your cancellation has been received', lines: [`Hello ${v(m.name)}`.trim() + ',', `Your subscription ends on ${v(m.end)}. Until then, it continues as usual. You can reverse the cancellation and export your data at any time.`], button: 'Open cloud account' }),
+  canceled: (m) => ({ subject: 'Your subscription has ended', lines: [`Hello ${v(m.name)}`.trim() + ',', 'Your subscription has ended. Your account is read-only, but you can still export your data. You can start a new subscription at any time.'], button: 'Open account' }),
+  plan_changed: (m) => ({ subject: `Your plan: ${v(m.plan)}`, lines: [`Hello ${v(m.name)}`.trim() + ',', `Your plan has changed to “${v(m.plan)}”. The difference will be prorated.`], button: 'Open cloud account' }),
+  notice: SPECS.notice,
+};
+
 export function composeMail(kind: MailKind, vars: MailVars): { subject: string; text: string; html: string } {
-  const spec = SPECS[kind](vars);
-  const sign = `Viele Grüße\n${vars.brand}`;
-  const text = [...spec.lines, spec.button && vars.link ? `${spec.button}: ${vars.link}` : '', vars.support && kind !== 'welcome' ? `Fragen? ${vars.support}` : '', sign].filter(Boolean).join('\n\n');
+  const en = vars.locale === 'en-US';
+  const spec = (en ? EN_SPECS : SPECS)[kind](vars);
+  const sign = `${en ? 'Best regards' : 'Viele Grüße'}\n${vars.brand}`;
+  const text = [...spec.lines, spec.button && vars.link ? `${spec.button}: ${vars.link}` : '', vars.support && kind !== 'welcome' ? `${en ? 'Questions?' : 'Fragen?'} ${vars.support}` : '', sign].filter(Boolean).join('\n\n');
   const body = spec.lines.map((l) => `<p style="margin:0 0 14px">${escapeHtml(l).replace(/\n/g, '<br>')}</p>`).join('');
-  const button = spec.button && vars.link ? `<p style="margin:22px 0"><a href="${escapeHtml(vars.link)}" style="background:#2563eb;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:9px;font-weight:600;display:inline-block">${escapeHtml(spec.button)}</a></p><p style="margin:0 0 14px;color:#6b7280;font-size:13px">Falls der Knopf nicht geht: ${escapeHtml(vars.link)}</p>` : '';
-  const foot = `<p style="margin:22px 0 0;color:#6b7280;font-size:13px">${vars.support && kind !== 'welcome' ? `Fragen? ${escapeHtml(v(vars.support))}<br>` : ''}Viele Grüße<br>${escapeHtml(vars.brand)}</p>`;
+  const button = spec.button && vars.link ? `<p style="margin:22px 0"><a href="${escapeHtml(vars.link)}" style="background:#2563eb;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:9px;font-weight:600;display:inline-block">${escapeHtml(spec.button)}</a></p><p style="margin:0 0 14px;color:#6b7280;font-size:13px">${en ? 'If the button does not work:' : 'Falls der Knopf nicht geht:'} ${escapeHtml(vars.link)}</p>` : '';
+  const foot = `<p style="margin:22px 0 0;color:#6b7280;font-size:13px">${vars.support && kind !== 'welcome' ? `${en ? 'Questions?' : 'Fragen?'} ${escapeHtml(v(vars.support))}<br>` : ''}${en ? 'Best regards' : 'Viele Grüße'}<br>${escapeHtml(vars.brand)}</p>`;
   const html = `<!doctype html><html><body style="font-family:Arial,sans-serif;font-size:15px;line-height:1.55;color:#1f2937;max-width:560px;margin:0 auto;padding:24px">${body}${button}${foot}</body></html>`;
   return { subject: spec.subject, text, html };
 }

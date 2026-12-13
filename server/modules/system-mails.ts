@@ -1,3 +1,4 @@
+import { locationEnglish } from '../services/location-money.js';
 import type { App, Module } from '../core/app.js';
 import { bad, notFound, str } from '../core/http.js';
 import { render } from '../core/template.js';
@@ -37,6 +38,13 @@ export const SYSTEM_MAILS: Record<string, { label: string; vars: string[]; subje
   },
 };
 
+const EN_SYSTEM_MAILS: typeof SYSTEM_MAILS = {
+  invite: { ...SYSTEM_MAILS.invite, label: 'Invitation (sign-in link)', subject: 'Invitation to {{brand.name}}', body: 'Hello,\n\nYou are invited to {{brand.name}}. Use this link to sign in (valid for {{days}} days, single use):\n{{link}}\n\nBest regards,\n{{brand.name}}' },
+  magic_login: { ...SYSTEM_MAILS.magic_login, label: 'Email sign-in link', subject: 'Your sign-in link for {{brand.name}}', body: 'Hello {{user.name}},\n\nHere is your sign-in link for {{brand.name}}. It is valid for 15 minutes and can be used once:\n{{link}}\n\nIf you did not request this link, you can ignore this email.\n\n{{brand.name}}' },
+  saas_welcome: { ...SYSTEM_MAILS.saas_welcome, label: 'SaaS: Welcome and set password', subject: 'Welcome to {{brand.name}} – set your password', body: 'Hello {{user.name}},\n\nYour account “{{location.name}}” at {{brand.name}} is ready (plan “{{plan.name}}”).\n\nSet your password here – the link is valid for {{days}} days:\n{{link}}\n\nThen sign in at {{app_url}} with {{user.email}}.\n\nBest regards,\n{{brand.name}}' },
+  saas_new_account: { ...SYSTEM_MAILS.saas_new_account, label: 'SaaS: Additional account for existing user', subject: 'Your new account at {{brand.name}}', body: 'Hello {{user.name}},\n\nYour new account “{{location.name}}” at {{brand.name}} is ready (plan “{{plan.name}}”). Find it after signing in at {{link}}.\n\nBest regards,\n{{brand.name}}' },
+};
+
 export const systemMailsModule: Module = {
   name: 'system-mails',
   migrations: [['001-init', `CREATE TABLE system_mail_texts (key TEXT PRIMARY KEY, subject TEXT NOT NULL, body TEXT NOT NULL, updated_at TEXT NOT NULL);`]],
@@ -58,8 +66,8 @@ export const systemMailsModule: Module = {
       }
     };
 
-    router.get('/api/agency/system-mails', 'admin', () =>
-      Object.entries(SYSTEM_MAILS).map(([key, d]) => {
+    router.get('/api/agency/system-mails', 'admin', (ctx) =>
+      Object.entries(locationEnglish(app, ctx.locationId) ? EN_SYSTEM_MAILS : SYSTEM_MAILS).map(([key, d]) => {
         const c = custom(key);
         return { key, label: d.label, vars: d.vars, default_subject: d.subject, default_body: d.body, subject: c?.subject ?? '', body: c?.body ?? '', custom: !!c, updated_at: c?.updated_at ?? null };
       }),

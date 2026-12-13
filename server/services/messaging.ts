@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import { invoiceLocale } from './invoice-preferences.js';
 import type { App, LocationRow } from '../core/app.js';
 import { escapeHtml, textToHtml } from '../core/template.js';
 import { id, now, sha256 } from '../core/util.js';
@@ -210,14 +211,15 @@ export async function sendToContact(app: App, locationId: string, input: SendInp
       const prefs: string = bulk ? (app.services.consent?.footerPrefsUrl?.(locationId, contact.id) ?? '') : '';
       // Service mails (invoice, appointment, SEPA, the double opt-in mail …) are no advertising: no "Abmelden" in the footer.
       const purpose = messagePurpose(input, bulk);
-      const composed = composeEmail({ body, isHtml: input.isHtml, text: input.text, unsubUrl: unsub, prefsUrl: prefs || undefined, company: loc.name, address: loc.address, unsubscribe: purpose !== 'transactional' });
+      const english = invoiceLocale(loc) === 'en-US';
+      const composed = composeEmail({ english, body, isHtml: input.isHtml, text: input.text, unsubUrl: unsub, prefsUrl: prefs || undefined, company: loc.name, address: loc.address, unsubscribe: purpose !== 'transactional' });
       let html = composed.html;
       const text = composed.text;
       if (app.services.instrumentEmail && input.track !== false) html = app.services.instrumentEmail({ locationId, messageId: msg.id, contactId: contact.id, html, purpose });
       // Optional plan limit (SaaS mode): counts the send or says why not.
       const gated: string | undefined = app.services.usageGate?.(locationId, 'email');
       if (gated) return fail(gated);
-      res = await deliverEmail(loc, { to: contact.email, subject: input.subject || '(kein Betreff)', html, text, ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(bulk ? { headers: unsubscribeHeaders(unsub) } : {}), ...(input.fromName ? { fromName: input.fromName } : {}) });
+      res = await deliverEmail(loc, { to: contact.email, subject: input.subject || (english ? '(no subject)' : '(kein Betreff)'), html, text, ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(bulk ? { headers: unsubscribeHeaders(unsub) } : {}), ...(input.fromName ? { fromName: input.fromName } : {}) });
     } else if (input.channel === 'chat') {
       // Live chat: the visitor's widget picks the reply up from the conversation.
       res = { status: 'sent' };
@@ -236,11 +238,11 @@ export async function sendToContact(app: App, locationId: string, input: SendInp
 }
 
 /** Puts a link to the preference centre in front of the first unsubscribe link of a designer footer (same look as that link). */
-function withPrefsLink(html: string, prefsUrl: string): string {
+function withPrefsLink(html: string, prefsUrl: string, label: string): string {
   const m = /<a\b[^>]*\bhref="%%unsubscribe_url%%"[^>]*>/i.exec(html);
   if (!m) return html;
   const style = /\bstyle="([^"]*)"/i.exec(m[0])?.[1];
-  return `${html.slice(0, m.index)}<a href="${PREFERENCES_TOKEN}" target="_blank"${style ? ` style="${style}"` : ''}>Einstellungen</a> · ${html.slice(m.index)}`;
+  return `${html.slice(0, m.index)}<a href="${PREFERENCES_TOKEN}" target="_blank"${style ? ` style="${style}"` : ''}>${label}</a> · ${html.slice(m.index)}`;
 }
 
 /**
@@ -250,18 +252,20 @@ function withPrefsLink(html: string, prefsUrl: string): string {
  * `unsubscribe: false` (service mails: invoice, appointment, double opt-in …): the added footer names the company only – no
  * "Abmelden" link, since there is nothing to unsubscribe from; a link the sender wrote in on purpose still works.
  */
-export function composeEmail(o: { body: string; isHtml?: boolean; text?: string; unsubUrl: string; /** Preference centre (modules/consent-pages.ts): a second link in the footer and for %%preferences_url%%. */ prefsUrl?: string; company: string; address?: string; unsubscribe?: boolean }): { html: string; text: string } {
+export function composeEmail(o: { english?: boolean; body: string; isHtml?: boolean; text?: string; unsubUrl: string; /** Preference centre (modules/consent-pages.ts): a second link in the footer and for %%preferences_url%%. */ prefsUrl?: string; company: string; address?: string; unsubscribe?: boolean }): { html: string; text: string } {
   const withUnsub = o.unsubscribe !== false;
+  const preferences = o.english ? 'Preferences' : 'Einstellungen';
+  const unsubscribe = o.english ? 'Unsubscribe' : 'Abmelden';
   const legal = `${escapeHtml(o.company)}${o.address ? ' · ' + escapeHtml(o.address) : ''}`;
-  const legalText = `\n\n--\n${o.company}${withUnsub ? `\n${o.prefsUrl ? `Einstellungen: ${o.prefsUrl}\n` : ''}Abmelden: ${o.unsubUrl}` : ''}`;
-  const prefsLink = o.prefsUrl ? `<a href="${o.prefsUrl}" style="color:#9ca3af">Einstellungen</a> · ` : '';
-  const unsubLink = `${prefsLink}<a href="${o.unsubUrl}" style="color:#9ca3af">Abmelden</a>`;
+  const legalText = `\n\n--\n${o.company}${withUnsub ? `\n${o.prefsUrl ? `${preferences}: ${o.prefsUrl}\n` : ''}${unsubscribe}: ${o.unsubUrl}` : ''}`;
+  const prefsLink = o.prefsUrl ? `<a href="${o.prefsUrl}" style="color:#9ca3af">${preferences}</a> · ` : '';
+  const unsubLink = `${prefsLink}<a href="${o.unsubUrl}" style="color:#9ca3af">${unsubscribe}</a>`;
   const swap = (s: string) => s.split(UNSUBSCRIBE_TOKEN).join(o.unsubUrl).split(PREFERENCES_TOKEN).join(o.prefsUrl ?? o.unsubUrl);
   if (o.isHtml && isFullHtmlDocument(o.body)) {
     let html = o.body;
     if (html.includes(UNSUBSCRIBE_TOKEN)) {
       // A designer footer without its own %%preferences_url%% gets the link to the preference centre next to "Abmelden".
-      if (o.prefsUrl && !html.includes(PREFERENCES_TOKEN)) html = withPrefsLink(html, o.prefsUrl);
+      if (o.prefsUrl && !html.includes(PREFERENCES_TOKEN)) html = withPrefsLink(html, o.prefsUrl, preferences);
       html = swap(html);
     } else {
       const foot = `<p style="margin:24px 0;font-family:Arial,sans-serif;font-size:12px;color:#9ca3af;text-align:center">${legal}${withUnsub ? `<br>${unsubLink}` : ''}</p>`;
@@ -271,7 +275,7 @@ export function composeEmail(o: { body: string; isHtml?: boolean; text?: string;
     let text = o.text?.trim() ? o.text : htmlToText(o.body);
     if (text.includes(UNSUBSCRIBE_TOKEN) && o.prefsUrl && !text.includes(PREFERENCES_TOKEN)) {
       const at = text.lastIndexOf('\n', text.indexOf(UNSUBSCRIBE_TOKEN)) + 1;
-      text = `${text.slice(0, at)}Einstellungen: ${PREFERENCES_TOKEN}\n${text.slice(at)}`;
+      text = `${text.slice(0, at)}${preferences}: ${PREFERENCES_TOKEN}\n${text.slice(at)}`;
     }
     return { html, text: text.includes(UNSUBSCRIBE_TOKEN) ? swap(text) : text + legalText };
   }

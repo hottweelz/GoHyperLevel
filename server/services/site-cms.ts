@@ -195,15 +195,17 @@ const DE_DATE = (iso: string) => {
 };
 
 /** A value as text for a placeholder or a card. */
-export function display(f: Field | undefined, v: unknown): string {
+export function display(f: Field | undefined, v: unknown, locale: 'de-DE' | 'en-US' = 'de-DE'): string {
   if (v === undefined || v === null || v === '') return '';
   switch (f?.type) {
     case 'date':
-      return /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? DE_DATE(String(v)) : String(v);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v))) return String(v);
+      if (locale === 'en-US') { const [y, m, d] = String(v).split('-'); return `${m}/${d}/${y}`; }
+      return DE_DATE(String(v));
     case 'bool':
-      return v ? 'Ja' : 'Nein';
+      return locale === 'en-US' ? (v ? 'Yes' : 'No') : (v ? 'Ja' : 'Nein');
     case 'number':
-      return new Intl.NumberFormat('de-DE', { maximumFractionDigits: 6 }).format(Number(v));
+      return new Intl.NumberFormat(locale, { maximumFractionDigits: 6 }).format(Number(v));
     case 'tags':
       return Array.isArray(v) ? v.join(', ') : String(v);
     case 'rating':
@@ -227,11 +229,11 @@ export interface ItemView {
  * Fills `{{field}}` placeholders in every text of a block tree (never in keys, never in `html` blocks). Also `{{title}}`, `{{url}}`,
  * `{{slug}}`, `{{collection}}`, `{{site}}`, and for a product field `{{field.id}}`, `{{field.name}}`, `{{field.price}}` and `{{field}}` / `{{field.url}}` (the buy link).
  */
-export function fillTemplate<T>(tpl: T, view: ItemView, fields: Field[], settings: CollectionSettings, extra: { collection: string; site: string }): T {
+export function fillTemplate<T>(tpl: T, view: ItemView, fields: Field[], settings: CollectionSettings, extra: { collection: string; site: string; locale?: 'de-DE' | 'en-US' }): T {
   const byKey = new Map(fields.map((f) => [f.key, f]));
   const lookup = (path: string): string => {
     const [head, sub] = path.split('.');
-    if (head === 'title') return display(byKey.get(settings.title_field), view.data[settings.title_field]);
+    if (head === 'title') return display(byKey.get(settings.title_field), view.data[settings.title_field], extra.locale);
     if (head === 'url') return view.url;
     if (head === 'slug') return view.slug;
     if (head === 'collection') return extra.collection;
@@ -244,7 +246,7 @@ export function fillTemplate<T>(tpl: T, view: ItemView, fields: Field[], setting
       if (!p) return '';
       return sub === 'name' ? p.name : sub === 'price' ? p.price : p.url;
     }
-    return display(f, view.data[head]);
+    return display(f, view.data[head], extra.locale);
   };
   const fill = (s: string) => (s.includes('{{') ? s.replace(/\{\{\s*([a-z][a-z0-9_.]{0,40})\s*\}\}/gi, (_m, k: string) => lookup(k)) : s);
   const walk = (v: any, inHtml = false): any => {

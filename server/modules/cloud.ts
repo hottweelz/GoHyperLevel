@@ -1,3 +1,4 @@
+import { locationEnglish } from '../services/location-money.js';
 import type { App, Module } from '../core/app.js';
 import { HttpError, type Auth, type Ctx } from '../core/http.js';
 import { sealSecret } from '../core/secrets.js';
@@ -279,7 +280,8 @@ export async function sendCloudMail(app: App, kind: MailKind, to: string, vars: 
     logCloudEvent(app, o.tenantId ?? null, 'mail_failed', `${kind}: kein Absender-Sub-Account`);
     return 'no_sender';
   }
-  const m = composeMail(kind, { brand: cloudBrand(app), support: cloudSupport(app), ...vars });
+  const locationId = (o.tenantId && tenantLocationIds(app, o.tenantId)[0]) || sender.id;
+  const m = composeMail(kind, { brand: cloudBrand(app), support: cloudSupport(app), locale: locationEnglish(app, locationId) ? 'en-US' : 'de-DE', ...vars });
   try {
     await (app.services.cloudMailer ?? deliverEmail)(sender, { to, subject: m.subject, text: m.text, html: m.html });
     return 'sent';

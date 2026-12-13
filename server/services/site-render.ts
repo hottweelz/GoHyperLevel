@@ -6,6 +6,7 @@ import { escapeHtml } from '../core/template.js';
 import { blockCss, imgTag, miniMarkdown, renderBlocks, siteBlocks, type Block, type BlockEnv } from './site-blocks.js';
 import { pageUrl, resolveHref, safeUrl } from './site-url.js';
 import { registerLayout, walkBlocks } from './site-layout.js';
+import { locationEnglish } from './location-money.js';
 import { HIDE_CSS, Rules, minify, tokensCss, tokensOf, type Tokens } from './site-style.js';
 
 /**
@@ -136,6 +137,7 @@ const SLUG_LEGAL: [string, string][] = [
 ];
 
 function header(env: BlockEnv, here: string): string {
+  const en = (env.page?.layout?.lang || env.funnel.settings?.languages?.default ? env.lang.startsWith('en') : locationEnglish(env.app, env.locationId));
   const h = (env.funnel.settings ?? {}).header ?? {};
   const s = env.funnel.settings ?? {};
   const menus = s.menus ?? {};
@@ -143,11 +145,11 @@ function header(env: BlockEnv, here: string): string {
   const home = pageUrl(env.app, env.funnel, undefined, true);
   const brand = String(h.brand || s.site_name || env.funnel.name || '');
   const logo = h.logo ? imgTag(env, { src: h.logo, alt: '', eager: 'auto', count: false, w: Number(h.logo_w) || undefined, h: Number(h.logo_h) || undefined }) : '';
-  const search = s.search?.enabled && h.search !== false ? `<form class="gs" role="search" action="${escapeHtml(pageUrl(env.app, env.funnel, { slug: 'search' }))}" method="get"><input type="search" name="q" aria-label="Website durchsuchen" placeholder="Suchen …" maxlength="80"><button type="submit">Suchen</button></form>` : '';
+  const search = s.search?.enabled && h.search !== false ? `<form class="gs" role="search" action="${escapeHtml(pageUrl(env.app, env.funnel, { slug: 'search' }))}" method="get"><input type="search" name="q" aria-label="${en ? 'Search website' : 'Website durchsuchen'}" placeholder="${en ? 'Search …' : 'Suchen …'}" maxlength="80"><button type="submit">${en ? 'Search' : 'Suchen'}</button></form>` : '';
   const alt = languageLinks(env);
   const cta = h.cta_text ? `<a class="btn cta-h" href="${escapeHtml(menuUrl(env, h.cta_url || '#'))}">${escapeHtml(h.cta_text)}</a>` : '';
   const nav = menuHtml(env, items, here);
-  return `<a class="skip" href="#main">Zum Inhalt springen</a><header class="gh${h.sticky ? ' sticky' : ''}" id="gh"><div class="ghi"><a class="brand" href="${escapeHtml(home)}">${logo}${brand ? `<span>${escapeHtml(brand)}</span>` : ''}</a>${nav ? `<button class="nt" id="nt" type="button" aria-expanded="false" aria-controls="gn" aria-label="Menü">☰</button><nav class="gn" id="gn" aria-label="Hauptnavigation">${nav}</nav>` : '<span style="flex:1"></span>'}${alt}${search}${cta}</div></header><script>(function(){var b=document.getElementById('nt');if(!b)return;document.documentElement.classList.add('js');b.addEventListener('click',function(){var o=document.getElementById('gh').classList.toggle('open');b.setAttribute('aria-expanded',o)})})()</script>`;
+  return `<a class="skip" href="#main">${en ? 'Skip to content' : 'Zum Inhalt springen'}</a><header class="gh${h.sticky ? ' sticky' : ''}" id="gh"><div class="ghi"><a class="brand" href="${escapeHtml(home)}">${logo}${brand ? `<span>${escapeHtml(brand)}</span>` : ''}</a>${nav ? `<button class="nt" id="nt" type="button" aria-expanded="false" aria-controls="gn" aria-label="${en ? 'Menu' : 'Menü'}">☰</button><nav class="gn" id="gn" aria-label="${en ? 'Main navigation' : 'Hauptnavigation'}">${nav}</nav>` : '<span style="flex:1"></span>'}${alt}${search}${cta}</div></header><script>(function(){var b=document.getElementById('nt');if(!b)return;document.documentElement.classList.add('js');b.addEventListener('click',function(){var o=document.getElementById('gh').classList.toggle('open');b.setAttribute('aria-expanded',o)})})()</script>`;
 }
 
 function languageLinks(env: BlockEnv): string {
