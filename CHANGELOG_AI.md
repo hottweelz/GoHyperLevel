@@ -1,5 +1,40 @@
 # AI handoff
 
+## 2026-12-13 16:51 EST · Codex · American English and location currencies on the OptiPlex
+
+Merged [fork PR #1](https://github.com/hottweelz/GoHyperLevel/pull/1) from `codex/american-english-usd` at `e4c9566` into fork main as `e6009f0`. Codex owned integration, validation, Git and rollout. Luna workers checked spelling, templates and other bounded copy changes. Terra 6.1 workers handled changes that crossed server, UI and currency boundaries and reviewed integration risks.
+
+- The [inventory](.github/audits/us-localization.csv) records 2,915 findings. Each row identifies a source file, a string or pattern, a class and a fix. It covers 2,284 German copy findings, 230 currency findings and 401 spelling or locale findings. The static pass classified 177,372 candidate tokens across 2,130 files. These include comments, locale keys, identifiers and repeated words.
+- Updated web formats, English catalogs, built-in labels, server messages, public pages, email and site starters, workflows, MCP, English demo defaults and the generated English handbook. Changes include `web/src/i18n/currency.ts`, `server/services/location-money.ts`, the reporting modules, asset scripts, tests and the focused CI list. Kept the German demo behavior, German documents, release history and branch for upstream PR #47 intact.
+- Use the location for new amounts and keep existing record currencies. Group mixed totals by currency. Do not convert real provider prices, settlement amounts or statutory thresholds. Preserve edited copy and original legal samples. This web sandbox release excludes the separate native German Android client. No GHL import or live test email.
+
+### Verification
+
+- Ran `npm run build`, `typecheck`, `i18n:check`, `docs:check`, `licenses`, `oss:check` and `git diff --check`. All passed. Checked English demo text at 56 local browser URLs. The final agency check confirmed USD zero totals. The ledger and SEPA retained their actual euros.
+- Ran four Vitest shards on Node 22.23.4 with two workers per shard. All 452 files ran. 6,185 tests passed, 11 failed and eight skipped. The retained upstream `565b193` baseline covered 445 files, 6,141 passes, 13 failed assertions, eight skips and one teardown timeout. All 11 fork failures matched exact upstream test names. No new failures or skips. Shared failures cover Office, XR, mobile APK, voice, testimonial uploads and request limits.
+- The agency correction landed during the full suite. The relevant 30 tests passed again. The final English run passed 117 tests in 10 files, including German and English seed parity. Two former checks for German text in English starter designs now check English output and German preservation. The [GitHub PR run](https://github.com/hottweelz/GoHyperLevel/actions/runs/49167633201) passed all jobs. The four Linux reports cover all 452 files at the final branch head. 6,196 passed, eight skipped and none failed. The separate CLA workflow failed at startup before it created a job.
+- The merged Git archive matched SHA-256 `87fa821b857048fcc78da2fcff872f2922b67d9f29c26c3fa7435428df796e41`. Built linux/amd64 image `gohyperlevel-local:e6009f0` at `sha256:595d6c4cb9667a8647f6a8560f38a1c83048d1a482a1af9370aefd74bb3fb9d9`. Verified asset access as UID 1000, USD, CAD and EUR formatting, 60 email designs and 357 MCP entries in the compiled image. Started it without networking on a temporary copy made with SQLite online backup.
+
+### Sandbox and recovery
+
+- Retained `gohyperlevel-local:rollback-aa32410` and saved the original Compose files, environment and volume in `~/gohyperlevel-rollback/pre-e6009f0` on the OptiPlex. Checked the compressed archive and all five restored files. Recreated only `gohigh` with `docker compose up -d --no-build --no-deps --pull never --wait`.
+- The new container stopped in 351 ms with exit 0 and passed an explicit start. Strict health returned HTTP 200. Version 1.0.78, UID 1000, demo off, no automatic restarts. Compared IDs, start times and restart counts for all 13 other running containers, including six Rakazo services. All matched.
+- Verified SQLite integrity, foreign keys, the finalized invoice and its two audit rows. Matched users, location, contacts, invoices, audit records, 309 migrations and the secret before and after the switch. The location retained en-US, USD and America/New_York.
+
+### Lessons learned
+
+- **Mistake** — The empty agency overview showed EUR in a USD location.
+- **Root cause** — The browser selected a location, but the admin route did not set the location field used by the currency helper.
+- **Future trigger** — An agency screen displays empty totals or creates a plan without a currency.
+- **Required behavior change** — Use the selected location for defaults and the saved plan currency for existing amounts.
+- **Verification step** — Test two different location settings, explicit CAD and the browser page with no subscriptions.
+- **Durable memory update** — Updated `MEMORY.md` with location selection, template handling, regression tests and financial limits.
+
+### Known issues and next steps
+
+- Keep the existing USD sandbox ledger off. Review automatic posting and affiliate payouts before enabling mixed-currency processing. Both can store non-EUR amounts as EUR without conversion. Verify mixed-currency ad rule inputs separately before automating decisions. These changes cover presentation and reporting.
+- Investigate the inherited CLA workflow startup failure separately. No signature, permissions or CLA changes were made. Keep upstream PR #47 separate. For an image rollback use the saved Compose override and retained image with the current volume. Restore data only with separate authorization.
+
 ## 2026-12-12 10:53 EST · Codex · HyperLevel 1.0.78 on the OptiPlex
 
 Merged upstream `565b193` into fork `c22a298` as [aa32410](https://github.com/hottweelz/GoHyperLevel/commit/aa32410f5143f3f380226e003ccd2424a6e75b54). Codex handled integration, demo parity, CI, validation, rollout and Git. Two Luna reviewers checked the baseline and feature overlaps. Two Terra 6.1 workers reconciled the invoice API with its UI and the agency pages with their server-side translations. Those changes crossed modules and language catalogs. PR #47 stayed at `11f6815`. The follow-up on fork main changes only this log and `MEMORY.md`.
