@@ -80,7 +80,7 @@ function branded<T>(c: T, brand: string): T {
 const money = (locale: string, currency: string, amount: number, frac?: number) =>
   new Intl.NumberFormat(locale, { style: 'currency', currency, currencyDisplay: 'narrowSymbol', minimumFractionDigits: frac ?? (amount % 1 ? 2 : 0), maximumFractionDigits: frac ?? 2 }).format(amount);
 const eurC = (c: Copy, cents: number) => money(c.locale, 'EUR', cents / 100);
-const eur0 = (c: Copy, euros: number) => money(c.locale, 'EUR', Math.round(euros), 0);
+const eur0 = (c: Copy, euros: number) => c.lang === 'en' ? money(c.locale, 'USD', Math.round(euros * EUR_USD), 0) : money(c.locale, 'EUR', Math.round(euros), 0);
 const usd0 = (c: Copy, n: number) => money(c.locale, 'USD', n, 0);
 const num = (c: Copy, n: number) => n.toLocaleString(c.locale);
 const dateText = (c: Copy, iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString(c.locale, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -110,15 +110,15 @@ const ICON = {
 export const SCRIPT = `(()=>{const $=s=>document.querySelector(s);const d=JSON.parse(($('#calc-data')||{}).textContent||'null');
 const f=$('#calc');if(d&&f){const fm=(v,c,fr)=>new Intl.NumberFormat(d.locale,{style:'currency',currency:c,currencyDisplay:'narrowSymbol',minimumFractionDigits:fr,maximumFractionDigits:fr}).format(v);
 const run=()=>{const v=new FormData(f);const mode=v.get('m')==='hl'?'hl':'mix';const host=v.get('h')==='cloud'?'cloud':'self';f.dataset.mode=mode;
-let them,themTxt,our='self',note='';if(mode==='mix'){const sel=d.mix.filter(t=>v.getAll('t').includes(t.key));const c=sel.reduce((a,t)=>a+t.cents,0);them=Math.round(c*12/100);themTxt=d.t.mix.replace('{eur}',fm(c/100,'EUR',2)).replace('{n}',sel.length);if(host==='cloud')our='solo'}
+let them,themTxt,our='self',note='';if(mode==='mix'){const sel=d.mix.filter(t=>v.getAll('t').includes(t.key));const c=sel.reduce((a,t)=>a+t.cents,0);them=Math.round(c*12/100);themTxt=d.t.mix.replace('{eur}',fm(d.locale==='en-US'?c/100*d.rate:c/100,d.locale==='en-US'?'USD':'EUR',2)).replace('{n}',sel.length);if(host==='cloud')our='solo'}
 else{const n=Math.min(d.subsMax,Math.max(1,Math.round(+v.get('n')||1)));$('#calc-n-out').textContent=n;let p=v.get('p');p=p==='starter'||p==='pro'?p:'unlimited';const bump=p==='starter'&&n>3;if(bump)p='unlimited';
 const app=v.get('app')==='1';const usd=d.hl[p]+(app?d.hl.wlApp:0);them=Math.round(usd*12/d.rate);themTxt=d.t.hl.replace('{usd}',fm(usd,'USD',0)).replace('{plan}',d.t.plans[p]);
 const saas=host==='cloud'&&p==='pro';if(host==='cloud'&&!saas)our=n>1||app?'agency':'team';note=[bump?d.t.bumped:'',saas?d.t.saas:''].filter(Boolean).join(' ')}
 const oc=our==='self'?0:d.ours[our];const ourY=Math.round(oc*12/100);const save=Math.max(0,them-ourY);
-$('#calc-save').textContent=d.t.save.replace('{eur}',fm(save,'EUR',0));$('#calc-them').textContent=themTxt;
+$('#calc-save').textContent=d.t.save.replace('{eur}',fm(d.locale==='en-US'?Math.round(save*d.rate):save,d.locale==='en-US'?'USD':'EUR',0));$('#calc-them').textContent=themTxt;
 $('#calc-us').textContent=d.t.us.replace('{what}',our==='self'?d.t.our.self:d.t.our[our]+' · '+fm(oc/100,'EUR',oc%100?2:0)+' '+d.t.perMonth);$('#calc-note').textContent=note;
 const q=new URLSearchParams();q.set('m',mode);if(mode==='mix')v.getAll('t').forEach(t=>q.append('t',t));else{q.set('p',v.get('p'));q.set('n',v.get('n'));q.set('app',v.get('app')==='1'?'1':'0')}q.set('h',host);
-const url=d.base+d.path+'?'+q+'#rechner';history.replaceState(null,'',d.path+'?'+q+'#rechner');const txt=d.t.share.replace('{eur}',fm(save,'EUR',0));const u=encodeURIComponent(url),tx=encodeURIComponent(txt);
+const url=d.base+d.path+'?'+q+'#rechner';history.replaceState(null,'',d.path+'?'+q+'#rechner');const txt=d.t.share.replace('{eur}',fm(d.locale==='en-US'?Math.round(save*d.rate):save,d.locale==='en-US'?'USD':'EUR',0));const u=encodeURIComponent(url),tx=encodeURIComponent(txt);
 $('#share-x').href='https://x.com/intent/post?text='+tx+'&url='+u;$('#share-li').href='https://www.linkedin.com/sharing/share-offsite/?url='+u;$('#share-rd').href='https://www.reddit.com/submit?url='+u+'&title='+tx;};
 f.addEventListener('input',run);f.addEventListener('change',run);f.classList.add('live');}
 document.querySelectorAll('img[data-hide]').forEach(i=>{const f=()=>{const p=i.closest('[data-fig]');if(p)p.hidden=true};if(i.complete&&!i.naturalWidth)f();else i.addEventListener('error',f)});
@@ -583,7 +583,7 @@ function calculator(x: Ctx): string {
   if (mode === 'mix') {
     const cents = sel.reduce((a, t) => a + t.cents, 0);
     themYear = Math.round((cents * 12) / 100);
-    themTxt = c.calc.resultMix(eurC(c, cents), sel.length);
+    themTxt = c.calc.resultMix(c.lang === 'en' ? money(c.locale, 'USD', cents / 100 * EUR_USD, 2) : eurC(c, cents), sel.length);
     ourPlan = i.hosting === 'cloud' ? 'solo' : 'self';
   } else {
     themYear = r.hlYearEur;
@@ -920,7 +920,7 @@ function summary(x: Ctx): { title: string; description: string } {
     const cents = sel.reduce((a, t) => a + t.cents, 0);
     const ours = i.hosting === 'cloud' ? d.prices.solo : 0;
     const save = Math.max(0, Math.round(((cents - ours) * 12) / 100));
-    return { title: c.calc.shareText(eur0(c, save)), description: c.calc.resultMix(eurC(c, cents), sel.length) };
+    return { title: c.calc.shareText(eur0(c, save)), description: c.calc.resultMix(c.lang === 'en' ? money(c.locale, 'USD', cents / 100 * EUR_USD, 2) : eurC(c, cents), sel.length) };
   }
   const r = calculate(i, d.prices);
   return { title: c.calc.shareText(eur0(c, r.saveYearEur)), description: c.calc.resultHl(usd0(c, r.hlMonthUsd), c.calc.plans[r.hlPlan].split(' · ')[0]) };

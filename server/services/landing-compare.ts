@@ -204,9 +204,9 @@ export function matrixHtml(m: Matrix | undefined, c: Copy, lang: Lang, brand: st
             if (!cell) return `<td class="na${ours}"><span class="sr">${h(c.matrix.unlisted)}</span><span aria-hidden="true">·</span></td>`;
             const d = displayValue(v.id, cell);
             if (cell.source) sources.set(cell.source, vname(v));
-            const note = cell.note ?? '';
+            const note = lang === 'de' ? (cell.note ?? '') : ''; // Research notes are in German; keep the source link available below.
             const tip = note ? ` title="${h(`${word[d]}: ${note}`)}"` : d === 'unlisted' ? ` title="${h(word[d])}"` : '';
-            const shown = o.full && note ? `<small class="cn">${cell.source ? `<a href="${h(cell.source)}" rel="noopener nofollow">${h(note)}</a>` : h(note)}</small>` : note ? `<span class="sr">: ${h(note)}</span>` : '';
+            const shown = o.full && lang !== 'de' && cell.source ? `<small class="cn"><a href="${h(cell.source)}" rel="noopener nofollow">Source</a></small>` : o.full && note ? `<small class="cn">${cell.source ? `<a href="${h(cell.source)}" rel="noopener nofollow">${h(note)}</a>` : h(note)}</small>` : note ? `<span class="sr">: ${h(note)}</span>` : '';
             return `<td class="v-${d}${ours}"${tip}><span aria-hidden="true" class="sym">${SYMBOL[d]}</span><span class="sr">${h(word[d])}</span>${shown}</td>`;
           })
           .join('');

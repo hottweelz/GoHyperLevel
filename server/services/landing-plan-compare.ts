@@ -102,7 +102,7 @@ const COPY: Record<'de' | 'en', CompareCopy> = {
         title: 'Agency and white-label',
         rows: [
           agencyOnly('Client sub-accounts with their own logins'),
-          agencyOnly('White-label: your name, logo and colours'),
+          agencyOnly('White-label: your name, logo and colors'),
           agencyOnly('Your own login domain and client domains'),
           agencyOnly('App with your name and icon'),
           ['SaaS mode: sell your own plans through your Stripe', 'y', 'n', 'n', 'n'],

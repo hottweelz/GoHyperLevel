@@ -412,7 +412,7 @@ const de: Copy = {
 
 const en: Copy = {
   lang: 'en',
-  locale: 'en-GB',
+  locale: 'en-US',
   title: '{b} – the free, open-source growth OS: CRM, funnels, automations and AI agents',
   description: 'The free, open-source growth OS for agentic solopreneurs, agencies, small businesses and startups: CRM, funnels, inbox, automations and an AI business developer. Free to self-host (AGPL), cloud from €49.99 a month – no per-seat fee.',
   nav: { agents: 'Agents', why: 'Why {b}', features: 'Features', academy: 'Academy', calc: 'Calculator', compare: 'Compare', pricing: 'Pricing', faq: 'FAQ', switchLang: 'DE', switchLangLabel: 'Deutsche Version', login: 'Sign in' },
@@ -435,10 +435,10 @@ const en: Copy = {
     h2: 'Built for AI agents',
     lead: 'The built-in agent, your own agents and every MCP client work with the same tools – with the same permissions and the same audit log as a person.',
     items: [
-      ['HyperLevel Agent on every page', 'Ctrl/⌘+J: finds, summarises, creates and updates with your rights. Every step as a card with undo; it asks before it sends, deletes or pays.'],
+      ['HyperLevel Agent on every page', 'Ctrl/⌘+J: finds, summarizes, creates and updates with your rights. Every step as a card with undo; it asks before it sends, deletes or pays.'],
       ['Your own AI co-workers', 'Role, instructions, tools, knowledge, schedules and inbox auto-replies – or describe the agent and let AI build it as a draft.'],
       ['MCP server built in', 'One endpoint, /mcp, with OAuth 2.1 (PKCE) or API keys – for Claude, ChatGPT, Codex, Cursor, Hermes and any other MCP client.'],
-      ['AI steps in every workflow', 'Classify, extract, summarise, translate, detect sentiment, run an agent, generate images, video and speech.'],
+      ['AI steps in every workflow', 'Classify, extract, summarize, translate, detect sentiment, run an agent, generate images, video and speech.'],
       ['A voice agent on the phone', 'Answers calls and makes them (over Twilio), qualifies and books appointments – speaking with your own voice provider.'],
       ['Drafts, not surprises', 'Reply drafts for e-mail, SMS and WhatsApp wait in the inbox – you check them and send with one click.'],
       ['Any model, with a fallback chain', 'Bring your own key for any model (BYOK). If one fails, the agent retries and then moves on to the next model.'],
@@ -461,7 +461,7 @@ const en: Copy = {
     mixTools: 'Your tools',
     mixPerSeat: 'Prices for one user, monthly; some tools charge for every further user.',
     resultMix: (eur, n) => `Your ${n} tools: about ${eur} a month`,
-    mixFoot: (date, rate) => `Entry prices per the vendors' websites, as of ${date}; dollar prices converted at the ECB reference rate (€1 = $${rate}).`,
+    mixFoot: (date, rate) => `Entry prices per the vendors' websites, as of ${date}; totals use the ECB reference rate (€1 = $${rate}).`,
     plan: 'Your HighLevel plan',
     plans: { starter: 'Starter · $97 (3 sub-accounts)', unlimited: 'Unlimited · $297 (unlimited sub-accounts)', pro: 'Agency Pro · $497 (SaaS mode)' },
     subs: 'Sub-accounts',
@@ -481,7 +481,7 @@ const en: Copy = {
     perYear: 'a year',
     share: 'Share the result',
     shareText: (eur) => `I save ${eur} a year with {b} instead of HighLevel – open source, free to self-host.`,
-    foot: (date, rate) => `HighLevel list prices of ${date} (gohighlevel.com/pricing), monthly; converted at the ECB reference rate of ${date} (€1 = $${rate}). Self-hosted you pay for your server (usually €5–15 a month), no licence.`,
+    foot: (date, rate) => `HighLevel list prices of ${date} (gohighlevel.com/pricing), monthly; converted at the ECB reference rate of ${date} (€1 = $${rate}). Self-hosted you pay for your server (the cost depends on your provider), no license.`,
   },
   features: {
     h2: 'Everything you otherwise pay five subscriptions for',
@@ -516,7 +516,7 @@ const en: Copy = {
       ['SEPA', 'Direct debit mandates and transfer files – without Stripe, too.'],
       ['DATEV', 'Booking batches and receipts for your tax advisor.'],
       ['Servers in the EU', 'Self-hosted on your server; the cloud runs in Frankfurt am Main.'],
-      ['German, English & Spanish', 'The whole interface in German, English and Spanish, chosen per person – tours, handbook and workflow catalogue included.'],
+      ['German, English & Spanish', 'The whole interface in German, English and Spanish, chosen per person – tours, handbook and workflow catalog included.'],
     ],
   },
   move: {
@@ -608,7 +608,7 @@ const en: Copy = {
       price: '$0 · AGPL-3.0',
       items: [
         'Full control: your server, your data, your rules.',
-        'Free, no limits, the full source code – customise everything.',
+        'Free, no limits, the full source code – customize everything.',
         'SaaS mode included: sell sub-accounts with your own plans through your own Stripe.',
         'Updates, backups, security, TLS and e-mail deliverability are yours – with guides for the Docker install, backups and updates.',
         'Community help through GitHub Issues and Discussions.',
@@ -641,7 +641,7 @@ const en: Copy = {
     usage: 'With {b}, usage costs at your own providers come on top (SMS, e-mail sending, AI, call minutes); some tools include an allowance for that. Tools with “price on request” are not counted.',
     foot: (date, priced, rows) => `Entry prices per the vendors' websites, without VAT, as of ${date}; the cheapest tool per row for one user. The total covers ${priced} of ${rows} rows. Sources:`,
     noConversion: 'USD prices are not converted.',
-    converted: (rate, source) => `Dollar prices converted for the total${rate ? ` (€1 = $${rate})` : ''}, rate source: ${source}; the table shows each vendor's own currency.`,
+    converted: (rate, source) => `Euro prices converted for the total${rate ? ` (€1 = $${rate})` : ''}, rate source: ${source}; the table shows each vendor's own currency.`,
   },
   pricing: {
     h2: 'Pricing',
@@ -649,7 +649,7 @@ const en: Copy = {
     self: { name: 'Self-hosted', price: '$0', tag: 'Open source under AGPL-3.0', items: ['Every feature, white-label and SaaS mode included', 'Unlimited users, contacts, sub-accounts', 'Your server, your data'], cta: 'Install' },
     solo: { name: 'Cloud Solo', tag: 'Just you', items: ['1 user', 'Unlimited contacts, funnels, workflows', 'Every feature except white-label and client accounts'] },
     team: { name: 'Cloud Team & Company', tag: 'For teams and companies', items: ['Unlimited users – no per-seat fee', 'Unlimited contacts, funnels, workflows', 'Every feature except white-label and client accounts'] },
-    agency: { name: 'Cloud Agency', tag: 'White-label for agencies', badge: 'White-label', items: ['Your brand instead of ours: name, logo, colours', 'Your own login domain and domains for clients', 'App with your name and icon', 'Unlimited users and client sub-accounts'] },
+    agency: { name: 'Cloud Agency', tag: 'White-label for agencies', badge: 'White-label', items: ['Your brand instead of ours: name, logo, colors', 'Your own login domain and domains for clients', 'App with your name and icon', 'Unlimited users and client sub-accounts'] },
     perMonth: '/ month',
     yearly: (eur) => `or ${eur} a year`,
     vat: 'Prices are net plus VAT; Stripe Tax calculates the tax at checkout for your country (reverse charge for EU businesses with a VAT ID).',
@@ -660,7 +660,7 @@ const en: Copy = {
     h2: 'White-label on the Agency plan',
     lead: 'For €199 a month your clients see your brand, not ours.',
     items: [
-      ['Name, logo, colours', 'In the login, the app and the browser tab – for you and for each client.'],
+      ['Name, logo, colors', 'In the login, the app and the browser tab – for you and for each client.'],
       ['Login domain', 'crm.your-agency.com instead of our address; the certificate follows by itself.'],
       ['Domains for clients', 'Every client account can get a domain of its own.'],
       ['Branded app', 'The installable web app carries your name and icon. Build your own Android APK with the documented guide.'],

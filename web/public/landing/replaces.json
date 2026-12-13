@@ -386,7 +386,7 @@
    "label_en": "Workflow automation",
    "coverage": "full",
    "coverage_note_de": "140+ Trigger, 130+ Aktionen, Verzweigungen, Wartezeiten, A/B-Splits, HTTP/Webhooks. Ersetzt Zapier/Make für Abläufe rund ums CRM; für Fremd-Apps gibt es rund 20 native Schritte plus Composio (250+ Apps) – nicht die tausenden Apps von Zapier.",
-   "coverage_note_en": "140+ triggers, 130+ actions, branches, waits, A/B splits, HTTP/webhooks. Replaces Zapier/Make for CRM-centred flows; for third-party apps there are ~20 native steps plus Composio (250+ apps) – not Zapier's thousands of apps.",
+   "coverage_note_en": "140+ triggers, 130+ actions, branches, waits, A/B splits, HTTP/webhooks. Replaces Zapier/Make for CRM-centered flows; for third-party apps there are ~20 native steps plus Composio (250+ apps) – not Zapier's thousands of apps.",
    "tools": [
     {
      "name": "Zapier",

@@ -122,7 +122,7 @@ export function stackHtml(s: Stack | undefined, c: Copy, lang: Lang, brand: stri
       return `<tr class="${i % 2 ? 'odd' : 'even'}"><th scope="row" data-l="${h(c.stack.colFeature)}">${h(label(x))}</th><td data-l="${h(c.stack.colReplaces)}"><ul class="tchips">${chips}</ul></td><td class="pr" data-l="${h(c.stack.colPrice)}">${price ? h(price) : `<span class="np" title="${h(c.stack.noPrice)}">–<span class="sr"> ${h(c.stack.noPrice)}</span></span>`}</td><td class="us" data-l="${h(brand)}">${ours}</td></tr>`;
     })
     .join('');
-  const total = s.converted ? `${c.stack.about} ${fmt(c.locale, 'EUR', Math.round(s.converted.eur))}` : sumsText(s, c.locale);
+  const total = s.converted ? `${c.stack.about} ${fmt(c.locale, lang === 'en' ? 'USD' : 'EUR', Math.round(s.converted.eur * (lang === 'en' ? s.converted.rate : 1)))}` : sumsText(s, c.locale);
   const breakdown = `<em>${h(c.stack.cheapest)}${s.converted ? ` · ${h(sumsText(s, c.locale))}` : ''}</em>`;
   return `<div class="stackw"><div class="stackscroll"><table class="stack"><thead><tr><th scope="col">${h(c.stack.colFeature)}</th><th scope="col">${h(c.stack.colReplaces)}</th><th scope="col">${h(c.stack.colPrice)}</th><th scope="col" class="us">${h(brand)}</th></tr></thead><tbody>${rows}</tbody></table></div>
 <div class="stacktotal" role="group" aria-label="${h(c.stack.total)}"><p><span>${h(c.stack.total)}</span><b>${h(total)}<small> ${h(c.stack.perMonth)}</small></b>${breakdown}</p><p class="arrow" aria-hidden="true">→</p><p class="ours"><span>${h(brand)}</span><b>${h(c.stack.totalUs)} <small>${h(c.stack.totalUsNote)}</small></b><em>${h(c.stack.totalCloud)}</em></p></div></div>`;
@@ -135,7 +135,7 @@ export function stackFoot(s: Stack, c: Copy, brand: string): string {
   for (const r of s.rows) for (const t of r.tools) if (t.source) src.set(t.source, t.name);
   const list = [...src.entries()].map(([u, n]) => `<a href="${h(u)}" rel="noopener nofollow">${h(n)}</a>`).join(', ');
   const fx = s.converted ? c.stack.converted(String(s.converted.rate), s.converted.source) : c.stack.noConversion;
-  const full = s.fullOnly ? ` ${c.stack.fullOnly(s.fullOnly.rows, fmt(c.locale, 'EUR', Math.round(s.fullOnly.eur)))}` : '';
+  const full = s.fullOnly ? ` ${c.stack.fullOnly(s.fullOnly.rows, fmt(c.locale, c.lang === 'en' ? 'USD' : 'EUR', Math.round(s.fullOnly.eur * (c.lang === 'en' ? s.converted!.rate : 1))))}` : '';
   const notCounted = s.rows.some((r) => !r.in_total && r.coverage !== 'unique') ? ` ${c.stack.notCounted}` : '';
   return `<p class="fine">${h(c.stack.foot(date, s.priced, s.rows.filter((r) => r.coverage !== 'unique').length))} ${list}. ${h(fx)}${h(full)}${h(notCounted)} ${h(c.stack.usage.replace(/\{b\}/g, brand))}</p><p class="fine">${h(c.disclaimer(date).replace(/\{b\}/g, brand))}</p>`;
 }
