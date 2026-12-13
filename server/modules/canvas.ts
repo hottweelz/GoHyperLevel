@@ -21,6 +21,7 @@ import { userById } from '../services/collab-actor.js';
 import { loginOf, sweepOnLoginChange } from '../services/stream-login.js';
 import { dataLang, localizeData } from '../i18n/data.js';
 import { CANVAS_TEMPLATE_TEXTS } from '../i18n/data/templates-canvas.js';
+import { locationEnglish } from '../services/location-money.js';
 
 /** New elements from a request: an element the scene cannot use (unknown type, a card without data …) is the caller's mistake – 400, not 500. */
 const planAdd: typeof planAddRaw = (...args) => {
@@ -338,16 +339,17 @@ export const canvasModule: Module = {
       return { boards, mentions };
     });
 
-    router.get('/api/canvas/templates', 'location', (ctx) => localizeData(TEMPLATES, dataLang(ctx.req), CANVAS_TEMPLATE_TEXTS, ['name', 'description', 'category']));
+    const templateLang = (ctx: Ctx) => { const requested = String(ctx.req?.headers['x-pghl-lang'] ?? ''); return requested === 'en' || (!requested && locationEnglish(app, ctx.locationId)) ? 'en' : 'de'; };
+    router.get('/api/canvas/templates', 'location', (ctx) => localizeData(TEMPLATES, templateLang(ctx) === 'en' ? 'en' : dataLang(ctx.req), CANVAS_TEMPLATE_TEXTS, ['name', 'description', 'category']));
 
     router.post('/api/canvas', 'location', (ctx) => {
       const b = ctx.body ?? {};
-      const name = str(b.name, 'Name', { max: 200 }) || 'Neues Board';
+      const name = str(b.name, 'Name', { max: 200 }) || (templateLang(ctx) === 'en' ? 'New board' : 'Neues Board');
       const board = createBoard(ctx, { name, description: b.description, team_access: b.team_access, settings: b.settings });
       let list: OpIn[] = [];
       try {
         if (b.template) {
-          const els = buildTemplate(String(b.template), () => id(12), { x: 0, y: 0 });
+          const els = buildTemplate(String(b.template), () => id(12), { x: 0, y: 0 }, templateLang(ctx));
           if (!els) throw bad('Unbekannte Vorlage');
           list = els.map((e) => ({ op: 'add', element: e }));
         } else if (b.mermaid) {
@@ -551,7 +553,7 @@ export const canvasModule: Module = {
     router.post('/api/canvas/:id/template', 'location', (ctx) => {
       const { board } = loadBoard(app, ctx, ctx.params.id, 'edit');
       const existing = boardElements(app, board.id);
-      const els = buildTemplate(String(ctx.body?.key ?? ''), () => id(12), at(ctx.body) ?? freeSpot(existing));
+      const els = buildTemplate(String(ctx.body?.key ?? ''), () => id(12), at(ctx.body) ?? freeSpot(existing), templateLang(ctx));
       if (!els) throw bad('Unbekannte Vorlage');
       const r = ops(ctx, board, liftZ(existing, els).map((e) => ({ op: 'add', element: e })), { clientId: ctx.body?.clientId });
       return { id: board.id, name: board.name, seq: r.seq, created: r.elements.map((e) => e.id) };
