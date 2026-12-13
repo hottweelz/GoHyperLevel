@@ -2,6 +2,7 @@ import type { Catalog } from '../registry';
 
 /** Spanish – pages/AdsWizard.tsx, pages/AdsAudiences.tsx, pages/AdsConnect.tsx, pages/AdsManager.tsx, pages/Ads.tsx, pages/AdsRules.tsx, pages/AdsConversions.tsx, pages/AdsKit.tsx. */
 export default {
+  'ROAS ist nicht verfügbar, wenn Ausgaben und Umsatz unterschiedliche Währungen haben. Es wird kein Wechselkurs angewendet.': 'El ROAS no está disponible cuando los gastos y los ingresos usan monedas distintas. No se aplica ningún tipo de cambio.',
   'Ziel': 'Objetivo',
   'Zielgruppe': 'Público',
   'Anzeige': 'Anuncio',

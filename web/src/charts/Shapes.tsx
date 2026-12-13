@@ -35,7 +35,7 @@ export function PieChart({ r, height, donut }: { r: ReportResult; height: number
     a0 = a1;
     return { d, s, i, mid, fill: s.other ? color(-1) : color(i) };
   });
-  const tip: Tip | null = hover === null ? null : { x: R + R * 0.6 * Math.cos(arcs[hover].mid), y: R + R * 0.6 * Math.sin(arcs[hover].mid), title: slices[hover].label, rows: [{ label: r.measures[0].label, value: `${fmt(slices[hover].v, format)} · ${fmt((slices[hover].v / total) * 100, 'percent')}`, color: arcs[hover].fill }] };
+  const tip: Tip | null = hover === null ? null : { x: R + R * 0.6 * Math.cos(arcs[hover].mid), y: R + R * 0.6 * Math.sin(arcs[hover].mid), title: slices[hover].label, rows: [{ label: r.measures[0].label, value: `${fmt(slices[hover].v, format, r.currency)} · ${fmt((slices[hover].v / total) * 100, 'percent')}`, color: arcs[hover].fill }] };
   return (
     <div ref={ref} className={`viz viz-pie${side ? ' side' : ''}`} style={{ height }}>
       {width > 0 && (
@@ -46,7 +46,7 @@ export function PieChart({ r, height, donut }: { r: ReportResult; height: number
           {donut && (
             <>
               <text x={R} y={R - 6} textAnchor="middle" className="viz-center">
-                {fmt(total, format)}
+                {fmt(total, format, r.currency)}
               </text>
               <text x={R} y={R + 12} textAnchor="middle" className="viz-tick">
                 {tc('Gesamt')}
@@ -60,7 +60,7 @@ export function PieChart({ r, height, donut }: { r: ReportResult; height: number
           <div key={a.i} className={hover === a.i ? 'on' : undefined} onPointerEnter={() => setHover(a.i)} onPointerLeave={() => setHover(null)}>
             <span className="key-box" style={{ background: a.fill }} />
             <span className="lbl">{a.s.label}</span>
-            <b>{fmt(a.s.v, format)}</b>
+            <b>{fmt(a.s.v, format, r.currency)}</b>
             <span className="muted">{fmt((a.s.v / total) * 100, 'percent')}</span>
           </div>
         ))}
@@ -79,7 +79,7 @@ export function Funnel({ r, height }: { r: ReportResult; height: number }) {
   const max = Math.max(1e-9, ...steps.map((s) => s.v));
   const rowH = Math.max(28, Math.min(58, height / steps.length));
   const labelW = Math.min(width * 0.3, Math.max(...steps.map((s) => textW(s.label, 12))) + 12);
-  const valueW = Math.max(...steps.map((s) => textW(`${fmt(s.v, format)} · 100 %`, 11))) + 12;
+  const valueW = Math.max(...steps.map((s) => textW(`${fmt(s.v, format, r.currency)} · 100 %`, 11))) + 12;
   const pw = Math.max(20, width - labelW - valueW);
   return (
     <div ref={ref} className="viz" style={{ height }}>
@@ -91,13 +91,13 @@ export function Funnel({ r, height }: { r: ReportResult; height: number }) {
             const y = i * rowH;
             return (
               <g key={i}>
-                <title>{`${s.label}: ${fmt(s.v, format)}${conv !== null ? tc(' ({pct} der vorigen Phase)', { pct: fmt(conv, 'percent') }) : ''}`}</title>
+                <title>{`${s.label}: ${fmt(s.v, format, r.currency)}${conv !== null ? tc(' ({pct} der vorigen Phase)', { pct: fmt(conv, 'percent') }) : ''}`}</title>
                 <text x={labelW - 10} y={y + rowH / 2} dy="0.32em" textAnchor="end" className="viz-cat">
                   {clip(s.label, Math.floor((labelW - 10) / 6.6))}
                 </text>
                 <rect x={labelW + (pw - w) / 2} y={y + (rowH - Math.min(28, rowH - 8)) / 2} width={w} height={Math.min(28, rowH - 8)} rx={4} fill={color(0)} />
                 <text x={labelW + pw + 8} y={y + rowH / 2} dy="0.32em" className="viz-label">
-                  {fmt(s.v, format)}
+                  {fmt(s.v, format, r.currency)}
                   {conv !== null && <tspan className="viz-tick"> · {fmt(conv, 'percent')}</tspan>}
                 </text>
               </g>
@@ -127,7 +127,7 @@ export function Heatmap({ r, height }: { r: ReportResult; height: number }) {
   const cw = Math.max(6, (width - left) / Math.max(1, cols.length));
   const ch = Math.max(10, Math.min(30, (height - 20 - legendH) / Math.max(1, rowsK.length)));
   const labelEvery = Math.max(1, Math.ceil(28 / cw));
-  const tip: Tip | null = hover === null ? null : { x: left + hover.j * cw, y: hover.i * ch, title: `${rowsK[hover.i].l} · ${r.dims[1].bucket === 'hour' ? `${cols[hover.j].l} Uhr` : cols[hover.j].l}`, rows: [{ label: r.measures[0].label, value: fmt(val.get(`${rowsK[hover.i].k}|${cols[hover.j].k}`) ?? 0, format) }] };
+  const tip: Tip | null = hover === null ? null : { x: left + hover.j * cw, y: hover.i * ch, title: `${rowsK[hover.i].l} · ${r.dims[1].bucket === 'hour' ? `${cols[hover.j].l} Uhr` : cols[hover.j].l}`, rows: [{ label: r.measures[0].label, value: fmt(val.get(`${rowsK[hover.i].k}|${cols[hover.j].k}`) ?? 0, format, r.currency) }] };
   return (
     <div ref={ref} className="viz" style={{ height }}>
       {width > 0 && (
@@ -157,7 +157,7 @@ export function Heatmap({ r, height }: { r: ReportResult; height: number }) {
         {[1, 2, 3, 4, 5, 6].map((s) => (
           <i key={s} className={`hm-${s}`} />
         ))}
-        <span>{fmt(max, format)}</span>
+        <span>{fmt(max, format, r.currency)}</span>
       </div>
       <Tooltip tip={tip} width={width} />
     </div>
@@ -181,7 +181,7 @@ export function Kpi({ r }: { r: ReportResult }) {
   const good = change ? change.up !== lowerIsBetter(m.key) : true;
   return (
     <div className="viz-kpi">
-      <div className="viz-kpi-value">{fmt(cur, m.format as Format)}</div>
+      <div className="viz-kpi-value">{fmt(cur, m.format as Format, r.currency)}</div>
       {r.totals.p && (
         <div className="viz-kpi-delta">
           {change && (
@@ -189,14 +189,14 @@ export function Kpi({ r }: { r: ReportResult }) {
               {change.up ? '▲' : '▼'} {change.text}
             </span>
           )}{' '}
-          <span className="muted">{tc('Vorperiode: {value}', { value: fmt(prev ?? null, m.format) })}</span>
+          <span className="muted">{tc('Vorperiode: {value}', { value: fmt(prev ?? null, m.format, r.currency) })}</span>
         </div>
       )}
       {r.measures.length > 1 && (
         <div className="viz-kpi-more">
           {r.measures.slice(1, 4).map((x, i) => (
             <span key={x.key}>
-              {x.label}: <b>{fmt(r.totals.v[i + 1], x.format)}</b>
+              {x.label}: <b>{fmt(r.totals.v[i + 1], x.format, r.currency)}</b>
             </span>
           ))}
         </div>

@@ -200,6 +200,12 @@ describe('counting conversions per step', () => {
     expect(r.totals).toMatchObject({ conversions: 3, revenue_cents: 11900 });
     expect(s1.conv_rate).toBeCloseTo(1);
     expect(r.attribution).toMatchObject({ first: { revenue_cents: expect.any(Number) }, last: { leads: expect.any(Number) } });
+    t.app.db.run("INSERT INTO site_conversions (id, location_id, funnel_id, page_id, kind, ref_id, amount_cents, currency, day, created_at) SELECT 'test-usd-conversion', location_id, funnel_id, page_id, kind, ref_id, 2500, 'USD', day, created_at FROM site_conversions WHERE funnel_id = ? AND kind = 'purchase' LIMIT 1", f.id);
+    const mixed = await report(f.id);
+    expect(mixed.totals.revenue_by_currency).toEqual({ EUR: 11900, USD: 2500 });
+    expect(mixed.totals.revenue_cents).toBe(11900);
+    expect(mixed.steps[1].revenue_by_currency).toEqual({ EUR: 11900, USD: 2500 });
+    t.app.db.run("DELETE FROM site_conversions WHERE id = 'test-usd-conversion'");
   });
 
   it('shows the A/B test of a step next to its numbers', async () => {

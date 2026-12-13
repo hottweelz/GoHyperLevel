@@ -1,5 +1,7 @@
+import { displayPipeline } from '../pipeline-labels';
+import { locationCurrency } from '../i18n/currency';
 import { Suspense, useState } from 'react';
-import { api, dt, euro, moneyList, name } from '../api';
+import { amount, api, dt, moneyList, name } from '../api';
 import { Link, PageHead, Select, Spinner, Stat, tileLink, useLoad } from '../ui';
 import { PluginWidgets } from '../werkstatt/shared';
 import { useModules } from '../theme/store';
@@ -44,6 +46,11 @@ function LeadsChart({ data, days, today }: { data: { day: string; n: number }[];
   );
 }
 
+/** Deal values are whole currency units; keep each currency separate. */
+export function dealAmounts(rows: { currency: string; value: number }[] | undefined, fallback: number, currency?: string): string {
+  return rows?.length ? rows.map((r) => amount(r.value, r.currency || locationCurrency())).join(' · ') : amount(fallback, currency || locationCurrency());
+}
+
 export function Dashboard() {
   const t = useT('dashboard');
   const [days, setDays] = useState('30');
@@ -62,9 +69,9 @@ export function Dashboard() {
       case 'contacts':
         return <Stat key={k} to="contacts" label={t('Neue Kontakte')} value={data.contacts.new} sub={t('{n} gesamt', { n: data.contacts.total })} />;
       case 'pipeline':
-        return <Stat key={k} to="opportunities" label={t('Offene Pipeline')} value={euro(data.opportunities.openValue)} sub={t('{n} Opportunities', { n: data.opportunities.open })} />;
+        return <Stat key={k} to="opportunities" label={t('Offene Pipeline')} value={dealAmounts(data.opportunities.by_currency?.map((r: any) => ({ currency: r.currency, value: r.openValue })), data.opportunities.openValue, data.opportunities.currency)} sub={t('{n} Opportunities', { n: data.opportunities.open })} />;
       case 'won':
-        return <Stat key={k} to="opportunities?view=list" label={t('Gewonnen')} value={euro(data.opportunities.wonValue)} sub={t('{won} gewonnen · {lost} verloren', { won: data.opportunities.won, lost: data.opportunities.lost })} />;
+        return <Stat key={k} to="opportunities?view=list" label={t('Gewonnen')} value={dealAmounts(data.opportunities.by_currency?.map((r: any) => ({ currency: r.currency, value: r.wonValue })), data.opportunities.wonValue, data.opportunities.currency)} sub={t('{won} gewonnen · {lost} verloren', { won: data.opportunities.won, lost: data.opportunities.lost })} />;
       case 'booked':
         return <Stat key={k} to="calendars" label={t('Termine gebucht')} value={data.appointments.booked} sub={`${t('{n} anstehend', { n: data.appointments.upcoming })}${conv !== null ? ` · ${t('{n}% Show-Rate', { n: conv })}` : ''}`} />;
       case 'forms':
@@ -73,7 +80,7 @@ export function Dashboard() {
         return <Stat key={k} to="conversations" label={t('Nachrichten')} value={data.messages.sent} sub={t('{received} empfangen · {unread} ungelesen', { received: data.messages.received, unread: data.messages.unread })} />;
       case 'revenue': {
         // per currency, never added up (100 € + 100 $ is not 200 €)
-        const rows: { currency: string; paid: number; outstanding: number }[] = data.revenue.by_currency ?? [{ currency: data.revenue.currency ?? 'EUR', paid: data.revenue.paid, outstanding: data.revenue.outstanding }];
+        const rows: { currency: string; paid: number; outstanding: number }[] = data.revenue.by_currency ?? [{ currency: data.revenue.currency ?? locationCurrency(), paid: data.revenue.paid, outstanding: data.revenue.outstanding }];
         const list = (key: 'paid' | 'outstanding') => moneyList(rows.filter((r) => r[key]).map((r) => [r.currency, r[key]]), data.revenue.currency);
         return <Stat key={k} to="invoices" label={t('Umsatz bezahlt')} value={list('paid')} sub={t('{amount} offen', { amount: list('outstanding') })} />;
       }
@@ -134,7 +141,8 @@ export function Dashboard() {
           </div>
         );
       case 'pipelines':
-        return data.pipelines.map((p: any) => {
+        return data.pipelines.map((raw: any) => {
+          const p = displayPipeline(raw);
           const max = Math.max(1, ...p.stages.map((s: any) => s.count));
           return (
             <div className="card tile-link" key={p.id} data-tour="dashboard-pipeline" {...tileLink(`/app/opportunities?pipeline=${p.id}`)}>
@@ -146,7 +154,7 @@ export function Dashboard() {
                   <div className="row" style={{ justifyContent: 'space-between' }}>
                     <span>{s.name}</span>
                     <span className="muted">
-                      {s.count} · {euro(s.value)}
+                      {s.count} · {dealAmounts(s.by_currency, s.value, s.currency)}
                     </span>
                   </div>
                   <div className="bar">

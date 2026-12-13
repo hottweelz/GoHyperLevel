@@ -111,7 +111,7 @@ const clip = (s: unknown, n: number) => {
 const personOf = (c: any) => clip([c?.first_name, c?.last_name].filter(Boolean).join(' ') || c?.name || c?.company || c?.email || c?.phone || '', 60);
 const euro = (cents: number, lang: Lang, cur = 'EUR') => {
   try {
-    return new Intl.NumberFormat(lang === 'en' ? 'en-GB' : lang === 'es' ? 'es-ES' : 'de-DE', { style: 'currency', currency: cur || 'EUR', maximumFractionDigits: 0 }).format((Number(cents) || 0) / 100);
+    return new Intl.NumberFormat(lang === 'en' ? 'en-US' : lang === 'es' ? 'es-ES' : 'de-DE', { style: 'currency', currency: cur || 'EUR', maximumFractionDigits: 0 }).format((Number(cents) || 0) / 100);
   } catch {
     return `${Math.round((Number(cents) || 0) / 100)} ${cur}`;
   }
@@ -121,7 +121,7 @@ const euro = (cents: number, lang: Lang, cur = 'EUR') => {
  * The words for one event. `data` is the event's payload (or the scan's row, same field names). Returns null when the event does
  * not qualify (e.g. a review with three stars). Pure.
  */
-export function triggerMessage(trigger: string, data: Record<string, any>, lang: Lang): TriggerMessage | null {
+export function triggerMessage(trigger: string, data: Record<string, any>, lang: Lang, fallbackCurrency = 'EUR'): TriggerMessage | null {
   const L = (de: string, en: string, es: string) => (lang === 'en' ? en : lang === 'es' ? es : de);
   switch (trigger) {
     case 'lead_new': {
@@ -148,7 +148,7 @@ export function triggerMessage(trigger: string, data: Record<string, any>, lang:
       const i = data.invoice ?? {};
       const who = personOf(data.contact ?? i) || L('dem Kunden', 'the customer', 'el cliente');
       const num = clip(i.number, 30) || L('ohne Nummer', 'without number', 'sin número');
-      const open = euro(Number(i.total_cents ?? 0) - Number(i.paid_cents ?? 0) - Number(i.credited_cents ?? 0) - Number(i.deducted_cents ?? 0), lang, i.currency);
+      const open = euro(Number(i.total_cents ?? 0) - Number(i.paid_cents ?? 0) - Number(i.credited_cents ?? 0) - Number(i.deducted_cents ?? 0), lang, i.currency || fallbackCurrency);
       return {
         title: L(`Rechnung ${num} ist überfällig`, `Invoice ${num} is overdue`, `La factura ${num} está vencida`),
         say: L(`Die Rechnung ${num} von ${who} ist jetzt überfällig, ${open} offen. Soll ich eine freundliche Erinnerung vorbereiten?`, `Invoice ${num} from ${who} is now overdue, ${open} open. Shall I prepare a friendly reminder?`, `La factura ${num} de ${who} acaba de vencer, ${open} pendiente. ¿Preparo un recordatorio amable?`),
@@ -182,7 +182,7 @@ export function triggerMessage(trigger: string, data: Record<string, any>, lang:
       const status = String(data.status ?? o.status ?? '');
       if ((trigger === 'deal_won') !== (status === 'won') || (trigger === 'deal_lost' && status !== 'lost')) return null;
       const name = clip(o.name, 60) || L('Ein Deal', 'A deal', 'Una oportunidad');
-      const value = euro(Number(o.value ?? 0) * 100, lang, o.currency);
+      const value = euro(Number(o.value ?? 0) * 100, lang, o.currency || fallbackCurrency);
       const entity = { type: 'opportunity', id: String(o.id ?? ''), label: name };
       return trigger === 'deal_won'
         ? {
@@ -193,11 +193,11 @@ export function triggerMessage(trigger: string, data: Record<string, any>, lang:
         : {
             title: L(`Verloren: ${name}`, `Lost: ${name}`, `Perdida: ${name}`),
             say: L(`„${name}“ ist leider verloren, ${value}. Soll ich eine kurze Nachbetrachtung mit dem nächsten Schritt vorschlagen?`, `“${name}” was lost, ${value}. Shall I suggest a short review with a next step?`, `“${name}” se ha perdido, ${value}. ¿Te propongo un breve análisis con un siguiente paso?`),
-            action: { label: L('Nachbetrachtung', 'Review', 'Análisis'), prompt: L('Fasse den ausgewählten verlorenen Deal zusammen und schlag einen sinnvollen nächsten Schritt vor (z. B. Wiedervorlage in drei Monaten) – nichts ändern.', 'Summarise the selected lost deal and suggest a sensible next step (e.g. a follow-up in three months) – change nothing.', 'Resume la oportunidad perdida seleccionada y sugiere un siguiente paso sensato (p. ej. un seguimiento dentro de tres meses) – no cambies nada.'), entity },
+            action: { label: L('Nachbetrachtung', 'Review', 'Análisis'), prompt: L('Fasse den ausgewählten verlorenen Deal zusammen und schlag einen sinnvollen nächsten Schritt vor (z. B. Wiedervorlage in drei Monaten) – nichts ändern.', 'Summarize the selected lost deal and suggest a sensible next step (e.g. a follow-up in three months) – change nothing.', 'Resume la oportunidad perdida seleccionada y sugiere un siguiente paso sensato (p. ej. un seguimiento dentro de tres meses) – no cambies nada.'), entity },
           };
     }
     case 'payment_failed': {
-      const amount = euro(Number(data.amount_cents ?? 0), lang, data.currency);
+      const amount = euro(Number(data.amount_cents ?? 0), lang, data.currency || fallbackCurrency);
       const who = personOf(data.contact ?? {}) || L('eines Kunden', 'from a customer', 'un cliente');
       return {
         title: L(`Zahlung fehlgeschlagen: ${amount}`, `Payment failed: ${amount}`, `Pago fallido: ${amount}`),

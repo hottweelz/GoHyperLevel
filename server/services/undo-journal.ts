@@ -1,3 +1,4 @@
+import { locationEnglish, locationMoney } from './location-money.js';
 import type { App } from '../core/app.js';
 import type { Row } from '../core/db.js';
 import { HttpError, bad, notFound, clampLimit, type Ctx, type Route } from '../core/http.js';
@@ -178,23 +179,23 @@ export function createJournal(app: App) {
 
   // --- formatting of before → after -----------------------------------------------------------------------------
   const tzOf = (locationId: string) => app.location(locationId)?.timezone || 'Europe/Berlin';
-  const dateFmt = (iso: string, tz: string, time: boolean) => {
+  const dateFmt = (iso: string, tz: string, time: boolean, locationId: string) => {
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return String(iso);
-    return new Intl.DateTimeFormat('de-DE', time ? { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: tz } : { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' }).format(d);
+    return new Intl.DateTimeFormat(locationEnglish(app, locationId) ? 'en-US' : 'de-DE', time ? { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: tz } : { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' }).format(d);
   };
-  function show(v: unknown, fmt: Fmt | undefined, row: Row, tz: string): string {
+  function show(v: unknown, fmt: Fmt | undefined, row: Row, tz: string, locationId: string): string {
     if (typeof fmt === 'function') return clip(fmt(v, row, app), 160);
     if (v === null || v === undefined || v === '') return '–';
     switch (fmt) {
       case 'bool':
-        return v === 1 || v === true || v === '1' ? 'ja' : 'nein';
+        return v === 1 || v === true || v === '1' ? (locationEnglish(app, locationId) ? 'yes' : 'ja') : (locationEnglish(app, locationId) ? 'no' : 'nein');
       case 'date':
-        return dateFmt(String(v), tz, false);
+        return dateFmt(String(v), tz, false, locationId);
       case 'datetime':
-        return dateFmt(String(v), tz, true);
+        return dateFmt(String(v), tz, true, locationId);
       case 'money':
-        return new Intl.NumberFormat('de-DE', { style: 'currency', currency: String(row.currency || 'EUR') }).format(Number(v) / 100);
+        return locationMoney(app, locationId, Number(v), row.currency);
       case 'tags':
       case 'json': {
         try {
@@ -219,7 +220,7 @@ export function createJournal(app: App) {
     const keys = changedColumns(before.row, after.row, entity.fields ? [] : skip).filter((k) => (entity.fields ? k in entity.fields : true));
     const out = keys.slice(0, KEEP_CHANGES).map((k) => {
       const f = entity.fields?.[k];
-      return { k, l: f?.label ?? FIELD_LABELS[k] ?? k, from: show(before.row[k], f?.fmt, before.row, tz), to: show(after.row[k], f?.fmt, after.row, tz) };
+      return { k, l: f?.label ?? FIELD_LABELS[k] ?? k, from: show(before.row[k], f?.fmt, before.row, tz, locationId), to: show(after.row[k], f?.fmt, after.row, tz, locationId) };
     });
     // Parts (assignees, links …) changed: say so in one line.
     for (const [name, p] of Object.entries(after.parts ?? {})) {
@@ -558,7 +559,7 @@ export function createJournal(app: App) {
     const keys = changedColumns(after.row, cur.row, [...(entity.volatile ?? []), ...SKIP_COLS]);
     const out: Diff[] = keys.slice(0, 12).map((k) => {
       const f = entity.fields?.[k];
-      return { field: k, label: f?.label ?? FIELD_LABELS[k] ?? k, entry: show(after.row[k], f?.fmt, after.row, tz), now: show(cur.row[k], f?.fmt, cur.row, tz), restore: show(target?.row[k], f?.fmt, target?.row ?? cur.row, tz) };
+      return { field: k, label: f?.label ?? FIELD_LABELS[k] ?? k, entry: show(after.row[k], f?.fmt, after.row, tz, e.location_id), now: show(cur.row[k], f?.fmt, cur.row, tz, e.location_id), restore: show(target?.row[k], f?.fmt, target?.row ?? cur.row, tz, e.location_id) };
     });
     for (const [name, part] of Object.entries(cur.parts ?? {})) {
       const a = after.parts?.[name];

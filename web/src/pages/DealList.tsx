@@ -1,3 +1,4 @@
+import { displayPipeline } from '../pipeline-labels';
 import { useMemo, useState, type CSSProperties } from 'react';
 import { amount, api, dt, name } from '../api';
 import { useT } from '../i18n';
@@ -22,8 +23,9 @@ const BASE_VIEW: Omit<ListViewConfig, 'columns'> = { filters: [], sort: '-update
 /** Status values → German labels (message ids of the deals catalog). */
 const STATUS_TEXT: Record<string, string> = { open: 'Offen', won: 'Gewonnen', lost: 'Verloren', abandoned: 'Aufgegeben' };
 
-export function DealList({ pipelines, onOpen, version = 0 }: { pipelines: any[]; onOpen: (o: any) => void; version?: number }) {
+export function DealList({ pipelines: sourcePipelines, onOpen, version = 0 }: { pipelines: any[]; onOpen: (o: any) => void; version?: number }) {
   const t = useT('deals');
+  const pipelines = useMemo(() => sourcePipelines.map(displayPipeline), [sourcePipelines, t]);
   const tags = useTags();
   // Einfach-Modus starts with five columns – name, contact, stage, value, expected close; "Spalten" adds the rest.
   const simple = useSimple();

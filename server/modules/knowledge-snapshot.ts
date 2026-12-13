@@ -1,3 +1,4 @@
+import { locationCurrency, locationEnglish, locationMoney } from '../services/location-money.js';
 import type { App, Module } from '../core/app.js';
 import { parseRows } from '../core/db.js';
 import { id, now, slugify } from '../core/util.js';
@@ -44,13 +45,14 @@ const ownerFor = (app: App, locationId: string): string | null =>
   null;
 
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 1000) / 10 : 0);
-const euro = (cents: number) => `${Math.round(cents / 100).toLocaleString('de-DE')} €`;
 
 /** The "Learnings" page: what worked, by numbers – read by people and by agents (wiki is agent knowledge). */
 export function learningsMarkdown(app: App, locationId: string): string {
   const db = app.db;
   const loc = app.location(locationId);
-  const lines: string[] = [`Stand ${new Date().toISOString().slice(0, 10)} · aus „${loc?.name ?? 'Sub-Account'}“. Erzeugt beim Erstellen des Snapshots – Zahlen, keine Meinungen.`, ''];
+  const en = locationEnglish(app, locationId);
+  const L = (de: string, english: string) => en ? english : de;
+  const lines: string[] = [en ? `As of ${new Date().toISOString().slice(0, 10)} · from “${loc?.name ?? 'sub-account'}”. Created with the snapshot from recorded data.` : `Stand ${new Date().toISOString().slice(0, 10)} · aus „${loc?.name ?? 'Sub-Account'}“. Erzeugt beim Erstellen des Snapshots – Zahlen, keine Meinungen.`, ''];
 
   const camps = db.all<{ id: string; name: string; subject: string; sent: number; opened: number; clicked: number }>(
     `SELECT c.id, c.name, c.subject,
@@ -60,26 +62,30 @@ export function learningsMarkdown(app: App, locationId: string): string {
      FROM campaigns c WHERE c.location_id = ? AND c.channel = 'email' AND c.status IN ('sent', 'sending')`,
     locationId,
   ).filter((c) => c.sent >= 20);
-  lines.push('## E-Mail: Betreffzeilen, die geöffnet wurden', '');
+  lines.push(L('## E-Mail: Betreffzeilen, die geöffnet wurden', '## Email: subject lines opened'), '');
   if (camps.length) {
     const top = [...camps].sort((a, b) => b.opened / b.sent - a.opened / a.sent).slice(0, 5);
     const avg = pct(camps.reduce((n, c) => n + c.opened, 0), camps.reduce((n, c) => n + c.sent, 0));
-    lines.push(`Durchschnittliche Öffnungsrate: ${avg} % über ${camps.length} Kampagnen.`, '', '| Betreff | Gesendet | Geöffnet | Geklickt |', '|---|---|---|---|');
+    lines.push(L(`Durchschnittliche Öffnungsrate: ${avg} % über ${camps.length} Kampagnen.`, `Average open rate: ${avg}% across ${camps.length} campaigns.`), '', L('| Betreff | Gesendet | Geöffnet | Geklickt |', '| Subject | Sent | Opened | Clicked |'), '|---|---|---|---|');
     for (const c of top) lines.push(`| ${(c.subject || c.name).replace(/\|/g, '/')} | ${c.sent} | ${pct(c.opened, c.sent)} % | ${pct(c.clicked, c.sent)} % |`);
-  } else lines.push('Noch keine E-Mail-Kampagne mit mindestens 20 Empfängern.');
+  } else lines.push(L('Noch keine E-Mail-Kampagne mit mindestens 20 Empfängern.', 'No email campaign has at least 20 recipients yet.'));
   lines.push('');
 
   const sources = db.all<{ source: string; n: number; won: number; won_value: number }>(
     `SELECT COALESCE(NULLIF(c.source, ''), 'unbekannt') AS source, COUNT(DISTINCT c.id) AS n,
-       COUNT(DISTINCT CASE WHEN o.status = 'won' THEN o.id END) AS won, COALESCE(SUM(CASE WHEN o.status = 'won' THEN o.value END), 0) AS won_value
-     FROM contacts c LEFT JOIN opportunities o ON o.contact_id = c.id WHERE c.location_id = ? GROUP BY 1 ORDER BY won_value DESC, n DESC LIMIT 8`,
+       COUNT(DISTINCT CASE WHEN o.status = 'won' THEN o.id END) AS won, 0 AS won_value
+     FROM contacts c LEFT JOIN opportunities o ON o.contact_id = c.id WHERE c.location_id = ? GROUP BY 1 ORDER BY n DESC LIMIT 8`,
     locationId,
   );
-  lines.push('## Lead-Quellen: woher die Kunden kommen', '');
+  lines.push(L('## Lead-Quellen: woher die Kunden kommen', '## Lead sources'), '');
   if (sources.length) {
-    lines.push('| Quelle | Kontakte | Gewonnene Deals | Gewonnener Umsatz |', '|---|---|---|---|');
-    for (const r of sources) lines.push(`| ${r.source.replace(/\|/g, '/')} | ${r.n} | ${r.won} | ${euro(r.won_value)} |`);
-  } else lines.push('Noch keine Kontakte.');
+    lines.push(L('| Quelle | Kontakte | Gewonnene Deals | Gewonnener Umsatz |', '| Source | Contacts | Deals won | Won value |'), '|---|---|---|---|');
+    for (const r of sources) {
+      const amounts = db.all<{ currency: string; value: number }>(`SELECT o.currency, SUM(o.value) AS value FROM opportunities o JOIN contacts c ON c.id = o.contact_id WHERE c.location_id = ? AND COALESCE(NULLIF(c.source, ''), 'unbekannt') = ? AND o.status = 'won' GROUP BY o.currency`, locationId, r.source);
+      const values = amounts.map((a) => locationMoney(app, locationId, Number(a.value) * 100, a.currency || locationCurrency(app, locationId))).join(' · ') || '–';
+      lines.push(`| ${r.source.replace(/\|/g, '/')} | ${r.n} | ${r.won} | ${values} |`);
+    }
+  } else lines.push(L('Noch keine Kontakte.', 'No contacts yet.'));
   lines.push('');
 
   const channels = db.all<{ channel: string; inbound: number; outbound: number }>(
@@ -88,12 +94,12 @@ export function learningsMarkdown(app: App, locationId: string): string {
     locationId,
     new Date(Date.now() - 180 * 864e5).toISOString(),
   );
-  lines.push('## Kanäle: wo Kunden antworten (letzte 180 Tage)', '');
+  lines.push(L('## Kanäle: wo Kunden antworten (letzte 180 Tage)', '## Customer reply channels (last 180 days)'), '');
   if (channels.length) {
-    lines.push('| Kanal | Eingehend | Ausgehend | Antwortquote |', '|---|---|---|---|');
+    lines.push(L('| Kanal | Eingehend | Ausgehend | Antwortquote |', '| Channel | Incoming | Outgoing | Reply rate |'), '|---|---|---|---|');
     for (const c of channels) lines.push(`| ${c.channel} | ${c.inbound} | ${c.outbound} | ${c.outbound ? `${pct(c.inbound, c.outbound)} %` : '–'} |`);
-  } else lines.push('Noch keine Nachrichten.');
-  lines.push('', '## Für Agenten', '', 'Nutze diese Zahlen als Startwerte im neuen Markt: übernimm die Muster der besten Betreffzeilen und Kanäle, prüfe sie dort neu und ersetze diese Seite, sobald eigene Zahlen da sind.');
+  } else lines.push(L('Noch keine Nachrichten.', 'No messages yet.'));
+  lines.push('', L('## Für Agenten', '## For agents'), '', L('Nutze diese Zahlen als Startwerte im neuen Markt: übernimm die Muster der besten Betreffzeilen und Kanäle, prüfe sie dort neu und ersetze diese Seite, sobald eigene Zahlen da sind.', 'Use these figures as starting points in the new market. Recheck the best subject lines and channels, and replace this page when you have your own data.'));
   return lines.join('\n');
 }
 

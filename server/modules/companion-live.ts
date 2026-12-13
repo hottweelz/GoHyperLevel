@@ -1,3 +1,4 @@
+import { locationCurrency, locationMoney } from '../services/location-money.js';
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
@@ -201,9 +202,9 @@ export const companionLiveModule: Module = {
       deals
         .map((d) => ({ d, idle: Math.floor((at - Date.parse(d.stage_changed_at ?? d.updated_at ?? new Date(at).toISOString())) / 864e5) }))
         .filter((x) => x.idle >= 7)
-        .sort((a, b) => Number(b.d.value) - Number(a.d.value))
+        .sort((a, b) => b.idle - a.idle)
         .slice(0, 5)
-        .forEach((x, i) => !has('opportunity', String(x.d.id)) && cands.push({ ref: `d${i + 1}`, type: 'opportunity', id: String(x.d.id), label: clean(x.d.name, 60), facts: `offener Deal, Wert ${Number(x.d.value) || 0} EUR, seit ${x.idle} Tagen unberührt` }));
+        .forEach((x, i) => !has('opportunity', String(x.d.id)) && cands.push({ ref: `d${i + 1}`, type: 'opportunity', id: String(x.d.id), label: clean(x.d.name, 60), facts: `offener Deal, Wert ${locationMoney(app, ctx.locationId, (Number(x.d.value) || 0) * 100, x.d.currency)}, seit ${x.idle} Tagen unberührt` }));
       const contacts: any[] = (await get('/api/contacts?limit=40'))?.contacts ?? [];
       let li = 0;
       for (const c of contacts) {
@@ -215,21 +216,22 @@ export const companionLiveModule: Module = {
         cands.push({ ref: `l${li}`, type: 'contact', id: String(c.id), label: clean([c.first_name, c.last_name].filter(Boolean).join(' ') || c.email || c.company, 60), facts: `neuer Kontakt seit ${days} Tagen${c.source ? `, Quelle ${clean(c.source, 30)}` : ''}${c.company ? `, Firma ${clean(c.company, 40)}` : ''}, noch keine Nachricht von uns` });
       }
       const invoices: any[] = (await get('/api/invoices')) ?? [];
-      const paid = new Map<string, { sum: number; name: string }>();
+      const paid = new Map<string, { amounts: Map<string, number>; name: string }>();
       for (const i of invoices) {
         if (!i.contact_id || Number(i.paid_cents) <= 0 || at - Date.parse(i.created_at ?? i.issued_at ?? 0) > 365 * 864e5) continue;
-        const p = paid.get(i.contact_id) ?? { sum: 0, name: [i.first_name, i.last_name].filter(Boolean).join(' ') || i.contact_name || i.company || '' };
-        p.sum += Number(i.paid_cents) / 100;
+        const p = paid.get(i.contact_id) ?? { amounts: new Map<string, number>(), name: [i.first_name, i.last_name].filter(Boolean).join(' ') || i.contact_name || i.company || '' };
+        const currency = i.currency || locationCurrency(app, ctx.locationId);
+        p.amounts.set(currency, (p.amounts.get(currency) || 0) + Number(i.paid_cents));
         paid.set(i.contact_id, p);
       }
       let qi = 0;
-      for (const [cid, p] of [...paid.entries()].sort((a, b) => b[1].sum - a[1].sum)) {
+      for (const [cid, p] of paid.entries()) {
         if (qi >= 4 || has('contact', cid)) continue;
         const last = db.get<{ last_activity_at: string | null }>('SELECT last_activity_at FROM contacts WHERE id = ? AND location_id = ?', cid, ctx.locationId)?.last_activity_at;
         const days = last ? Math.floor((at - Date.parse(last)) / 864e5) : 0;
         if (days < 45) continue;
         qi++;
-        cands.push({ ref: `q${qi}`, type: 'contact', id: cid, label: clean(p.name, 60), facts: `Kunde mit bezahlten Rechnungen über ${Math.round(p.sum)} EUR im letzten Jahr, seit ${days} Tagen keine Aktivität` });
+        cands.push({ ref: `q${qi}`, type: 'contact', id: cid, label: clean(p.name, 60), facts: `Kunde mit bezahlten Rechnungen über ${[...p.amounts].map(([currency, amount]) => locationMoney(app, ctx.locationId, amount, currency)).join(' · ')} im letzten Jahr, seit ${days} Tagen keine Aktivität` });
       }
       const mem: any[] = (await get('/api/cognee/memories')) ?? [];
       const notes = (Array.isArray(mem) ? mem : []).slice(0, 5).map((m) => clean(m.text, 200));
@@ -339,7 +341,7 @@ export const companionLiveModule: Module = {
         if (o.only && !o.only(rc)) continue;
         const key = dedupeKey(trigger, entity);
         if (isDup(loc, rc.user.id, key, def.dedupeMs, at)) continue;
-        const msg = triggerMessage(trigger, data, rc.lang);
+        const msg = triggerMessage(trigger, data, rc.lang, locationCurrency(app, loc));
         if (!msg) continue;
         const s = slot(rc.user.id, loc);
         const route: Route = routeEvent({ priority: rc.priority, quiet: quietFor(loc, rc.prefs, at), visible: at.getTime() - (seen.get(s) ?? 0) < VISIBLE_MS, lastSpokenAt: spoken.get(s) ?? null, lastPushAt: pushed.get(s) ?? null, now: at.getTime() });
@@ -631,7 +633,7 @@ export const companionLiveModule: Module = {
       const session = new GeminiLiveSession({
         url: liveUrl(conn.apiKey, base),
         ws: make,
-        setup: setupMessage({ model: liveModel(conn.model), voice: DEFAULT_LIVE_VOICE, language: lang === 'en' ? 'en-GB' : lang === 'es' ? 'es-ES' : 'de-DE', system, tools: TOOLS }),
+        setup: setupMessage({ model: liveModel(conn.model), voice: DEFAULT_LIVE_VOICE, language: lang === 'en' ? 'en-US' : lang === 'es' ? 'es-ES' : 'de-DE', system, tools: TOOLS }),
         timeoutMs: Number(app.services.companionLiveTimeoutMs ?? 8000),
         onEvent: (e) => {
           if (e.type === 'audio') ws.send(new Uint8Array(e.pcm));

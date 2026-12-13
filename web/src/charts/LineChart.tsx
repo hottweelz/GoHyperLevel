@@ -9,7 +9,7 @@ const tc = tr('core');
 export function LineChart({ data, height, area }: { data: Shaped; height: number; area?: boolean }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
-  const { categories: cats, series, compare, format } = data;
+  const { categories: cats, series, compare, format, currency } = data;
   const all = [...series.flatMap((s) => s.values), ...(compare ?? [])].filter((v): v is number => v !== null);
   const legendH = series.length > 1 || compare ? 26 : 0;
   const h = Math.max(120, height - legendH);
@@ -17,8 +17,8 @@ export function LineChart({ data, height, area }: { data: Shaped; height: number
   const yt = ticks(Math.min(...all), Math.max(...all), 4, data.integer);
   const lo = yt[0];
   const hi = yt[yt.length - 1];
-  const left = Math.max(...yt.map((t) => textW(fmtAxis(t, format)))) + 10;
-  const right = series.length === 1 ? 14 + textW(fmt(series[0].values[series[0].values.length - 1], format)) / 2 : 14;
+  const left = Math.max(...yt.map((t) => textW(fmtAxis(t, format, currency)))) + 10;
+  const right = series.length === 1 ? 14 + textW(fmt(series[0].values[series[0].values.length - 1], format, currency)) / 2 : 14;
   const top = 10;
   const bottom = 24;
   const pw = Math.max(10, width - left - right);
@@ -55,8 +55,8 @@ export function LineChart({ data, height, area }: { data: Shaped; height: number
           y: top,
           title: cats[hover].l,
           rows: [
-            ...series.map((s) => ({ label: s.label, value: fmt(s.values[hover], format), color: s.color, line: true })),
-            ...(compare ? [{ label: tc('Vorperiode'), value: fmt(compare[hover], format), color: 'var(--viz-muted)', line: true }] : []),
+            ...series.map((s) => ({ label: s.label, value: fmt(s.values[hover], format, currency), color: s.color, line: true })),
+            ...(compare ? [{ label: tc('Vorperiode'), value: fmt(compare[hover], format, currency), color: 'var(--viz-muted)', line: true }] : []),
           ],
         };
   const last = series.length === 1 ? series[0].values.map((v, i) => [i, v] as const).filter((p) => p[1] !== null).pop() : undefined;
@@ -68,7 +68,7 @@ export function LineChart({ data, height, area }: { data: Shaped; height: number
             <g key={t}>
               <line x1={left} x2={left + pw} y1={y(t)} y2={y(t)} className={t === 0 ? 'viz-base' : 'viz-grid'} />
               <text x={left - 6} y={y(t)} dy="0.32em" textAnchor="end" className="viz-tick">
-                {fmtAxis(t, format)}
+                {fmtAxis(t, format, currency)}
               </text>
             </g>
           ))}
@@ -94,7 +94,7 @@ export function LineChart({ data, height, area }: { data: Shaped; height: number
             <g>
               <circle cx={x(last[0])} cy={y(last[1]!)} r={4} fill={series[0].color} className="viz-dot" />
               <text x={x(last[0])} y={y(last[1]!) - 10} textAnchor="middle" className="viz-label">
-                {fmt(last[1], format)}
+                {fmt(last[1], format, currency)}
               </text>
             </g>
           )}

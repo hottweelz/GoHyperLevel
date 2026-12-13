@@ -197,6 +197,13 @@ describe('report: CPL and ROAS from attribution', () => {
     expect(r.rows.find((x: any) => x.campaign_id === '555')).toMatchObject({ platform: 'google', crm_leads: 1, cpl_cents: 1250, roas: 0 });
     expect(r.rows.find((x: any) => x.campaign_id === '200')).toMatchObject({ crm_leads: 0, cpl_cents: null });
     expect(r.totals).toMatchObject({ spend_cents: 6750, crm_leads: 3, revenue_cents: 10000 });
+    t.app.db.run("UPDATE ads_daily SET currency = 'USD' WHERE location_id = ? AND platform = 'meta' AND campaign_id = '100'", loc);
+    const mixed = (await t.api.get('/api/ads/report?from=2026-09-01&to=2026-12-31')).data;
+    expect(mixed.rows.find((x: any) => x.campaign_id === '100')).toMatchObject({ currency: 'USD', spend_cents: 5000, revenue_by_currency: { EUR: 10000 }, roas: null });
+    expect(mixed.totals).toMatchObject({ spend_by_currency: { USD: 5000, EUR: 1750 }, roas: null });
+    const automation = t.app.services.adsReport(loc, '2026-09-01', '2026-12-31', 'first');
+    expect(automation.rows.find((x: any) => x.campaign_id === '100')).toMatchObject({ spend_cents: 5000, revenue_cents: 10000, roas: 2 });
+    t.app.db.run("UPDATE ads_daily SET currency = 'EUR' WHERE location_id = ? AND platform = 'meta' AND campaign_id = '100'", loc);
 
     // CAPI: Lead for the Meta lead (fbclid / utm_source facebook), Purchase for the paid invoice; not for Google/newsletter leads.
     for (let i = 0; i < 20 && t.app.db.get("SELECT COUNT(*) AS n FROM ads_capi_log WHERE status = 'sent'").n < 3; i++) await new Promise((res) => setTimeout(res, 20));

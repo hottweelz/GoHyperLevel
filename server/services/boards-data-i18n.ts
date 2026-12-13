@@ -26,7 +26,7 @@ const FULL: DataDict = {
   en: { ...ERRORS_EN, ...DICT.en },
   es: { ...ERRORS_ES, ...DICT.es },
 };
-const INTL: Record<DataLang, string> = { en: 'en-GB', es: 'es-ES' };
+const INTL: Record<DataLang, string> = { en: 'en-US', es: 'es-ES' };
 /** The currency signs de-DE writes instead of the ISO code. */
 const SIGN: Record<string, string> = { '€': 'EUR', $: 'USD', '£': 'GBP', '¥': 'JPY', '₹': 'INR', 'R$': 'BRL', 'AU$': 'AUD', 'CA$': 'CAD', 'NZ$': 'NZD', 'HK$': 'HKD', 'MX$': 'MXN', 'CN¥': 'CNY' };
 /** An amount as Intl de-DE writes it ("12.500 €", "-3.000 CHF"): the no-break space before the currency marks it. */

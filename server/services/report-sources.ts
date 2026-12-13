@@ -368,6 +368,7 @@ export const BUILTIN_SOURCES: ReportSource[] = [
     fields: [
       date('paid_at', 'Bezahlt am', 'i.paid_at'),
       date('issued_at', 'Rechnungsdatum', 'i.issued_at'),
+      text('currency', 'Währung', 'i.currency'),
       text('product', 'Produkt/Position', `json_extract(it.value, '$.name')`, { empty: '(ohne Namen)' }),
       choice('status', 'Rechnungsstatus', INVOICE_STATUS_SQL, INVOICE_STATUS),
       number('qty', 'Menge', `COALESCE(json_extract(it.value, '$.qty'), 1)`),
@@ -387,6 +388,7 @@ export const BUILTIN_SOURCES: ReportSource[] = [
     countLabel: 'Anzahl Abos',
     fields: [
       date('created_at', 'Angelegt am', 's.created_at'),
+      text('currency', 'Währung', 's.currency'),
       date('next_at', 'Nächste Rechnung', `json_extract(s.recurring, '$.next_at')`),
       choice('interval', 'Intervall', `json_extract(s.recurring, '$.interval')`, { week: 'Wöchentlich', month: 'Monatlich', quarter: 'Vierteljährlich', year: 'Jährlich' }),
       flag('active', 'Status', ACTIVE_SUB, 'Aktiv', 'Beendet'),
@@ -487,6 +489,7 @@ export const BUILTIN_SOURCES: ReportSource[] = [
       looked('program', 'Programm', 'ac.program_id', lookupTable('affiliate_programs', 'name')),
       choice('status', 'Status', 'ac.status', { pending: 'Vorgemerkt', approved: 'Freigegeben', paid: 'Ausgezahlt', reversed: 'Storniert', void: 'Ungültig' }),
       choice('kind', 'Art', 'ac.kind', { sale: 'Verkauf', recurring: 'Wiederkehrend', clawback: 'Rückbuchung', manual: 'Manuell' }),
+      text('currency', 'Währung', 'ac.currency'),
       number('amount', 'Provision', '(ac.amount_cents / 100.0)', 'money'),
       number('base', 'Umsatzbasis', '(ac.base_cents / 100.0)', 'money'),
     ],

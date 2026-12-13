@@ -11,7 +11,7 @@ const GAP = 2;
 export function ColumnChart({ data, height, stacked }: { data: Shaped; height: number; stacked?: boolean }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
-  const { categories: cats, series, compare, format } = data;
+  const { categories: cats, series, compare, format, currency } = data;
   const legendH = series.length > 1 || compare ? 26 : 0;
   const h = Math.max(120, height - legendH);
   const sums = cats.map((_, i) => series.reduce((a, s) => a + Math.max(0, s.values[i] ?? 0), 0));
@@ -21,7 +21,7 @@ export function ColumnChart({ data, height, stacked }: { data: Shaped; height: n
   const yt = ticks(Math.min(0, ...negatives), Math.max(...(vals as number[]), 0), 4, data.integer);
   const lo = yt[0];
   const hi = yt[yt.length - 1];
-  const left = Math.max(...yt.map((t) => textW(fmtAxis(t, format)))) + 10;
+  const left = Math.max(...yt.map((t) => textW(fmtAxis(t, format, currency)))) + 10;
   const top = 16;
   const bottom = 24;
   const pw = Math.max(10, width - left - 8);
@@ -34,7 +34,7 @@ export function ColumnChart({ data, height, stacked }: { data: Shaped; height: n
   const every = Math.max(1, Math.ceil(cats.length / Math.max(1, Math.floor(pw / (Math.min(120, Math.max(...cats.map((c) => textW(axisLabel(c.l))))) + 16)))));
   // Value labels only where they fit: every cap for a few columns, otherwise just the highest and the latest.
   const single = !stacked && series.length === 1 && !compare;
-  const capW = single ? Math.max(...series[0].values.map((v) => textW(fmtAxis(v ?? 0, format)))) + 8 : 0;
+  const capW = single ? Math.max(...series[0].values.map((v) => textW(fmtAxis(v ?? 0, format, currency)))) + 8 : 0;
   const labelAll = single && cats.length <= 8 && band >= capW;
   const peak = single ? series[0].values.reduce<number>((best, v, i, a) => ((v ?? -Infinity) > (a[best] ?? -Infinity) ? i : best), 0) : -1;
   const labelAt = (i: number) => single && (labelAll || i === peak || (i === cats.length - 1 && Math.abs(i - peak) * band >= capW));
@@ -46,9 +46,9 @@ export function ColumnChart({ data, height, stacked }: { data: Shaped; height: n
           y: top,
           title: cats[hover].l,
           rows: [
-            ...series.map((s) => ({ label: s.label, value: fmt(s.values[hover], format), color: s.color })),
-            ...(stacked && series.length > 1 ? [{ label: tc('Summe'), value: fmt(sums[hover], format) }] : []),
-            ...(compare ? [{ label: tc('Vorperiode'), value: fmt(compare[hover], format), color: 'var(--viz-muted)' }] : []),
+            ...series.map((s) => ({ label: s.label, value: fmt(s.values[hover], format, currency), color: s.color })),
+            ...(stacked && series.length > 1 ? [{ label: tc('Summe'), value: fmt(sums[hover], format, currency) }] : []),
+            ...(compare ? [{ label: tc('Vorperiode'), value: fmt(compare[hover], format, currency), color: 'var(--viz-muted)' }] : []),
           ],
         };
   return (
@@ -59,7 +59,7 @@ export function ColumnChart({ data, height, stacked }: { data: Shaped; height: n
             <g key={t}>
               <line x1={left} x2={left + pw} y1={y(t)} y2={y(t)} className={t === 0 ? 'viz-base' : 'viz-grid'} />
               <text x={left - 6} y={y(t)} dy="0.32em" textAnchor="end" className="viz-tick">
-                {fmtAxis(t, format)}
+                {fmtAxis(t, format, currency)}
               </text>
             </g>
           ))}
@@ -89,7 +89,7 @@ export function ColumnChart({ data, height, stacked }: { data: Shaped; height: n
                     })}
                 {labelAt(i) && series[0].values[i] ? (
                   <text x={cx} y={y(Math.max(0, series[0].values[i]!)) - 5} textAnchor="middle" className="viz-label">
-                    {fmtAxis(series[0].values[i]!, format)}
+                    {fmtAxis(series[0].values[i]!, format, currency)}
                   </text>
                 ) : null}
                 {i % every === 0 && (
@@ -112,7 +112,7 @@ export function ColumnChart({ data, height, stacked }: { data: Shaped; height: n
 export function BarList({ data, height }: { data: Shaped; height: number }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
-  const { categories, series, compare, format } = data;
+  const { categories, series, compare, format, currency } = data;
   const s = series[0];
   if (!categories.length || !s) return <NoData />;
   const overflow = categories.length * 22 > height;
@@ -123,14 +123,14 @@ export function BarList({ data, height }: { data: Shaped; height: number }) {
   const vals = shown.map((_, i) => s.values[i] ?? 0);
   const max = Math.max(1e-9, ...vals.map(Math.abs), ...(compare ?? []).slice(0, fits).map((v) => Math.abs(v ?? 0)));
   const labelW = Math.min(width * 0.38, Math.max(...shown.map((c) => textW(c.l, 12))) + 8);
-  const valueW = Math.max(...vals.map((v) => textW(fmt(v, format), 11))) + 10;
+  const valueW = Math.max(...vals.map((v) => textW(fmt(v, format, currency), 11))) + 10;
   const pw = Math.max(10, width - labelW - valueW);
   const bh = Math.min(20, rowH - 8);
   const h = shown.length * rowH;
   const tip: Tip | null =
     hover === null
       ? null
-      : { x: labelW + (Math.abs(vals[hover]) / max) * pw, y: hover * rowH, title: shown[hover].l, rows: [{ label: s.label, value: fmt(s.values[hover], format), color: s.color }, ...(compare ? [{ label: tc('Vorperiode'), value: fmt(compare[hover], format), color: 'var(--viz-muted)' }] : [])] };
+      : { x: labelW + (Math.abs(vals[hover]) / max) * pw, y: hover * rowH, title: shown[hover].l, rows: [{ label: s.label, value: fmt(s.values[hover], format, currency), color: s.color }, ...(compare ? [{ label: tc('Vorperiode'), value: fmt(compare[hover], format, currency), color: 'var(--viz-muted)' }] : [])] };
   return (
     <div ref={ref} className="viz" style={{ height }}>
       {width > 0 && (
@@ -150,7 +150,7 @@ export function BarList({ data, height }: { data: Shaped; height: number }) {
                 {w > 0 && <path d={barPath(labelW, yy, w, prev !== undefined ? bh * 0.62 : bh, 'right')} fill={s.color} />}
                 {prev !== undefined && prev !== null && prev !== 0 && <path d={barPath(labelW, yy + bh * 0.62 + GAP, (Math.abs(prev) / max) * pw, bh * 0.38 - GAP, 'right', 2)} fill="var(--viz-muted)" />}
                 <text x={labelW + w + 6} y={i * rowH + rowH / 2} dy="0.32em" className="viz-label">
-                  {fmt(v, format)}
+                  {fmt(v, format, currency)}
                 </text>
               </g>
             );

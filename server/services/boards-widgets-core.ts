@@ -1,3 +1,4 @@
+import { locationCurrency, locationMoney } from './location-money.js';
 /**
  * Living Boards: the built-in widgets. They register through the same `register()` any module uses (see
  * boards-widgets.ts) and read their data through the viewer's own API routes (`w.call`) – so member rights, the SaaS
@@ -12,7 +13,6 @@ import { CHART_PRESETS, KPI_PRESETS, RANGES, presetQuery, type ReportQuery } fro
 import { loadPage } from './wiki-store.js';
 import { WidgetRegistry, type ActionView, type ConfigField, type ListRow, type Tone, type View, type WidgetCtx, type WidgetDef } from './boards-widgets.js';
 
-const euro = (v: number) => new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(v || 0);
 const nameOf = (c: any) => [c?.first_name, c?.last_name].filter(Boolean).join(' ') || c?.contact_name || c?.email || c?.contact_email || c?.phone || 'Unbekannt';
 const clip = (s: unknown, n: number) => {
   const t = String(s ?? '').replace(/\s+/g, ' ').trim();
@@ -131,7 +131,7 @@ async function dealsList(w: WidgetCtx, c: Record<string, any>): Promise<View> {
   list = [...list].sort(c.sort === 'oldest' ? (a, b) => String(a.updated_at).localeCompare(String(b.updated_at)) : c.sort === 'recent' ? (a, b) => String(b.updated_at).localeCompare(String(a.updated_at)) : (a, b) => Number(b.value) - Number(a.value));
   const tone: Record<string, Tone> = { open: 'blue', won: 'green', lost: 'red', abandoned: 'gray' };
   const label: Record<string, string> = { open: 'Offen', won: 'Gewonnen', lost: 'Verloren', abandoned: 'Aufgegeben' };
-  const rows: ListRow[] = list.slice(0, c.limit).map((d) => ({ id: d.id, title: d.name, subtitle: [nameOf(d), stages.get(`${d.pipeline_id}:${d.stage_id}`)].filter(Boolean).join(' · '), meta: euro(d.value), at: d.updated_at, badge: { text: label[d.status] ?? d.status, tone: tone[d.status] ?? 'gray' }, url: `opportunities?pipeline=${d.pipeline_id}` }));
+  const rows: ListRow[] = list.slice(0, c.limit).map((d) => ({ id: d.id, title: d.name, subtitle: [nameOf(d), stages.get(`${d.pipeline_id}:${d.stage_id}`)].filter(Boolean).join(' · '), meta: locationMoney(w.app, w.locationId, (d.value || 0) * 100, d.currency), at: d.updated_at, badge: { text: label[d.status] ?? d.status, tone: tone[d.status] ?? 'gray' }, url: `opportunities?pipeline=${d.pipeline_id}` }));
   return { kind: 'list', rows, total: list.length, empty: 'Keine Deals mit diesem Filter.', url: '/app/opportunities' };
 }
 
@@ -195,13 +195,16 @@ async function pipelineView(w: WidgetCtx, c: Record<string, any>): Promise<View>
   const deals: any[] = await w.call('GET', `/api/opportunities${qs({ pipeline_id: pipe.id, status })}`);
   const columns = (pipe.stages as any[]).map((s) => {
     const mine = deals.filter((d) => d.stage_id === s.id);
+    const sums = new Map<string, number>();
+    for (const d of mine) { const currency = d.currency || locationCurrency(w.app, w.locationId); sums.set(currency, (sums.get(currency) || 0) + Number(d.value || 0)); }
     const sorted = [...mine].sort(c.sort === 'recent' ? (a, b) => String(b.updated_at).localeCompare(String(a.updated_at)) : (a, b) => Number(b.value) - Number(a.value));
     return {
       id: s.id,
       title: s.name,
       count: mine.length,
-      sum: mine.reduce((n, d) => n + Number(d.value || 0), 0),
-      cards: sorted.slice(0, c.cards).map((d) => ({ id: d.id, title: d.name, subtitle: nameOf(d), meta: euro(d.value), url: `opportunities?pipeline=${pipe.id}` })),
+      sums_by_currency: [...sums].map(([currency, value]) => ({ currency, value })),
+      ...(mine.every((d) => (d.currency || locationCurrency(w.app, w.locationId)) === locationCurrency(w.app, w.locationId)) ? { sum: mine.reduce((n, d) => n + Number(d.value || 0), 0) } : {}),
+      cards: sorted.slice(0, c.cards).map((d) => ({ id: d.id, title: d.name, subtitle: nameOf(d), meta: locationMoney(w.app, w.locationId, (d.value || 0) * 100, d.currency), url: `opportunities?pipeline=${pipe.id}` })),
     };
   });
   return { kind: 'kanban', columns, title: pipe.name, url: `/app/opportunities?pipeline=${pipe.id}`, empty: 'Keine Deals in dieser Pipeline.' };

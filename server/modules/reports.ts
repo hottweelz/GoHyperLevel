@@ -1,3 +1,4 @@
+import { locationCurrency, locationEnglish } from '../services/location-money.js';
 import type { App, Module } from '../core/app.js';
 import { cached } from '../core/cache.js';
 import { parseJson } from '../core/db.js';
@@ -631,7 +632,7 @@ export const reportsModule: Module = {
       // The period the schedule reports on (fixed-range widgets keep theirs, e.g. "open invoices").
       const period = s.report_id ? (widgets[0]?.result?.range ?? resolveRange(range, tzOf(app, s.location_id)).current) : resolveRange(range, tzOf(app, s.location_id)).current;
       const brand = effectiveBranding(app, s.location_id).name || 'HyperLevel';
-      const mail = renderReportEmail({ title, rangeLabel: `${period.label} · ${period.dates}`, link, brand, widgets });
+      const mail = renderReportEmail({ title, rangeLabel: `${period.label} · ${period.dates}`, link, brand, widgets, english: locationEnglish(app, s.location_id), currency: locationCurrency(app, s.location_id) });
       return { subject: s.subject || `${title} – ${period.label}`, ...mail };
     };
 

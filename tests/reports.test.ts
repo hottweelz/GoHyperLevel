@@ -316,6 +316,24 @@ describe('report sources', () => {
     expect(rep({ source: 'course_enrollments', measures: ['calc:completion_rate'] }).totals.v[0]).toBe(50);
   });
 
+  it('keeps mixed-currency report totals, rows, and CSV separate', () => {
+    db.run("UPDATE opportunities SET currency = 'USD' WHERE id = ?", 'Ao1');
+    try {
+      const r = rep({ source: 'opportunities', measures: ['sum:value'], group_by: ['status'] });
+      expect(r.totals.v).toEqual([null]);
+      expect(r.currencyBreakdown?.map((x) => x.currency)).toEqual(['EUR', 'USD']);
+      const usd = r.currencyBreakdown!.find((x) => x.currency === 'USD')!;
+      const eur = r.currencyBreakdown!.find((x) => x.currency === 'EUR')!;
+      expect(usd.totals.v).toEqual([1000]);
+      expect(eur.totals.v).toEqual([14800]);
+      expect(usd.rows.reduce((n, row) => n + (row.v[0] ?? 0), 0)).toBe(1000);
+      expect(toCsv(r)).toContain('USD;');
+      expect(toCsv(r)).toContain('EUR;');
+    } finally {
+      db.run("UPDATE opportunities SET currency = 'EUR' WHERE id = ?", 'Ao1');
+    }
+  });
+
   it('applies filters with bound parameters only', () => {
     const n = (filters: unknown[], extra: Record<string, unknown> = {}) => rep({ source: 'contacts', filters, ...extra }).totals.v[0];
     expect(n([{ field: 'source', op: 'eq', value: 'Google' }])).toBe(3);

@@ -39,11 +39,12 @@ export function RangePicker({ from, to, onChange, children }: { from: string; to
 
 const PLATFORM: Record<string, string> = { meta: 'Meta', google: 'Google' };
 const pct = (v: number | null) => (v === null || v === undefined ? '–' : `${v.toLocaleString(intlLocale(), { maximumFractionDigits: 2 })} %`);
+const amounts = (values: Record<string, number> | undefined, fallback: number, currency: string) => Object.entries(values ?? {}).map(([code, cents]) => money(Number(cents), code)).join(' · ') || money(fallback, currency);
 const roas = (v: number | null) => (v === null || v === undefined ? '–' : `${v.toLocaleString(intlLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}×`);
 const int = (v: number) => (v || 0).toLocaleString(intlLocale());
 
 /** Spend per day: one series, columns from one baseline, value on the tallest, hover title on every day. */
-function SpendChart({ days }: { days: { date: string; spend_cents: number; clicks: number }[] }) {
+function SpendChart({ days, currency }: { days: { date: string; spend_cents: number; clicks: number }[]; currency: string }) {
   const t = useT('ads');
   // Drawn at the card's real width, so text never scales and columns keep their 2px gap.
   const box = useRef<HTMLDivElement>(null);
@@ -68,7 +69,7 @@ function SpendChart({ days }: { days: { date: string; spend_cents: number; click
     <div className="card ads-chart">
       <h2 style={{ marginBottom: 2 }}>{t('Ausgaben pro Tag')}</h2>
       <div ref={box}>
-      <svg viewBox={`0 0 ${w} ${h}`} width={w} height={h} role="img" aria-label={t('Ausgaben pro Tag vom {v0} bis {v1}, höchster Tag {v2} mit {v3}', { v0: day(days[0].date), v1: day(days[days.length - 1].date), v2: day(peak.date), v3: money(peak.spend_cents) })}>
+      <svg viewBox={`0 0 ${w} ${h}`} width={w} height={h} role="img" aria-label={t('Ausgaben pro Tag vom {v0} bis {v1}, höchster Tag {v2} mit {v3}', { v0: day(days[0].date), v1: day(days[days.length - 1].date), v2: day(peak.date), v3: money(peak.spend_cents, currency) })}>
         <line x1="0" x2={w} y1={base} y2={base} stroke="var(--line)" strokeWidth="1" />
         {days.map((d, i) => {
           const bh = Math.max(d.spend_cents ? 2 : 0, ((base - top) * d.spend_cents) / max);
@@ -80,11 +81,11 @@ function SpendChart({ days }: { days: { date: string; spend_cents: number; click
               {bh > 0 && <path d={`M${x},${base} V${y + r} Q${x},${y} ${x + r},${y} H${x + bw - r} Q${x + bw},${y} ${x + bw},${y + r} V${base} Z`} fill="var(--brand)" />}
               {d === peak && (
                 <text x={x + bw / 2} y={y - 5} textAnchor="middle" fontSize="11" fill="var(--muted)">
-                  {money(d.spend_cents)}
+                  {money(d.spend_cents, currency)}
                 </text>
               )}
               <rect x={i * slot} y={0} width={slot} height={h} fill="transparent">
-                <title>{t('{v0}: {v1} · {v2} Klicks', { v0: day(d.date), v1: money(d.spend_cents), v2: int(d.clicks) })}</title>
+                <title>{t('{v0}: {v1} · {v2} Klicks', { v0: day(d.date), v1: money(d.spend_cents, currency), v2: int(d.clicks) })}</title>
               </rect>
             </g>
           );
@@ -150,13 +151,14 @@ export function AdsReport({ range, setRange }: { range: { from: string; to: stri
       ) : (
         <>
           <SortableGrid id="ads.stats" className="stats">
-            <Stat label={t('Ausgaben')} value={money(tot.spend_cents)} sub={t('{v0} Impressionen · {v1} Klicks', { v0: int(tot.impressions), v1: int(tot.clicks) })} />
+            <Stat label={t('Ausgaben')} value={amounts(tot.spend_by_currency, tot.spend_cents, data.currency)} sub={t('{v0} Impressionen · {v1} Klicks', { v0: int(tot.impressions), v1: int(tot.clicks) })} />
             <Stat label={t('Leads im CRM')} value={tot.crm_leads} sub={t('laut Werbeplattform: {v0}', { v0: int(tot.platform_leads) })} />
-            <Stat label={t('Kosten pro Lead')} value={tot.cpl_cents === null ? '–' : money(tot.cpl_cents)} sub={t('Ausgaben ÷ Leads im CRM')} />
-            <Stat label={t('Umsatz')} value={money(tot.revenue_cents)} sub={t('bezahlte Rechnungen dieser Leads')} />
-            <Stat label={t('ROAS')} value={roas(tot.roas)} sub={t('Umsatz ÷ Ausgaben')} />
+            <Stat label={t('Kosten pro Lead')} value={tot.cpl_cents === null ? '–' : money(tot.cpl_cents, data.currency)} sub={t('Ausgaben ÷ Leads im CRM')} />
+            <Stat label={t('Umsatz')} value={amounts(tot.revenue_by_currency, tot.revenue_cents, data.currency)} sub={t('bezahlte Rechnungen dieser Leads')} />
+            <Stat label={t('ROAS')} value={roas(tot.roas)} sub={`${t('Umsatz ÷ Ausgaben')} (${data.currency})`} />
           </SortableGrid>
-          <SpendChart days={data.days} />
+          {(data.currency_mixed || data.rows.some((r: any) => r.roas === null && Object.keys(r.revenue_by_currency ?? {}).some((code) => code !== r.currency))) && <p className="muted small">{t('ROAS ist nicht verfügbar, wenn Ausgaben und Umsatz unterschiedliche Währungen haben. Es wird kein Wechselkurs angewendet.')}</p>}
+          <SpendChart days={data.days} currency={data.currency} />
           <div className="table-wrap" style={{ marginTop: 14 }}>
             <table className="t attr-table">
               <thead>
@@ -179,13 +181,13 @@ export function AdsReport({ range, setRange }: { range: { from: string; to: stri
                       <Badge tone={r.platform === 'meta' ? 'blue' : 'yellow'}>{PLATFORM[r.platform]}</Badge> <strong>{r.campaign_name || r.campaign_id}</strong>
                       <div className="muted small">ID {r.campaign_id}</div>
                     </td>
-                    <td className="num">{money(r.spend_cents, r.currency)}</td>
+                    <td className="num">{amounts(r.spend_by_currency, r.spend_cents, r.currency)}</td>
                     <td className="num">{int(r.clicks)}</td>
                     <td className="num">{pct(r.ctr)}</td>
                     <td className="num">{int(r.platform_leads)}</td>
                     <td className="num">{r.crm_leads}</td>
                     <td className="num">{r.cpl_cents === null ? '–' : money(r.cpl_cents, r.currency)}</td>
-                    <td className="num">{money(r.revenue_cents)}</td>
+                    <td className="num">{amounts(r.revenue_by_currency, r.revenue_cents, r.currency)}</td>
                     <td className="num">{roas(r.roas)}</td>
                   </tr>
                 ))}
