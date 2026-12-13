@@ -229,7 +229,10 @@ export async function seedDemo(app: App, opts: DemoSeedOptions = {}): Promise<De
   await run('', 'PATCH', '/api/agency/branding', { name: `${brand} Demo`, color: '#2563eb', login_title: `${brand} – ${en ? 'Live Demo' : 'Live-Demo'}`, login_text: en ? 'Everything here is fictional. Data is reset daily.' : 'Alles hier ist erfunden. Daten werden täglich zurückgesetzt.' });
 
   for (const [pi, plan] of PLANS.entries()) {
-    const loc = createLocation(app.db, plan.name, 'Europe/Berlin', { email: plan.email, address: plan.address, website: plan.website, phone: demoPhone(900 + pi * 10) });
+    const loc = createLocation(app.db, plan.name, 'Europe/Berlin', {
+      email: plan.email, address: plan.address, website: plan.website, phone: demoPhone(900 + pi * 10),
+      ...(en ? { settings: { email: { provider: 'log' }, sms: { provider: 'log' }, invoices: { default_currency: 'USD', invoice_language: 'en-US' } } } : {}),
+    });
     result.locations.push({ id: loc.id, name: loc.name });
     const L = loc.id;
     const dated = new Set<string>();

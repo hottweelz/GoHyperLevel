@@ -55,18 +55,18 @@ export const DEMO_PAGE_NOTE = 'Demo-Instanz: Alle Daten werden mehrmals täglich
 
 /** What a public demo page shows to someone outside the demo (no demo session): a link to it proves nothing and asks for nothing. */
 export const DEMO_OUTSIDE_NOTE = 'Diese Seite gehört zur öffentlichen HyperLevel-Demo und ist nur innerhalb der Demo sichtbar.';
-const demoOutsideHtml = () =>
-  `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>HyperLevel Demo</title></head>` +
+const demoOutsideHtml = (en = false) =>
+  `<!doctype html><html lang="${en ? 'en' : 'de'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>HyperLevel Demo</title></head>` +
   `<body style="margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif;background:#f6f7f9;color:#1d2433">` +
-  `<main style="max-width:32rem;padding:2rem;text-align:center"><p>${DEMO_OUTSIDE_NOTE}</p><p><a href="/demo" style="color:#2563eb">Demo öffnen</a></p></main></body></html>`;
-const demoNoteHtml = () =>
-  `<div role="note" data-pghl-demo style="position:relative;z-index:2147483647;margin:0;padding:8px 14px;background:#fff7d6;color:#3d2e00;border-bottom:1px solid #e9d27a;font:600 14px/1.4 system-ui,sans-serif;text-align:center">${DEMO_PAGE_NOTE}</div>`;
+  `<main style="max-width:32rem;padding:2rem;text-align:center"><p>${en ? 'This page belongs to the public HyperLevel demo and is only available inside the demo.' : DEMO_OUTSIDE_NOTE}</p><p><a href="/demo" style="color:#2563eb">${en ? 'Open demo' : 'Demo öffnen'}</a></p></main></body></html>`;
+const demoNoteHtml = (en = false) =>
+  `<div role="note" data-pghl-demo style="position:relative;z-index:2147483647;margin:0;padding:8px 14px;background:#fff7d6;color:#3d2e00;border-bottom:1px solid #e9d27a;font:600 14px/1.4 system-ui,sans-serif;text-align:center">${en ? 'Demo instance: All data is deleted several times a day. Do not enter real data or passwords here.' : DEMO_PAGE_NOTE}</div>`;
 
 /** Adds the demo note right after <body …> (or at the very top when there is no body tag). */
-export function withDemoNote(html: string): string {
+export function withDemoNote(html: string, en = false): string {
   if (html.includes('data-pghl-demo')) return html;
   const m = /<body\b[^>]*>/i.exec(html);
-  return m ? html.slice(0, m.index + m[0].length) + demoNoteHtml() + html.slice(m.index + m[0].length) : demoNoteHtml() + html;
+  return m ? html.slice(0, m.index + m[0].length) + demoNoteHtml(en) + html.slice(m.index + m[0].length) : demoNoteHtml(en) + html;
 }
 
 export function demoEnabled(app: App): boolean {
@@ -191,7 +191,7 @@ export const demoModule: Module = {
 
     // Refuse writes that would lock other visitors out or configure real providers.
     app.guards.push((ctx) => {
-      if (demoBlocks(ctx as Ctx & { demoSeed?: boolean })) throw new HttpError(403, DEMO_BLOCKED_MESSAGE);
+      if (demoBlocks(ctx as Ctx & { demoSeed?: boolean })) throw new HttpError(403, String(process.env.PGHL_DEMO_LANG ?? '').trim().toLowerCase() === 'en' ? 'Not available in demo mode. Sending, credentials, and integrations are disabled.' : DEMO_BLOCKED_MESSAGE);
     });
 
     // Public pages (websites, forms, booking, help centre …) carry a visible note and stay out of search engines – a page a
@@ -204,10 +204,12 @@ export const demoModule: Module = {
     app.services.htmlTransforms = [
       ...(app.services.htmlTransforms ?? []),
       (ctx: Ctx, r: RawResult) => {
-        if (inDemo(ctx)) r.body = withDemoNote(String(r.body));
+        const lang = String(ctx.req.headers['x-pghl-lang'] ?? ctx.req.headers['accept-language'] ?? '').trim().toLowerCase();
+        const en = /^en(?:[-,;]|$)/.test(lang) || (!/^(?:de|es)(?:[-,;]|$)/.test(lang) && String(process.env.PGHL_DEMO_LANG ?? '').trim().toLowerCase() === 'en');
+        if (inDemo(ctx)) r.body = withDemoNote(String(r.body), en);
         else {
           r.status = 403;
-          r.body = demoOutsideHtml();
+          r.body = demoOutsideHtml(en);
         }
         r.headers['x-robots-tag'] = 'noindex, nofollow';
         r.headers['cache-control'] = 'private, no-store';

@@ -105,6 +105,7 @@ describe('demo mode write rules', () => {
     expect(out).toMatch(/^<html><body class="x"><div role="note" data-pghl-demo[^>]*>Demo-Instanz/);
     expect(withDemoNote(out)).toBe(out);
     expect(withDemoNote('<p>ohne body</p>')).toContain(DEMO_PAGE_NOTE);
+    expect(withDemoNote('<body></body>', true)).toContain('Do not enter real data or passwords here.');
   });
 });
 
@@ -196,7 +197,7 @@ describe('demo mode (PGHL_DEMO_MODE=1)', () => {
     ] as const) {
       const r = await (t.api as any)[method](path, body);
       expect(r.status, path).toBe(403);
-      expect(r.data.error).toContain('Demo-Modus');
+      expect(r.data.error).toContain(englishDemo ? 'demo mode' : 'Demo-Modus');
     }
     // Normal work is allowed – and an e-mail to a contact is only stored.
     const c = await t.api.post('/api/contacts', { first_name: 'Probe', email: 'probe@example.com' });
@@ -242,6 +243,8 @@ describe('demo mode (PGHL_DEMO_MODE=1)', () => {
   });
 
   it('keeps sign-ups closed and puts a note and noindex on public pages', async () => {
+    expect((await t.api.post('/api/demo/login')).status).toBe(200);
+    t.api.setLocation((await t.api.get('/api/me')).data.locations[0].id);
     // No self-service accounts: the SaaS sign-up is off and its settings are locked, new logins cannot be created.
     expect((await t.api.raw('/signup', { redirect: 'manual' })).status).toBe(404);
     expect((await t.api.put('/api/saas/settings', { signup_enabled: true })).status).toBe(403);
@@ -250,14 +253,16 @@ describe('demo mode (PGHL_DEMO_MODE=1)', () => {
     const page = await t.api.raw(new URL(site.url).pathname, { headers: { cookie: t.api.cookie } });
     expect(page.status).toBe(200);
     expect(page.headers.get('x-robots-tag')).toBe('noindex, nofollow');
-    expect(await page.text()).toContain(DEMO_PAGE_NOTE);
+    expect(await page.text()).toContain(process.env.PGHL_DEMO_LANG === 'en' ? 'Do not enter real data or passwords here.' : DEMO_PAGE_NOTE);
+    const englishPage = await t.api.raw(new URL(site.url).pathname, { headers: { cookie: t.api.cookie, 'x-pghl-lang': 'en' } });
+    expect(await englishPage.text()).toContain('Do not enter real data or passwords here.');
     // Outside the demo (no demo session) the same link shows only a neutral notice – no phishing pages on the demo.
     for (const headers of [{}, { cookie: 'pghl_session=nicht-gueltig' }]) {
       const outside = await t.api.raw(new URL(site.url).pathname, { headers });
       expect(outside.status).toBe(403);
       expect(outside.headers.get('x-robots-tag')).toBe('noindex, nofollow');
       const html = await outside.text();
-      expect(html).toContain(DEMO_OUTSIDE_NOTE);
+      expect(html).toContain(process.env.PGHL_DEMO_LANG === 'en' ? 'only available inside the demo' : DEMO_OUTSIDE_NOTE);
       expect(html).not.toContain(DEMO_PAGE_NOTE);
     }
     // Connecting an own domain is refused.
@@ -415,6 +420,22 @@ describe('demo seed: a thriving company everywhere', () => {
       expect(snapshot(englishApp.app, englishSeed.locations)).toEqual(german);
 
       const englishDb = englishApp.app.db;
+      expect(englishDb.get("SELECT count(*) n FROM contacts WHERE tags LIKE '%webinar-registered%'")?.n).toBeGreaterThan(0);
+      expect(englishDb.get("SELECT count(*) n FROM contacts WHERE tags LIKE '%webinar-angemeldet%'")?.n).toBe(0);
+      expect(n("SELECT count(*) n FROM contacts WHERE tags LIKE '%webinar-angemeldet%'")).toBeGreaterThan(0);
+      for (const location of englishSeed.locations) {
+        const settings = englishApp.app.location(location.id)?.settings.invoices;
+        expect(settings).toMatchObject({ default_currency: 'USD', invoice_language: 'en-US' });
+      }
+      for (const location of seed.locations) {
+        const settings = t.app.location(location.id)?.settings.invoices;
+        expect(settings?.default_currency).not.toBe('USD');
+      }
+      for (const table of ['invoices', 'site_conversions', 'store_orders', 'affiliate_commissions']) {
+        const currencies = englishApp.app.db.all<{ currency: string }>(`SELECT DISTINCT currency FROM ${table}`);
+        expect(currencies.length).toBeGreaterThan(0);
+        expect(currencies.every((row) => row.currency === 'USD')).toBe(true);
+      }
       expect(englishDb.get("SELECT COUNT(*) n FROM workflows WHERE steps LIKE '%Thank you for your inquiry%'")?.n).toBeGreaterThan(0);
       expect(englishDb.get("SELECT COUNT(*) n FROM hr_absences WHERE decision_note = 'Enjoy your time off!'")?.n).toBeGreaterThan(0);
       expect(englishDb.get("SELECT COUNT(*) n FROM contacts WHERE email != '' AND email NOT LIKE '%.example'")?.n).toBe(0);

@@ -41,6 +41,8 @@ describe('MCP discovery localization', () => {
     expect(english.annotations.title).toBe('List invoices');
     expect(english.name).toBe(german.name);
     expect(english.inputSchema).toEqual(german.inputSchema);
+    expect(english.inputSchema.required).toEqual(german.inputSchema.required);
+    expect(Object.keys(english.inputSchema.properties)).toEqual(Object.keys(german.inputSchema.properties));
 
     const resultDe = await rpc('tools/call', { name: 'ghl_list_invoices', arguments: {} });
     const resultEn = await rpc('tools/call', { name: 'ghl_list_invoices', arguments: {} }, { 'accept-language': 'en' });
@@ -56,4 +58,48 @@ describe('MCP discovery localization', () => {
     expect(invoice.title).toBe('List invoices');
     expect(invoice.description.toLowerCase()).toContain('invoice');
   });
+  it('localizes discovery instructions, schemas, and currency-neutral ad examples', async () => {
+    const en = { 'accept-language': 'en-US' };
+    const init = await rpc('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'test', version: '1' } }, en, '?tools=compact');
+    expect(init.result.instructions).toContain('Compact mode');
+    const de = await rpc('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'test', version: '1' } }, {}, '?tools=compact');
+    expect(de.result.instructions).toContain('Kompaktmodus');
+    const compact = (await rpc('tools/list', {}, en, '?tools=compact')).result.tools;
+    expect(compact[0].inputSchema.properties.query.description).toContain('Keywords');
+    const results = await rpc('tools/call', { name: 'ghl_search', arguments: { query: 'create deal' } }, en, '?tools=compact');
+    const deal = results.result.structuredContent.tools.find((tool: any) => tool.name === 'ghl_create_opportunity');
+    expect(deal.inputSchema.properties.location_id.description).toBe('Sub-account/project ID (from ghl_list_projects)');
+    expect(deal.inputSchema.properties.currency.description).toContain('defaults to the sub-account currency');
+    expect(MCP_ENGLISH.ghl_ads_create_campaign[1]).toContain('20 currency units');
+    expect(MCP_ENGLISH.ghl_ads_update_budget[1]).toContain('35 currency units');
+    expect(MCP_ENGLISH.ghl_calc_run[1]).toContain('amounts in the scenario currency');
+  });
+
+  it('translates every built-in schema description while preserving schema values', async () => {
+    const german = (await rpc('tools/list', {})).result.tools;
+    const english = (await rpc('tools/list', {}, { 'accept-language': 'en' })).result.tools;
+    const neutral = new Set([
+      'email, sms, chat, whatsapp …', 'Markdown', 'ISO 8601',
+      'Meta: website | lead_form · Google: search | pmax',
+      'Google: [{text, match: BROAD|PHRASE|EXACT}]', 'Meta: PURCHASE, LEAD …',
+      '[{title, items:[{text, done?}]}]',
+      '{freq: daily|weekly|monthly|yearly, interval?, weekdays?, mode?: due|completion, end?}',
+      'contacts, segments, companies, deals, notes, tasks, templates, campaigns, forms, automations, products, courses, students, reference, tickets, articles, conversations, projects, comments, docs, objects, submissions, calendars, appointments, documents',
+      'https://…', 'HH:MM',
+    ]);
+    function compare(de: any, en: any, path: string) {
+      if (!de || typeof de !== 'object') { expect(en, path).toEqual(de); return; }
+      expect(Object.keys(en).sort(), path).toEqual(Object.keys(de).sort());
+      for (const key of Object.keys(de)) {
+        if (key === 'description' && typeof de[key] === 'string') {
+          if (!neutral.has(de[key])) expect(en[key], `${path}.description`).not.toBe(de[key]);
+        } else if (key === 'default' || key === 'enum' || key === 'const' || key === 'examples') {
+          expect(en[key], `${path}.${key}`).toEqual(de[key]);
+        } else compare(de[key], en[key], `${path}.${key}`);
+      }
+    }
+    expect(english.map((tool: any) => tool.name)).toEqual(german.map((tool: any) => tool.name));
+    for (let i = 0; i < german.length; i++) compare(german[i].inputSchema, english[i].inputSchema, german[i].name);
+  });
+
 });

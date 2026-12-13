@@ -168,7 +168,7 @@ export async function seedOffice(k: Kit) {
         kind,
         name,
         rows: Array.isArray(content) ? content : [
-          k.en ? ['Item', 'Quantity', 'Unit price (€)', 'Total (€)'] : ['Position', 'Menge', 'Einzelpreis (€)', 'Summe (€)'],
+          k.en ? ['Item', 'Quantity', 'Unit price ($)', 'Total ($)'] : ['Position', 'Menge', 'Einzelpreis (€)', 'Summe (€)'],
           [k.en ? 'Materials' : 'Material', 12, 18.5, 222],
           [k.en ? 'Labor (hours)' : 'Arbeitszeit (Std.)', 16, 78, 1248],
           [k.en ? 'Travel' : 'Anfahrt', 3, 39, 117],
@@ -186,6 +186,9 @@ export async function seedWebinar(k: Kit) {
     presenter_name: k.me.name,
     video: { type: 'url', url: 'https://videos.example.org/demo-webinar.mp4' },
     duration_s: 2700,
+    ...(k.en ? { settings: { registration: { tags: ['webinar-registered'] }, tags: {
+      attended: ['webinar-attended'], missed: ['webinar-missed'], cta: ['webinar-offer-clicked'], purchased: ['webinar-purchased'],
+    } } } : {}),
     schedule: { ondemand: { enabled: true } },
   });
   if (w?.id) await k.call('PATCH', `/api/webinars/${w.id}`, { status: 'published' });
@@ -242,7 +245,7 @@ export async function seedStore(k: Kit, products: any[]) {
           : { company: '', street: `Hafenweg ${i + 2}`, postal_code: '24103', city: 'Kiel', country: 'DE' },
         items: lines, invoice_items: [], tax_mode: 'standard', shipping: { id: 'standard', name: k.en ? 'Standard shipping' : 'Standardversand', price_cents: shipping },
         goods_cents: goods, shipping_cents: shipping, tax_cents: Math.round((goods + shipping) * 0.065), total_cents: goods + shipping, gift_cents: 0,
-        refunded_cents: status === 'refunded' ? goods + shipping : 0, currency: 'EUR', status, fulfilment,
+        refunded_cents: status === 'refunded' ? goods + shipping : 0, currency: k.en ? 'USD' : 'EUR', status, fulfilment,
         carrier: ['shipped', 'delivered'].includes(fulfilment) ? 'dhl' : '', tracking_number: ['shipped', 'delivered'].includes(fulfilment) ? `00340434${String(161094 + i * 37).padStart(10, '0')}` : '',
         provider: status === 'pending' ? '' : 'demo', note: i === 4 ? (k.en ? 'Please wrap as a gift.' : 'Bitte als Geschenk verpacken.') : '', meta: { demo: true },
         created_at: created, paid_at: status === 'pending' ? null : created, shipped_at: ['shipped', 'delivered'].includes(fulfilment) ? created : null, delivered_at: fulfilment === 'delivered' ? created : null, updated_at: created,

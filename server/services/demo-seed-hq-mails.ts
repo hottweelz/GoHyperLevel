@@ -36,11 +36,7 @@ We will be honest about what we cannot do yet. The roadmap is public, and reques
 
 It is time: You can now try HyperLevel Cloud free for 14 days. No credit card and no automatic contract – you decide what happens after the trial.
 
-Plans (per month):
-- Solo: €49.99
-- Team & Company: €99.99
-- Agency: €199
-Self-hosting remains free.
+See the pricing page for current cloud plan terms. Self-hosting remains free.
 
 If you have questions, just reply to this email.${sign}`,
   },
@@ -91,7 +87,7 @@ Reply with one sentence. Critical feedback is welcome. If you like, we can have 
     body: `Hi {{contact.first_name|}},
 
 Your trial ends in two days. Nothing happens automatically after that – you decide:
-- Continue with Cloud: Solo €49.99, Team & Company €99.99, or Agency €199 per month.
+- Continue with Cloud: See the pricing page for current plan terms.
 - Self-host: free, and you can take your data with you.
 - Or pause: You can export your data at any time before then.
 

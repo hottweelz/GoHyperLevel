@@ -9,7 +9,7 @@ export function englishDemoHq(source: BuiltinTemplate): BuiltinTemplate {
   t.description = 'A starting point for a small software company: customer lifecycle, agency partners and press, double opt-in forms, onboarding, win-back, support, help center, community, CEO dashboard and recurring routines.';
   const s = t.snapshot;
   const fields: Record<string, [string, string[]?]> = {
-    plan: ['Plan'], mrr: ['MRR (€ / month)'], quelle: ['Source', ['Landing page', 'Waitlist', 'Referral', 'Agency partner', 'Press', 'Social Media', 'Community', 'GitHub', 'Migration from HighLevel', 'Cloud signup', 'Other']],
+    plan: ['Plan'], mrr: ['MRR ($ / month)'], quelle: ['Source', ['Landing page', 'Waitlist', 'Referral', 'Agency partner', 'Press', 'Social Media', 'Community', 'GitHub', 'Migration from HighLevel', 'Cloud signup', 'Other']],
     betrieb: ['Hosting'], testphase_ende: ['Trial ends on'], kuendigungsgrund: ['Cancellation reason'], intervall: ['Billing', ['Monthly', 'Yearly']], cloud_konto: ['Cloud account (ID)'],
   };
   for (const f of s.custom_fields) {
@@ -37,8 +37,8 @@ export function englishDemoHq(source: BuiltinTemplate): BuiltinTemplate {
   };
   const stepText: Record<string, Record<number, Record<string, string>>> = {
     'w-trial': { 12: { title: 'Check-in call: {{contact.first_name}} {{contact.last_name}}', description: 'Halfway through the trial. Spend 15 minutes on what works, what is missing and whether the plan fits. Record the result in a contact note.' } },
-    'w-trial-end': { 2: { title: 'Trial ending: follow up with {{contact.first_name}}', description: 'Did the offer fit? Call if there are questions; otherwise set the status to customer or cancelled.' } },
-    'w-customer': { 2: { subject: 'New customer: {{contact.first_name}} {{contact.last_name}}', body: 'Plan: {{contact.custom.plan|unknown}} – MRR: {{contact.custom.mrr|?}} €' } },
+    'w-trial-end': { 2: { title: 'Trial ending: follow up with {{contact.first_name}}', description: 'Did the offer fit? Call if there are questions; otherwise set the status to customer or canceled.' } },
+    'w-customer': { 2: { subject: 'New customer: {{contact.first_name}} {{contact.last_name}}', body: 'Plan: {{contact.custom.plan|unknown}} – MRR: ${{contact.custom.mrr|?}}' } },
     'w-churn': { 3: { title: 'Record cancellation reason: {{contact.first_name}} {{contact.last_name}}', description: 'Enter the reason in the cancellation reason field for the monthly report.' } },
     'w-sla-warning': { 0: { subject: 'SLA at risk: {{event.ticket.subject|Ticket}}', body: 'A ticket is approaching its deadline. Please respond or reassign it now.' }, 1: { title: 'SLA at risk: {{event.ticket.subject|Ticket}}', description: 'Reply to the customer (even an update helps) or reassign the ticket.' } },
     'w-sla-breached': { 1: { subject: 'SLA breached: {{event.ticket.subject|Ticket}}', body: 'The deadline has passed. Apologize to the customer and discuss the reason at the weekly meeting.' } },
@@ -79,8 +79,8 @@ export function englishDemoHq(source: BuiltinTemplate): BuiltinTemplate {
     },
     {
       name: 'Pricing & plans', description: 'Plans, trials and cancellation.', title: 'How much does HyperLevel cost?',
-      excerpt: 'Solo €49.99, Team & Company €99.99, Agency €199 per month. Self-hosting is free.',
-      body: '| Plan | Monthly price | For whom |\n| --- | --- | --- |\n| Solo | €49.99 | Independent professionals |\n| Team & Company | €99.99 | Teams and small businesses |\n| Agency | €199 | Agencies with client sub-accounts |\n| Self-hosted | €0 | People who run their own server |\n\nBefore publishing, check tax, annual discounts and cancellation terms against your pricing page.\n\n## Trial\n\nTry it free for 14 days without a credit card. You decide what to do next.', tags: ['pricing'],
+      excerpt: 'See the pricing page for cloud plan terms. Self-hosting is free.',
+      body: '| Plan | For whom |\n| --- | --- |\n| Solo | Independent professionals |\n| Team & Company | Teams and small businesses |\n| Agency | Agencies with client sub-accounts |\n| Self-hosted | People who run their own server |\n\nSee the pricing page for current cloud plan terms. Self-hosting is free.\n\nBefore publishing, check tax, annual discounts and cancellation terms against your pricing page.\n\n## Trial\n\nTry it free for 14 days without a credit card. You decide what to do next.', tags: ['pricing'],
     },
     {
       name: 'Migration', description: 'Move from HighLevel, HubSpot and other tools.', title: 'Moving from HighLevel',
