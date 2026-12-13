@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, d, dt, money } from '../api';
+import { api, d, dt, settlementMoney as money } from '../api';
 import { Icon } from '../icons';
 import { act, Badge, Check, confirmAsk, Empty, Field, Input, Modal, navigate, PageHead, pressable, Select, Spinner, Stat, Tabs, Textarea, toast, useLoad } from '../ui';
 import { Disclaimer, EuroInput, FileButton, dlHref, euroText, germanDate, parseEuro, signedMoney, ymdLocal } from './boCommon';

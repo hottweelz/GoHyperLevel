@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { locationCurrency } from '../i18n/currency';
 import { ICONS, Icon, type IconName } from '../icons';
 import { api, d, dt } from '../api';
 import { act, Badge, Check, confirmAsk, Field, Input, Link, Modal, pressable, Select, Spinner, Textarea, useLoad } from '../ui';
@@ -78,7 +79,7 @@ export function useUsers(): User[] {
   return list;
 }
 
-const eur = (v: number) => new Intl.NumberFormat(intlLocale(), { style: 'currency', currency: 'EUR' }).format(v || 0);
+const eur = (v: number) => new Intl.NumberFormat(intlLocale(), { style: 'currency', currency: locationCurrency() }).format(v || 0);
 
 /** A property value for reading (lists, record pages). */
 export function PropValue({ def, value, users }: { def: FieldDef; value: any; users?: User[] }): ReactNode {

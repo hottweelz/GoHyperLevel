@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, dt, money } from '../api';
+import { api, dt, settlementMoney as money } from '../api';
 import { Badge, Check, Copy, Empty, Field, Input, Link, Modal, PageHead, Select, Spinner, Stat, Tabs, Textarea, act, useLoad } from '../ui';
 import { Callout, Facts, Fold, Item, Panel, euroText, parseEuro } from './CreatorKit';
 import { CollectTab, RunsTab, SeqBadge, TransfersTab, ymdDe } from './SepaRuns';

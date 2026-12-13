@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { currencyText } from '../i18n/currency';
 import type { Tour } from './types';
 
 /**
@@ -21,7 +22,7 @@ const german: Translate = (s) => s;
 const translateWith = (d: Dict): Translate => {
   let f = fns.get(d);
   if (!f) {
-    f = (s: string) => d[s] ?? s;
+    f = (s: string) => Object.hasOwn(d, s) ? currencyText(d[s]) : s;
     fns.set(d, f);
   }
   return f;

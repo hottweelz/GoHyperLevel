@@ -13,6 +13,7 @@ import { openIfSealed, sealSecret, sealSettings } from '../core/secrets.js';
 import { snapshotInto } from './backups.js';
 import { eraseLocations, exportTenant } from '../services/cloud-export.js';
 import { forgetUser } from '../services/user-erase.js';
+import { invoiceCurrency } from '../services/invoice-preferences.js';
 
 const SESSION_DAYS = 30;
 const loginAttempts = new Map<string, { n: number; until: number }>();
@@ -248,10 +249,17 @@ export const coreModule: Module = {
 
     router.get('/api/me', 'user', (ctx) => {
       const u = ctx.user!;
-      const locs =
-        u.role === 'admin'
-          ? db.all('SELECT id, name, timezone FROM locations ORDER BY name')
-          : db.all(`SELECT id, name, timezone FROM locations WHERE id IN (SELECT value FROM json_each(?)) ORDER BY name`, JSON.stringify(u.locations));
+      // Read only the fields used by the currency resolver. Never send billing settings to the session.
+      const scope = u.role === 'admin' ? '' : 'WHERE id IN (SELECT value FROM json_each(?))';
+      const locs = db.all<{ id: string; name: string; timezone: string; prefs: string }>(
+        `SELECT id, name, timezone, json_object(
+           'language', json_extract(settings, '$.language'),
+           'invoices', json_object('country', json_extract(settings, '$.invoices.country'),
+             'invoice_language', json_extract(settings, '$.invoices.invoice_language'),
+             'default_currency', json_extract(settings, '$.invoices.default_currency'))) AS prefs
+         FROM locations ${scope} ORDER BY name`,
+        ...(scope ? [JSON.stringify(u.locations)] : []),
+      ).map(({ prefs, ...loc }) => ({ ...loc, currency: invoiceCurrency({ settings: JSON.parse(prefs) }) }));
       // Modules add fields of their own to the user (app.services.meFields, e.g. the UI language of modules/language.ts).
       const extra = ((app.services.meFields ?? []) as ((user: typeof u) => Record<string, unknown>)[]).reduce((o, fn) => ({ ...o, ...fn(u) }), {});
       return { user: { ...extra, ...u }, locations: visibleLocations(app, u, locs) };

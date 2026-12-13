@@ -7,6 +7,7 @@ import { BASE, ConfirmHost, Toasts, navigate, useFocusLayer, useRoute } from './
 // UI language (docs/translating.md): German texts are the message ids; the English catalogs are chunks of their own.
 import { useLocale, useT, type TFn } from './i18n';
 import { startSignedIn, startSignedOut } from './i18n/session';
+import { setLocationCurrencies } from './i18n/currency';
 // Shell, login and dashboard are in the first download; every other page is its own chunk (lazy.tsx).
 import { Deferred, Later, PageSuspense, lazyPages, preload, whenIdle } from './lazy';
 import { Dashboard } from './pages/Dashboard';
@@ -540,6 +541,7 @@ function App() {
   const load = async () => {
     try {
       const me = await api.get('/api/me');
+      setLocationCurrencies(me.locations);
       let loc = takeLocParam(me.locations) ?? currentLocation();
       if (!me.locations.some((l: any) => l.id === loc)) loc = me.locations[0]?.id ?? '';
       setLocation(loc);
@@ -563,7 +565,10 @@ function App() {
   useEffect(() => {
     if (!location.pathname.startsWith(BASE)) history.replaceState(null, '', BASE);
     void load();
-    const out = () => setState({ loading: false, needsSetup: false });
+    const out = () => {
+      setLocationCurrencies([]);
+      setState({ loading: false, needsSetup: false });
+    };
     window.addEventListener('pghl:logout', out);
     return () => window.removeEventListener('pghl:logout', out);
   }, []);

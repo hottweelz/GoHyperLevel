@@ -1,11 +1,13 @@
 /** Fetch wrapper: JSON in/out, CSRF header, current sub-account header, readable errors. */
 import { fmtDate, fmtDateTime, fmtMoney, getLocale, tr } from './i18n';
+import { locationCurrency, selectCurrencyLocation, updateLocationCurrency } from './i18n/currency';
 
 const t = tr('core');
 let locationId = localStorage.getItem('pghl.location') ?? '';
 
 export function setLocation(id: string) {
   locationId = id;
+  selectCurrencyLocation(id);
   try {
     localStorage.setItem('pghl.location', id);
   } catch {
@@ -29,6 +31,7 @@ export class ApiError extends Error {
 const announce = (method: string, path: string, status: number, error: string) => typeof window !== 'undefined' && window.dispatchEvent(new CustomEvent('pghl:api-error', { detail: { method, path, status, error } }));
 
 async function call<T = any>(method: string, path: string, body?: unknown): Promise<T> {
+  const requestedLocation = locationId;
   let r: Response;
   try {
     r = await fetch(path, {
@@ -56,6 +59,9 @@ async function call<T = any>(method: string, path: string, body?: unknown): Prom
     announce(method, path, r.status, message);
     throw new ApiError(r.status, message, data);
   }
+  if (path === '/api/invoice-settings' && data?.settings?.resolved_default_currency) {
+    updateLocationCurrency(requestedLocation, data.settings.resolved_default_currency);
+  }
   // The undo journal names every change it recorded in the headers: the app offers "Rückgängig" (undo/Undo.tsx).
   const undoId = method !== 'GET' ? r.headers.get('x-undo-id') : null;
   if (undoId && typeof window !== 'undefined') {
@@ -81,18 +87,21 @@ export const api = {
   del: <T = any>(p: string) => call<T>('DELETE', p),
   /** Raw text (CSV export, HTML preview). */
   text: async (method: string, p: string, b?: unknown) => {
-    const r = await fetch(p, { method, headers: { 'x-pghl': '1', 'x-location-id': locationId, ...(b ? { 'content-type': 'application/json' } : {}) }, body: b ? JSON.stringify(b) : undefined });
+    const r = await fetch(p, { method, headers: { 'x-pghl': '1', 'x-pghl-lang': getLocale(), 'x-location-id': locationId, ...(b ? { 'content-type': 'application/json' } : {}) }, body: b ? JSON.stringify(b) : undefined });
     return r.text();
   },
 };
 
-// Numbers, money and dates follow the UI language (i18n/index.ts: de-DE for German, the browser's variant for English).
-export const money = (cents: number, currency = 'EUR') => fmtMoney(cents, currency);
+// Format numbers, money and dates in the active interface language.
+export const money = (cents: number, currency = locationCurrency()) => fmtMoney(cents, currency);
+// These rails settle in euros even when the selected location issues invoices in another currency.
+export const EURO_SETTLEMENT = 'EUR';
+export const settlementMoney = (cents: number, currency = EURO_SETTLEMENT) => fmtMoney(cents, currency || EURO_SETTLEMENT);
 /** Sums per currency (`sumByCurrency` in format.ts) as "1.200,00 € · 300,00 $" – never added up; no sum at all is 0 in `fallback`. */
-export const moneyList = (sums: [string, number][], fallback = 'EUR') => (sums.length ? sums.map(([c, v]) => money(v, c)).join(' · ') : money(0, fallback));
+export const moneyList = (sums: [string, number][], fallback = locationCurrency()) => (sums.length ? sums.map(([c, v]) => money(v, c)).join(' · ') : money(0, fallback));
 /** Whole-unit amount (deal values) in any currency, no decimals. */
-export const amount = (v: number, currency = 'EUR') => fmtMoney((v || 0) * 100, currency || 'EUR', { maximumFractionDigits: 0 });
-export const euro = (v: number) => fmtMoney((v || 0) * 100, 'EUR', { maximumFractionDigits: 0 });
+export const amount = (v: number, currency = locationCurrency()) => fmtMoney((v || 0) * 100, currency, { maximumFractionDigits: 0 });
+export const euro = (v: number) => amount(v);
 export const dt = (s?: string | null) => (s ? fmtDateTime(s, { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '–');
 export const d = (s?: string | null) => (s ? fmtDate(s) : '–');
 export const name = (c: any) => [c?.first_name, c?.last_name].filter(Boolean).join(' ') || c?.email || c?.phone || t('Unbekannt');

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { api, dt, money } from '../api';
+import { api, dt, settlementMoney as money } from '../api';
 import { Badge, Check, Empty, Field, Input, Modal, Select, Spinner, Textarea, act, confirmAsk, useLoad } from '../ui';
 import { Callout, Facts, Item, Panel, euroText, openAuthed, parseEuro } from './CreatorKit';
 import { useT } from '../i18n';

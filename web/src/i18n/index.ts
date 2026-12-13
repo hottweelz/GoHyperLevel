@@ -1,4 +1,5 @@
 import { use, useSyncExternalStore } from 'react';
+import { currencyText, locationCurrency } from './currency';
 import type { CATALOGS } from './catalogs';
 import { LOCALES, SOURCE_LOCALE, type Catalog, type Locale, type Namespace, type PluralForms } from './registry';
 
@@ -155,7 +156,8 @@ const pluralRule = (l: Locale) => rules.get(l) ?? rules.set(l, new Intl.PluralRu
 
 function translate(l: Locale, ns: Namespace, text: string, vars?: Vars): string {
   const hit = lookup(l, ns, text);
-  return interpolate(hit === undefined ? text : typeof hit === 'string' ? hit : hit.other, vars);
+  const label = hit === undefined ? text : typeof hit === 'string' ? hit : hit.other;
+  return interpolate(hit === undefined || ns === 'cloud' || ns === 'accounting' ? label : currencyText(label), vars);
 }
 
 function plural(l: Locale, ns: Namespace, n: number, forms: PluralForms, vars?: Vars): string {
@@ -163,7 +165,7 @@ function plural(l: Locale, ns: Namespace, n: number, forms: PluralForms, vars?: 
   const own: PluralForms = hit === undefined ? forms : typeof hit === 'string' ? { other: hit } : hit;
   const by: Locale = hit === undefined ? SOURCE_LOCALE : l;
   const s = (n === 0 && own.zero) || own[pluralRule(by).select(n) as keyof PluralForms] || own.other;
-  return interpolate(s, { n, ...vars });
+  return interpolate(hit === undefined ? s : currencyText(s), { n, ...vars });
 }
 
 const bound = new Map<string, TFn>();
@@ -217,16 +219,16 @@ export function serverText(message: string): string {
 // --- formatting ---------------------------------------------------------------------------------------------------
 /**
  * The Intl locale for numbers, dates and money: German stays de-DE (as before); another language takes the regional
- * variant the browser asks for (en-US, en-AU …) or its default (en-GB).
+ * variant the browser asks for. English defaults to US formatting.
  */
 export function intlLocale(l: Locale = current): string {
-  if (l === SOURCE_LOCALE) return LOCALES[l].intl;
+  if (l === SOURCE_LOCALE || l === 'en') return LOCALES[l].intl;
   const own = browserTags().find((tag) => tag.toLowerCase().startsWith(`${l}-`));
   return own ?? LOCALES[l].intl;
 }
 export const fmtNumber = (n: number, opts?: Intl.NumberFormatOptions) => new Intl.NumberFormat(intlLocale(), opts).format(n || 0);
 /** Cents → "1.234,50 €" / "€1,234.50". */
-export const fmtMoney = (cents: number, currency = 'EUR', opts?: Intl.NumberFormatOptions) => new Intl.NumberFormat(intlLocale(), { style: 'currency', currency: currency || 'EUR', ...opts }).format((cents || 0) / 100);
+export const fmtMoney = (cents: number, currency = locationCurrency(), opts?: Intl.NumberFormatOptions) => new Intl.NumberFormat(intlLocale(), { style: 'currency', currency: currency || locationCurrency(), ...opts }).format((cents || 0) / 100);
 export const fmtDate = (v: string | number | Date, opts?: Intl.DateTimeFormatOptions) => new Date(v).toLocaleDateString(intlLocale(), opts);
 export const fmtDateTime = (v: string | number | Date, opts?: Intl.DateTimeFormatOptions) => new Date(v).toLocaleString(intlLocale(), opts);
 export const fmtTime = (v: string | number | Date, opts: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' }) => new Date(v).toLocaleTimeString(intlLocale(), opts);

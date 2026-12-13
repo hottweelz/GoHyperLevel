@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { locationCurrency } from '../i18n/currency';
 import { ago, api, d, money } from '../api';
 import { Icon } from '../icons';
 import { Badge, Check, CodeBox, Copy, Empty, Field, Input, Modal, Select, Spinner, Stat, Tabs, Textarea, act, confirmAsk, useLoad } from '../ui';
@@ -197,7 +198,7 @@ function PlanEditor({ plan, settings, onClose, onSaved }: { plan?: any; settings
   const markup = f.markup_percent === '' ? settings.markup_percent : Number(f.markup_percent);
   const resale = (k: string) => {
     const c = (settings.unit_cost?.[k] ?? 0) * (1 + markup / 100);
-    return c >= 1 ? `${c.toFixed(2).replace('.', ',')} ct` : `${(c * 10).toFixed(2).replace('.', ',')} € je 1.000`;
+    return new Intl.NumberFormat(intlLocale(), { style: 'currency', currency: plan?.currency || locationCurrency(), maximumFractionDigits: 4 }).format(c / 100);
   };
   return (
     <Modal

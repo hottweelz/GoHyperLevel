@@ -1,3 +1,4 @@
+import { locationCurrency } from '../services/location-money.js';
 import type { App, Module } from '../core/app.js';
 import { parseJson, parseRows } from '../core/db.js';
 import { cached } from '../core/cache.js';
@@ -624,7 +625,7 @@ export const paymentsModule: Module = {
         name: str(ctx.body.name, 'Name', { required: true, max: 200 }),
         description: str(ctx.body.description, 'Beschreibung', { max: 5000 }),
         price_cents: Math.round(num(ctx.body.price_cents)),
-        currency: /^[A-Z]{3}$/.test(ctx.body.currency ?? '') ? ctx.body.currency : 'EUR',
+        currency: /^[A-Z]{3}$/.test(ctx.body.currency ?? '') ? ctx.body.currency : locationCurrency(app, ctx.locationId),
         tax_rate: ctx.body.tax_rate === undefined || ctx.body.tax_rate === '' ? null : num(ctx.body.tax_rate),
         recurring: ['month', 'year'].includes(ctx.body.recurring) ? ctx.body.recurring : null,
         payment_link: str(ctx.body.payment_link, 'Zahlungslink', { max: 1000 }) || null,
