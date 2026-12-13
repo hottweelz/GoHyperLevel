@@ -2,7 +2,7 @@
 (function(){
 $.file=function(f){
   return new Promise(function(ok,no){
-    if(f.size>5242880)return no(new Error(f.name+' ist größer als 5 MB'));
+    if(f.size>5242880)return no(new Error(f.name+($.en?' is larger than 5 MB':' ist größer als 5 MB')));
     var r=new FileReader();
     r.onload=function(){ok({name:f.name,type:f.type,data:r.result})};
     r.onerror=no;

@@ -5,11 +5,11 @@ var root=$.root,form=$.form,steps=$.steps,S=SPEC.S,hist=[],prog=root.querySelect
 function progress(){
   if(!prog)return;
   bar.style.width=Math.round(hist.length/Math.max(S.length,1)*100)+'%';
-  cnt.textContent=(CFG.tf?'Frage ':'Schritt ')+Math.min($.cur+1,S.length)+' von '+S.length}
+  cnt.textContent=(CFG.tf?($.en?'Question ':'Frage '):($.en?'Step ':'Schritt '))+Math.min($.cur+1,S.length)+($.en?' of ':' von ')+S.length}
 // the button says what comes next; the last screen submits
 function nav(){
   var last=$.nextShown(S,$.raw(),$.cur)>=S.length;
-  $.btn.textContent=last?(CFG.submit||'Absenden'):(CFG.tf?'OK':'Weiter');
+  $.btn.textContent=last?(CFG.submit||($.en?'Submit':'Absenden')):(CFG.tf?'OK':($.en?'Next':'Weiter'));
   if(back)back.hidden=!hist.length;
   $.emit('nav',last)}
 function show(i,dir){

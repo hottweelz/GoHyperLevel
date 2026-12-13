@@ -95,12 +95,12 @@ export function kpisOf(d: Detail): Kpis {
 }
 
 /** "12,50 €" / "7,5 %" / "3,2" / "14 Monate" / "–" for a key figure (numbers in `locale`, German by default; the word stays German). */
-export function formatKpi(v: number | null | undefined, unit: KpiUnit, locale = 'de-DE'): string {
+export function formatKpi(v: number | null | undefined, unit: KpiUnit, locale = 'de-DE', currency = 'EUR'): string {
   if (v === null || v === undefined || !Number.isFinite(v)) return '–';
   const n = (x: number, digits = 0) => new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(x);
   switch (unit) {
     case 'eur':
-      return locale === 'de-DE' ? `${n(v, Math.abs(v) < 100 ? 2 : 0)} €` : money(v, Math.abs(v) < 100 ? 2 : 0, locale);
+      return locale === 'de-DE' && currency === 'EUR' ? `${n(v, Math.abs(v) < 100 ? 2 : 0)} €` : money(v, Math.abs(v) < 100 ? 2 : 0, locale, currency);
     case 'pct':
       return `${n(v, 1)} %`;
     case 'ratio':
@@ -141,7 +141,7 @@ export function compare(items: { id: string; name: string; kpis: Kpis }[]): Comp
 }
 
 /** What the numbers rest on – an agent should name these when it quotes a result. */
-export function assumptions(input: CalcInput) {
+export function assumptions(input: CalcInput, currency = 'EUR', locale = 'de-DE') {
   const total = input.pricing.plans.reduce((s, p) => s + Math.max(0, p.mix), 0) || 1;
   const f = input.costs.fixed;
   return {
@@ -160,7 +160,7 @@ export function assumptions(input: CalcInput) {
     gewerbesteuer_hebesatz: input.tax.gewerbesteuer.enabled ? input.tax.gewerbesteuer.hebesatz : 0,
     fixed_costs_per_month: Math.round((f.servers_tools + f.salaries + f.insurance + f.marketing + f.other) * 100) / 100,
     cac: input.costs.cac,
-    payment_methods: input.costs.variable.payment.methods.map((m) => `${m.label}: ${m.pct} % + ${eur(m.fixed)}`),
+    payment_methods: input.costs.variable.payment.methods.map((m) => `${m.label}: ${m.pct} % + ${eur(m.fixed, locale, currency)}`),
   };
 }
 
@@ -171,14 +171,14 @@ const pickLines = (l: Record<string, number>) => Object.fromEntries(LINE_KEYS.ma
  * The compact answer: headline, warnings, the focus cell (month and year lines, taxes, waterfall, unit economics,
  * projection horizons, top levers), ONE metric of the matrix and the assumptions. Rounded to cents.
  */
-export function compactRun(input: CalcInput, r: RunResult, opts: { metric?: MetricKey; period?: Period } = {}) {
+export function compactRun(input: CalcInput, r: RunResult, opts: { metric?: MetricKey; period?: Period; currency?: string; locale?: string } = {}) {
   const metric = opts.metric && METRIC_KEYS.includes(opts.metric) ? opts.metric : 'net_profit';
   const period: Period = opts.period === 'year' ? 'year' : 'month';
   const f = r.focus;
   const meta = METRICS.find((m) => m.key === metric)!;
   return rounded({
     disclaimer: r.disclaimer,
-    headline: headline(input, f),
+    headline: headline(input, f, opts.locale, opts.currency),
     warnings: r.warnings,
     focus: {
       customers: f.customers,
@@ -197,13 +197,13 @@ export function compactRun(input: CalcInput, r: RunResult, opts: { metric?: Metr
       metric: `${meta.label}${metric === 'margin' ? '' : period === 'year' ? ' pro Jahr' : ' pro Monat'}`,
       metric_key: metric,
       period,
-      unit: meta.unit === 'pct' ? '%' : '€',
+      unit: meta.unit === 'pct' ? '%' : (opts.currency ?? 'EUR') === 'EUR' ? '€' : (opts.currency ?? 'EUR'),
       customers: r.rows,
       columns: r.columns.map((c) => c.label),
       values: r.matrix.map((row) => row.map((c) => metricValue(c, metric, period))),
     },
     by_column: r.columns.map((c, i) => ({ column: c.label, price: c.price, arpu_net: r.unit[i].arpu_net, contribution_per_customer: r.unit[i].contribution, ltv: r.unit[i].ltv, ltv_cac: r.unit[i].ltv_cac, payback_months: r.unit[i].payback_months, breakeven_customers: r.unit[i].breakeven.customers, breakeven_customers_net: r.unit[i].breakeven.customers_net })),
-    assumptions: assumptions(input),
+    assumptions: assumptions(input, opts.currency, opts.locale),
   });
 }
 
@@ -247,9 +247,9 @@ export function priceForNetProfit(input: CalcInput, customers: number, target: n
  * Break-even report: where the business stops losing money – per price variant (matrix column), plus the optional
  * target ("what do I need for 3 000 € net per month?"). Rounded to cents.
  */
-export function breakevenReport(input: CalcInput, customers: number, target?: number) {
-  const { columns, inputs } = columnsOf(input);
-  const cur = currentColumn(input);
+export function breakevenReport(input: CalcInput, customers: number, target?: number, currency = 'EUR', locale = 'de-DE') {
+  const { columns, inputs } = columnsOf(input, locale, currency);
+  const cur = currentColumn(input, locale, currency);
   const econCur = econ(input);
   const unit = unitEcon(input, econCur);
   const fx = fixedCosts(input);
@@ -270,7 +270,7 @@ export function breakevenReport(input: CalcInput, customers: number, target?: nu
   const text =
     b.customers === null
       ? 'Bei diesen Preisen deckt kein Kunde seine eigenen Kosten – ein Break-even gibt es nicht. Preis erhöhen oder variable Kosten senken.'
-      : `Break-even vor Steuern ab ${b.customers} ${b.customers === 1 ? 'Kunde' : 'Kunden'}${b.customers_net !== null && b.customers_net !== b.customers ? `, nach Steuern und Vorsorge ab ${b.customers_net}` : ''} (Umsatz netto ${b.revenue_net === null ? '–' : eur(Math.round(b.revenue_net))} pro Monat bei Fixkosten von ${eur(Math.round(fx.total))}).`;
+      : `Break-even vor Steuern ab ${b.customers} ${b.customers === 1 ? 'Kunde' : 'Kunden'}${b.customers_net !== null && b.customers_net !== b.customers ? `, nach Steuern und Vorsorge ab ${b.customers_net}` : ''} (Umsatz netto ${b.revenue_net === null ? '–' : eur(Math.round(b.revenue_net), locale, currency)} pro Monat bei Fixkosten von ${eur(Math.round(fx.total), locale, currency)}).`;
   return rounded({
     disclaimer: DISCLAIMER,
     headline: `${text} ${DISCLAIMER}.`,
@@ -290,6 +290,6 @@ export function breakevenReport(input: CalcInput, customers: number, target?: nu
       ...(target !== undefined ? { target_net_profit_month: target, customers_for_target: customersForNetProfit(input, target), price_for_target: { customers, price: priceForNetProfit(input, customers, target) } } : {}),
     },
     by_column: columns.map((c, i) => forColumn(c, inputs[i])),
-    assumptions: assumptions(input),
+    assumptions: assumptions(input, currency, locale),
   });
 }

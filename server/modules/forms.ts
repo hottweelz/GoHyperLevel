@@ -1,3 +1,4 @@
+import { locationCurrency, locationEnglish } from '../services/location-money.js';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import type { App, Module } from '../core/app.js';
@@ -38,7 +39,7 @@ const RESIZE_SCRIPT = `<script>new ResizeObserver(()=>parent.postMessage({pghlHe
 
 /** What the page needs beyond the form itself: the captcha's site key, the product behind a payment field, whether abandoned entries are wanted. */
 function runtimeOf(app: App, f: { id?: string; location_id: string; fields: FormField[]; settings?: any }): FormRuntime {
-  const rt: FormRuntime = {};
+  const rt: FormRuntime = { currency: locationCurrency(app, f.location_id), locale: locationEnglish(app, f.location_id) ? 'en-US' : 'de-DE' };
   // The page reports half-typed e-mail/phone only while a workflow "Formular abgebrochen" listens (the server stores nothing otherwise).
   // (Looked up when the page is rendered, not each time a form is loaded.)
   if (f.id) Object.defineProperty(rt, 'partial', { enumerable: true, get: () => !!app.services.formAbandonListening?.(f.location_id, f.id) });
@@ -166,7 +167,7 @@ export function storeSubmission(app: App, plan: Plan, meta: { ip?: string } = {}
   for (const f of reached) {
     if (['heading', 'page_break', 'payment'].includes(f.type)) continue;
     if (f.type === 'calculator') {
-      answers[label(f)] = formatValue(calculators[f.id] ?? 0, f.format);
+      answers[label(f)] = formatValue(calculators[f.id] ?? 0, f.format, locationCurrency(app, form.location_id), locationEnglish(app, form.location_id) ? 'en-US' : 'de-DE');
       continue;
     }
     const v = raw[f.name];

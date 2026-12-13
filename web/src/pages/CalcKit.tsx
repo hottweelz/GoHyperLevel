@@ -1,3 +1,4 @@
+import { currencyText } from '../i18n/currency';
 import { createContext, use, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { SPEC } from '../../../server/services/calc-spec';
 import type { CalcInput } from '../../../server/services/calc-engine';
@@ -136,7 +137,7 @@ export function N({ p, label, unit, hint, compact }: { p: string; label: string;
   const { input, set } = useCalc();
   const leaf = leafOf(p);
   const tip = useTip(p, hint);
-  const shownUnit = unit ?? (leaf?.unit ? cx.t(leaf.unit) : undefined);
+  const shownUnit = unit ?? (leaf?.unit ? (/^(tax\.(est|soli|gewerbesteuer)\.)/.test(p) ? cx.t(leaf.unit) : currencyText(cx.t(leaf.unit))) : undefined);
   const value = getAt(input, p) as number;
   const [text, setText] = useState(fmtNum(value));
   const focused = useRef(false);

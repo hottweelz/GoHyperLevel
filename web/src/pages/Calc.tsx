@@ -1,3 +1,4 @@
+import { locationCurrency, currencyText } from '../i18n/currency';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { saveBlob } from '../ios/share';
 import { DISCLAIMER, csvDe, defaultInput, exportRows, normalizeInput, run, type CalcInput, type MetricKey, type RunResult } from '../../../server/services/calc-engine';
@@ -151,7 +152,7 @@ export function Calc({ id }: { id?: string }) {
       const rows = n.matrix.customers;
       const cols = n.matrix.columns === 'plan' ? n.pricing.plans.length : n.matrix.columns === 'factor' ? n.matrix.factors.length : n.matrix.prices.length;
       const cell = focus.cell && focus.cell.row < rows.length && focus.cell.col < cols ? focus.cell : null;
-      const res = run(n, { customers: cell ? rows[cell.row] : n.customers.count, column: cell ? cell.col : -1, sensitivity: true, locale });
+      const res = run(n, { customers: cell ? rows[cell.row] : n.customers.count, column: cell ? cell.col : -1, sensitivity: true, locale, currency: locationCurrency() });
       last.current = { input: n, res };
       return { ok: true as const, input: n, res, cell, error: '' };
     } catch (e) {
@@ -226,7 +227,7 @@ export function Calc({ id }: { id?: string }) {
         <div className="calc-presets" data-tour="calc-presets" role="group" aria-label={tx('Vorlagen')}>
           <span className="muted small">{tx('Vorlage:')}</span>
           {PRESETS.map((p) => (
-            <button key={p.key} type="button" className={`chip${presetKey === p.key ? ' on' : ''}`} onClick={() => loadPreset(p.key)} title={cx.t(p.description)} aria-pressed={presetKey === p.key}>
+            <button key={p.key} type="button" className={`chip${presetKey === p.key ? ' on' : ''}`} onClick={() => loadPreset(p.key)} title={currencyText(cx.t(p.description))} aria-pressed={presetKey === p.key}>
               {SHORT[p.key] ? tx(SHORT[p.key]) : cx.t(p.name)}
             </button>
           ))}
@@ -283,8 +284,8 @@ export function Calc({ id }: { id?: string }) {
                   'Welcher Grundpreis bringt bei 200 Kunden 5.000 € Nettogewinn im Monat?',
                   'Vergleiche meine gespeicherten Szenarien im Gewinnrechner.',
                 ].map((q) => (
-                  <button key={q} type="button" className="chip" onClick={() => window.dispatchEvent(new CustomEvent('pghl:agent', { detail: { prompt: tx(q) } }))}>
-                    {tx(q)}
+                  <button key={q} type="button" className="chip" onClick={() => window.dispatchEvent(new CustomEvent('pghl:agent', { detail: { prompt: currencyText(tx(q)) } }))}>
+                    {currencyText(tx(q))}
                   </button>
                 ))}
               </div>
@@ -441,7 +442,7 @@ function ScenariosModal({ items, loading, currentId, onClose, onChanged, onOpen,
                       {s.note && <div className="muted small">{s.note}</div>}
                     </td>
                     <td className="num">{s.summary ? de(s.summary.customers) : '–'}</td>
-                    <td className={`num${s.summary && s.summary.net_profit_month < 0 ? ' neg' : ''}`}>{s.summary ? formatKpi(s.summary.net_profit_month, 'eur', intlLocale()) : '–'}</td>
+                    <td className={`num${s.summary && s.summary.net_profit_month < 0 ? ' neg' : ''}`}>{s.summary ? formatKpi(s.summary.net_profit_month, 'eur', intlLocale(), locationCurrency()) : '–'}</td>
                     <td className="num">{s.summary?.breakeven_customers == null ? tx('nie') : tx('ab {v0}', { v0: de(s.summary.breakeven_customers) })}</td>
                     <td className="small muted">
                       {dt(s.updated_at)}
@@ -477,7 +478,7 @@ function CompareTable({ cmp }: { cmp: Comparison }) {
   const cx = useCalcText();
   const unit = (k: keyof Kpis) => KPI_ROWS.find((r) => r.key === k)!.unit;
   // Labels and the disclaimer come from the server in the UI language; the figures are formatted here.
-  const kpi = (v: number | null, k: keyof Kpis) => cx.t(formatKpi(v, unit(k), intlLocale()));
+  const kpi = (v: number | null, k: keyof Kpis) => cx.t(formatKpi(v, unit(k), intlLocale(), locationCurrency()));
   return (
     <>
       <div className="table-wrap">

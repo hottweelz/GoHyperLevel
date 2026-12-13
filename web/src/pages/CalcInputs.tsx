@@ -1,3 +1,4 @@
+import { locationCurrency } from '../i18n/currency';
 import { useState } from 'react';
 import { defaultInput } from '../../../server/services/calc-engine';
 import { EST_YEARS, SOLI_FREIGRENZE } from '../../../server/services/calc-tax';
@@ -40,7 +41,7 @@ function Plans() {
     });
     setOpen([i + d]);
   };
-  const price = (v: number) => `${new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 2 }).format(v)} €`;
+  const price = (v: number) => new Intl.NumberFormat(intlLocale(), { style: 'currency', currency: locationCurrency(), minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(v);
   return (
     <>
       {plans.map((pl, i) => (

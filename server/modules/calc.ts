@@ -1,3 +1,4 @@
+import { locationCurrency, locationEnglish } from '../services/location-money.js';
 import type { App, Module } from '../core/app.js';
 import { HttpError, bad, notFound, str, type Ctx } from '../core/http.js';
 import { id, now, slugify } from '../core/util.js';
@@ -153,17 +154,19 @@ export const calcModule: Module = {
       return { input: guarded(() => resolveInput(patch ?? {}, base)), row };
     };
 
-    const answer = (input: CalcInput, body: any, lang: DataLang | null = null) => {
+    const answer = (input: CalcInput, body: any, loc: string, lang: DataLang | null = null) => {
       const b = isObj(body) ? body : {};
-      const r = run(input, runOptions(b));
-      if (b.compact === true) return localizeData(compactRun(input, r, { metric: metricOf(b.metric), period: b.period === 'year' ? 'year' : 'month' }), lang, CALC_TEXTS, COMPACT_TEXTS);
-      return { ...localizeData({ ...rounded(r), headline: headline(input, r.focus) }, lang, CALC_TEXTS, RUN_TEXTS), input };
+      const currency = locationCurrency(app, loc);
+      const locale = locationEnglish(app, loc) ? 'en-US' : 'de-DE';
+      const r = run(input, { ...runOptions(b), currency, locale });
+      if (b.compact === true) return localizeData(compactRun(input, r, { metric: metricOf(b.metric), period: b.period === 'year' ? 'year' : 'month', currency, locale }), lang, CALC_TEXTS, COMPACT_TEXTS);
+      return { ...localizeData({ ...rounded(r), headline: headline(input, r.focus, locale, currency) }, lang, CALC_TEXTS, RUN_TEXTS), input };
     };
 
     /** For the native app (calc-tools.ts): the same answers without a request of their own – no write, no audit entry. */
     app.services.calc = {
       scenarios: (loc: string) => db.all<ScenarioRow>('SELECT * FROM calc_scenarios WHERE location_id = ? ORDER BY updated_at DESC', loc).map((r) => out(r, false)),
-      run: (loc: string, scenarioId: string, body: unknown) => answer(inputOf(loc, body, scenarioId).input, { ...(isObj(body) ? body : {}), compact: true }),
+      run: (loc: string, scenarioId: string, body: unknown) => answer(inputOf(loc, body, scenarioId).input, { ...(isObj(body) ? body : {}), compact: true }, loc),
     };
 
     // --- reference data ---------------------------------------------------------------------------------------------
@@ -181,7 +184,7 @@ export const calcModule: Module = {
     router.post('/api/calc/run', 'location', (ctx) => {
       ctx.skipAfterWrite = true;
       const { input } = inputOf(ctx.locationId, ctx.body);
-      return answer(input, ctx.body, dataLang(ctx.req));
+      return answer(input, ctx.body, ctx.locationId, dataLang(ctx.req));
     });
     router.post('/api/calc/breakeven', 'location', (ctx) => {
       ctx.skipAfterWrite = true;
@@ -193,7 +196,7 @@ export const calcModule: Module = {
         target = Number(b.target_net_profit_month);
         if (!Number.isFinite(target) || target < 0 || target > 1e9) throw bad('target_net_profit_month: Betrag in € pro Monat (0 bis 1 Mrd.) erwartet');
       }
-      return localizeData(breakevenReport(input, o.customers ?? input.customers.count, target), dataLang(ctx.req), CALC_TEXTS, BREAKEVEN_TEXTS);
+      return localizeData(breakevenReport(input, o.customers ?? input.customers.count, target, locationCurrency(app, ctx.locationId), locationEnglish(app, ctx.locationId) ? 'en-US' : 'de-DE'), dataLang(ctx.req), CALC_TEXTS, BREAKEVEN_TEXTS);
     });
 
     // --- scenarios (per sub-account) ----------------------------------------------------------------------------------
@@ -248,7 +251,7 @@ export const calcModule: Module = {
     router.post('/api/calc/scenarios/:id/run', 'location', (ctx) => {
       ctx.skipAfterWrite = true;
       const { input } = inputOf(ctx.locationId, ctx.body, ctx.params.id);
-      return answer(input, ctx.body, dataLang(ctx.req));
+      return answer(input, ctx.body, ctx.locationId, dataLang(ctx.req));
     });
 
     router.post('/api/calc/compare', 'location', (ctx) => {
