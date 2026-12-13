@@ -134,9 +134,9 @@ export const communityFeedModule: Module = {
         return null;
       }
     };
-    const mine = (uid: string, g: { id: string }, contactId: string | null): VideoUpload => {
+    const mine = (uid: string, g: { id: string; location_id: string }, contactId: string | null): VideoUpload => {
       const up = db.get<VideoUpload>(`SELECT * FROM community_videos WHERE id = ? AND group_id = ? AND status = 'complete' AND COALESCE(contact_id, '') = ?`, uid, g.id, contactId ?? '');
-      if (!up) throw bad('Video: Der Upload ist nicht fertig oder gehört nicht zu dir');
+      if (!up) throw bad(locationEnglish(app, g.location_id) ? 'Video: The upload is incomplete or does not belong to you' : 'Video: Der Upload ist nicht fertig oder gehört nicht zu dir');
       return up;
     };
 
@@ -146,14 +146,14 @@ export const communityFeedModule: Module = {
       gif: string;
     }
     const prepare = (src: { poll?: any; video_url?: unknown; video_upload?: unknown; gif_url?: unknown }, g: Group, contactId: string | null): Prepared => {
-      const poll = cleanPoll(src.poll);
+      const poll = cleanPoll(src.poll, locationEnglish(app, g.location_id));
       const upload = String(src.video_upload ?? '').trim();
-      const link = cleanVideoLink(src.video_url);
-      if (upload && link) throw bad('Video: entweder Link oder Datei');
+      const link = cleanVideoLink(src.video_url, locationEnglish(app, g.location_id));
+      if (upload && link) throw bad(locationEnglish(app, g.location_id) ? 'Video: Choose either a link or a file' : 'Video: entweder Link oder Datei');
       const file = upload ? mine(upload, g as any, contactId) : undefined;
       const video: PostVideo | null = file ? { kind: 'upload', upload_id: file.id, name: file.name } : link;
-      if (video?.kind === 'upload' && !extSettings(app, g.id).video.upload) throw bad('Videos hochladen ist in dieser Gruppe ausgeschaltet – bitte einen Link einfügen.');
-      const gif = cleanGifUrl(src.gif_url, { ownHost: ownHost() });
+      if (video?.kind === 'upload' && !extSettings(app, g.id).video.upload) throw bad(locationEnglish(app, g.location_id) ? 'Video uploads are disabled in this group. Please provide a link.' : 'Videos hochladen ist in dieser Gruppe ausgeschaltet – bitte einen Link einfügen.');
+      const gif = cleanGifUrl(src.gif_url, { ownHost: ownHost(), en: locationEnglish(app, g.location_id) });
       return { poll, video, gif };
     };
 
@@ -241,7 +241,7 @@ export const communityFeedModule: Module = {
         const kit = kitOf(app);
         try {
           const poll = db.get<{ id: string }>('SELECT id FROM community_polls WHERE post_id = ?', post.id);
-          if (!poll) throw notFound('Umfrage nicht gefunden');
+          if (!poll) throw notFound(tr(p, 'Umfrage nicht gefunden', 'Poll not found'));
           castVote(app, poll.id, m.contact.id, kit.formAll(ctx, 'option'));
         } catch (e) {
           if (e instanceof HttpError) return kit.errorPage(p, m, e.message, e.status);
@@ -279,13 +279,13 @@ export const communityFeedModule: Module = {
       const kit = kitOf(app);
       const p = kit.portal.resolve(ctx.params.p);
       const m = p && kit.portal.memberOf(ctx, p);
-      if (!p || !m) return json({ error: 'Nicht angemeldet' }, 401);
+      if (!p || !m) return json({ error: p && locationEnglish(app, p.locationId) ? 'Not signed in' : 'Nicht angemeldet' }, 401);
       // Raw bodies have no form token: the header carries it, and must come from our own pages.
-      if (ctx.req.headers['x-community-csrf'] !== kit.csrf(m)) return json({ error: 'Die Seite war zu lange offen. Bitte neu laden.' }, 403);
+      if (ctx.req.headers['x-community-csrf'] !== kit.csrf(m)) return json({ error: tr(p, 'Die Seite war zu lange offen. Bitte neu laden.', 'This page has expired. Please reload it.') }, 403);
       const g = parseJson(db.get<any>('SELECT * FROM community_groups WHERE location_id = ? AND slug = ?', p.locationId, ctx.params.group), ['access', 'settings']);
-      if (!g || groupAccess(app, g, m.contact) !== 'ok') return json({ error: 'Kein Zugang' }, 403);
+      if (!g || groupAccess(app, g, m.contact) !== 'ok') return json({ error: tr(p, 'Kein Zugang', 'Access denied') }, 403);
       const up = db.get<VideoUpload>('SELECT * FROM community_videos WHERE id = ? AND group_id = ? AND contact_id = ?', ctx.params.uid, g.id, m.contact.id);
-      if (!up) return json({ error: 'Upload nicht gefunden' }, 404);
+      if (!up) return json({ error: tr(p, 'Upload nicht gefunden', 'Upload not found') }, 404);
       try {
         return json(appendVideoChunk(app, up, Number(ctx.query.get('offset') ?? up.received), ctx.rawBuffer ?? Buffer.alloc(0)));
       } catch (e) {
@@ -322,7 +322,7 @@ export const communityFeedModule: Module = {
       kitOf(app).withMember(ctx, (p, m) => {
         const up = db.get<VideoUpload>(`SELECT * FROM community_videos WHERE id = ? AND location_id = ? AND status = 'complete'`, ctx.params.id, p.locationId);
         const g = up && parseJson(db.get<any>('SELECT * FROM community_groups WHERE id = ?', up.group_id), ['access', 'settings']);
-        if (!up || !g || groupAccess(app, g, m.contact) !== 'ok' || !videoExists(app, up)) return kitOf(app).errorPage(p, m, 'Das Video gibt es nicht (mehr) oder du hast keinen Zugang.', 404);
+        if (!up || !g || groupAccess(app, g, m.contact) !== 'ok' || !videoExists(app, up)) return kitOf(app).errorPage(p, m, tr(p, 'Das Video gibt es nicht (mehr) oder du hast keinen Zugang.', 'This video is unavailable or you do not have access.'), 404);
         return stream(videoPath(app, up), ctx, MIME[extOf(up.file)] ?? 'video/mp4');
       }),
     );

@@ -329,7 +329,7 @@ export const communityPortalModule: Module = {
       if (!p) return k.unknownPortal();
       const m = k.memberOf(ctx, p);
       if (!m) return ctx.method === 'GET' ? k.loginPage(p, { status: 401, next: ctx.path }) : redirect(p.base, 303);
-      if (ctx.method !== 'GET' && (!k.sameOrigin(ctx) || !safeEqual(ctx.body?.csrf, csrf(m)))) return errorPage(p, m, 'Die Seite war zu lange offen. Bitte neu laden und noch einmal versuchen.', 403);
+      if (ctx.method !== 'GET' && (!k.sameOrigin(ctx) || !safeEqual(ctx.body?.csrf, csrf(m)))) return errorPage(p, m, tr(p, 'Die Seite war zu lange offen. Bitte neu laden und noch einmal versuchen.', 'This page has expired. Reload it and try again.'), 403);
       return fn(p, m);
     };
     /** …and the group, if the member may see it (first visit = joining). */
@@ -337,7 +337,7 @@ export const communityPortalModule: Module = {
       withMember(ctx, (p, m) => {
         const g = parseJson(db.get(`SELECT * FROM community_groups WHERE location_id = ? AND slug = ?`, p.locationId, ctx.params.group), ['access', 'settings']);
         const a = g ? groupAccess(app, g, m.contact) : 'none';
-        if (a === 'banned') return errorPage(p, m, 'Du wurdest aus dieser Gruppe ausgeschlossen. Bei Fragen wende dich an das Team.', 403);
+        if (a === 'banned') return errorPage(p, m, tr(p, 'Du wurdest aus dieser Gruppe ausgeschlossen. Bei Fragen wende dich an das Team.', 'You have been removed from this group. Contact the team if you have questions.'), 403);
         if (a !== 'ok' || !g) return kit().notFoundPage(p, m);
         joinGroup(app, g, m.contact);
         // Who is here right now, and on which days (the numbers of the analytics), plus whatever the extensions track.

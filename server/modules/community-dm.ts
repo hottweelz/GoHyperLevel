@@ -263,7 +263,7 @@ ${why ? `<p class="cm-hint" style="margin-top:14px">${escapeHtml(why)}</p>` : `<
       router.post(`/portal/:p/community/messages/:handle/${action}`, 'public', (ctx) =>
         kitOf(app).withMember(ctx, (p, m) => {
           const other = byHandle(p.locationId, ctx.params.handle);
-          if (!other || other === TEAM || other === m.contact.id) return kitOf(app).errorPage(p, m, 'Das geht hier nicht.', 400);
+          if (!other || other === TEAM || other === m.contact.id) return kitOf(app).errorPage(p, m, tr(p, 'Das geht hier nicht.', 'This action is not available here.'), 400);
           setBlocked(app, p.locationId, m.contact.id, other, action === 'block');
           return redirect(`${kitOf(app).cbase(p)}/messages/${encodeURIComponent(ctx.params.handle)}`, 303);
         }),
@@ -278,7 +278,7 @@ ${why ? `<p class="cm-hint" style="margin-top:14px">${escapeHtml(why)}</p>` : `<
           if (e instanceof HttpError) return kit.errorPage(p, m, e.message, e.status);
           throw e;
         }
-        return kit.frame(p, m, 'Danke', `<div class="cm-box cm-empty" style="max-width:560px"><p><strong>Danke – das Team schaut sich die Nachricht an.</strong></p><p class="small">Du kannst die Person zusätzlich blockieren.</p><p><a class="btn" href="${kit.cbase(p)}/messages/${encodeURIComponent(ctx.params.handle)}">Zurück</a></p></div>`);
+        return kit.frame(p, m, tr(p, 'Danke', 'Thank you'), `<div class="cm-box cm-empty" style="max-width:560px"><p><strong>${tr(p, 'Danke – das Team schaut sich die Nachricht an.', 'Thank you. The team will review the message.')}</strong></p><p class="small">${tr(p, 'Du kannst die Person zusätzlich blockieren.', 'You can also block this person.')}</p><p><a class="btn" href="${kit.cbase(p)}/messages/${encodeURIComponent(ctx.params.handle)}">${tr(p, 'Zurück', 'Back')}</a></p></div>`);
       }),
     );
 

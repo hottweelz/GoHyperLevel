@@ -95,7 +95,7 @@ ${anyMap(m, p.locationId) ? box('show_on_map', e.show_on_map, tr(p, 'Mich auf de
       const total = [...map.values()].reduce((a, b) => a + b, 0);
       const today = ymdInTz(new Date(), tz);
       const streak = currentStreak(map, today);
-      return `<div class="cm-box" style="margin:0 0 18px"><div class="cm-row" style="margin-bottom:6px"><strong class="grow">${tr(p, 'Aktivität', 'Activity')}</strong><span class="muted small">${total} ${total === 1 ? tr(p, 'Beitrag', 'post') : tr(p, 'Beiträge', 'posts')} ${tr(p, 'in den letzten 12 Monaten', 'in the last 12 months')}${streak > 1 ? ` · ${streak} ${tr(p, 'Tage am Stück', 'days in a row')}` : ''}</span></div>${heatmapSvg(map, today)}${self && !e.show_activity ? `<p class="cm-hint" style="margin:6px 0 0">${tr(p, 'Nur du siehst das, du hast es im Profil ausgeblendet.', 'Only you can see this. It is hidden on your profile.')}</p>` : ''}</div>`;
+      return `<div class="cm-box" style="margin:0 0 18px"><div class="cm-row" style="margin-bottom:6px"><strong class="grow">${tr(p, 'Aktivität', 'Activity')}</strong><span class="muted small">${total} ${total === 1 ? tr(p, 'Beitrag', 'post') : tr(p, 'Beiträge', 'posts')} ${tr(p, 'in den letzten 12 Monaten', 'in the last 12 months')}${streak > 1 ? ` · ${streak} ${tr(p, 'Tage am Stück', 'days in a row')}` : ''}</span></div>${heatmapSvg(map, today, locationEnglish(app, p.locationId))}${self && !e.show_activity ? `<p class="cm-hint" style="margin:6px 0 0">${tr(p, 'Nur du siehst das, du hast es im Profil ausgeblendet.', 'Only you can see this. It is hidden on your profile.')}</p>` : ''}</div>`;
     });
 
     // --- "online now" in the side column ----------------------------------------------------------------------------------------------------
@@ -129,20 +129,20 @@ ${anyMap(m, p.locationId) ? box('show_on_map', e.show_on_map, tr(p, 'Mich auf de
       if (!CAN.moderate(role)) return '';
       const href = `${kitOf(app).postHref(p, g, post.id)}/mod`;
       const own = post.contact_id === m.contact.id;
-      return `<span class="cm-modbar" aria-label="Moderation">${modBtn(href, csrf, post.pinned ? 'unpin' : 'pin', post.pinned ? 'Lösen' : 'Anheften')}${own ? '' : `${modBtn(href, csrf, 'hide', 'Ausblenden', 'Beitrag für alle ausblenden?')}${modBtn(href, csrf, 'delete', 'Löschen', 'Beitrag mit allen Kommentaren endgültig löschen?')}`}</span>`;
+      return `<span class="cm-modbar" aria-label="Moderation">${modBtn(href, csrf, post.pinned ? 'unpin' : 'pin', post.pinned ? tr(p, 'Lösen', 'Unpin') : tr(p, 'Anheften', 'Pin'))}${own ? '' : `${modBtn(href, csrf, 'hide', tr(p, 'Ausblenden', 'Hide'), tr(p, 'Beitrag für alle ausblenden?', 'Hide this post from everyone?'))}${modBtn(href, csrf, 'delete', tr(p, 'Löschen', 'Delete'), tr(p, 'Beitrag mit allen Kommentaren endgültig löschen?', 'Permanently delete this post and all comments?'))}`}</span>`;
     });
     ui.commentActions.push((p, m, g, post, c, csrf) => {
       const role = roleOfM(g, m);
       if (!CAN.moderate(role) || c.contact_id === m.contact.id || !c.contact_id) return '';
       const href = `${kitOf(app).gHref(p, g)}/c/${encodeURIComponent(c.id)}/mod`;
       void post;
-      return `<span class="cm-modbar">${modBtn(href, csrf, 'hide', 'Ausblenden')}${modBtn(href, csrf, 'delete', 'Löschen', 'Kommentar löschen?')}</span>`;
+      return `<span class="cm-modbar">${modBtn(href, csrf, 'hide', tr(p, 'Ausblenden', 'Hide'))}${modBtn(href, csrf, 'delete', tr(p, 'Löschen', 'Delete'), tr(p, 'Kommentar löschen?', 'Delete this comment?'))}</span>`;
     });
 
     router.post('/portal/:p/community/g/:group/p/:post/mod', 'public', (ctx) =>
       kitOf(app).withPost(ctx, (p, m, g, post) => {
         const kit = kitOf(app);
-        if (!CAN.moderate(roleOfM(g, m))) return kit.errorPage(p, m, 'Das dürfen nur Moderatorinnen, Moderatoren und Admins.', 403);
+        if (!CAN.moderate(roleOfM(g, m))) return kit.errorPage(p, m, tr(p, 'Das dürfen nur Moderatorinnen, Moderatoren und Admins.', 'Only moderators and admins can do this.'), 403);
         const action = String(ctx.body?.action ?? '');
         const href = kit.gHref(p, g);
         if (action === 'pin' || action === 'unpin') {
@@ -157,17 +157,17 @@ ${anyMap(m, p.locationId) ? box('show_on_map', e.show_on_map, tr(p, 'Mich auf de
           deletePost(app, post);
           return redirect(href, 303);
         }
-        return kit.errorPage(p, m, 'Unbekannte Aktion.', 400);
+        return kit.errorPage(p, m, tr(p, 'Unbekannte Aktion.', 'Unknown action.'), 400);
       }),
     );
     router.post('/portal/:p/community/g/:group/c/:comment/mod', 'public', (ctx) =>
       kitOf(app).withComment(ctx, (p, m, g, c, post) => {
         const kit = kitOf(app);
-        if (!CAN.moderate(roleOfM(g, m))) return kit.errorPage(p, m, 'Das dürfen nur Moderatorinnen, Moderatoren und Admins.', 403);
+        if (!CAN.moderate(roleOfM(g, m))) return kit.errorPage(p, m, tr(p, 'Das dürfen nur Moderatorinnen, Moderatoren und Admins.', 'Only moderators and admins can do this.'), 403);
         const action = String(ctx.body?.action ?? '');
         if (action === 'hide') setHidden(app, 'comment', c, true);
         else if (action === 'delete') deleteComment(app, c);
-        else return kit.errorPage(p, m, 'Unbekannte Aktion.', 400);
+        else return kit.errorPage(p, m, tr(p, 'Unbekannte Aktion.', 'Unknown action.'), 400);
         return redirect(`${kit.postHref(p, g, post.id)}#kommentare`, 303);
       }),
     );
@@ -176,7 +176,7 @@ ${anyMap(m, p.locationId) ? box('show_on_map', e.show_on_map, tr(p, 'Mich auf de
       kitOf(app).withGroup(ctx, (p, m, g) => {
         const kit = kitOf(app);
         const role = roleOfM(g, m);
-        if (!CAN.moderate(role)) return kit.errorPage(p, m, 'Dieser Bereich ist für Moderatorinnen, Moderatoren und Admins.', 403);
+        if (!CAN.moderate(role)) return kit.errorPage(p, m, tr(p, 'Dieser Bereich ist für Moderatorinnen, Moderatoren und Admins.', 'This area is for moderators and admins.'), 403);
         const csrf = kit.csrf(m);
         const reports = db.all<any>(`SELECT * FROM community_reports WHERE group_id = ? AND status = 'open' ORDER BY created_at DESC LIMIT 50`, g.id);
         const repHtml = reports
@@ -184,7 +184,7 @@ ${anyMap(m, p.locationId) ? box('show_on_map', e.show_on_map, tr(p, 'Mich auf de
             const t = r.kind === 'post' ? db.get<any>('SELECT id, title, body, author_name FROM community_posts WHERE id = ?', r.target_id) : db.get<any>('SELECT id, body, author_name, post_id FROM community_comments WHERE id = ?', r.target_id);
             if (!t) return '';
             const link = r.kind === 'post' ? kit.postHref(p, g, t.id) : `${kit.postHref(p, g, t.post_id)}#c-${t.id}`;
-            return `<div class="cm-box" style="margin-bottom:10px"><div class="muted small">${r.kind === 'post' ? 'Beitrag' : 'Kommentar'} von ${escapeHtml(t.author_name)} · gemeldet ${relTime(r.created_at)}${r.reason ? ` · „${escapeHtml(r.reason)}“` : ''}</div><p style="margin:6px 0"><a href="${link}"><strong>${escapeHtml(t.title ?? excerptOf(stripMarkdown(t.body), 60))}</strong></a></p><p class="cm-excerpt">${escapeHtml(excerptOf(stripMarkdown(t.body), 220))}</p><div class="cm-modbar" style="gap:12px">${modBtn(`${kit.gHref(p, g)}/mod/report/${encodeURIComponent(r.id)}`, csrf, 'dismiss', 'In Ordnung')}${modBtn(`${kit.gHref(p, g)}/mod/report/${encodeURIComponent(r.id)}`, csrf, 'hide', 'Ausblenden')}${modBtn(`${kit.gHref(p, g)}/mod/report/${encodeURIComponent(r.id)}`, csrf, 'delete', 'Löschen', 'Endgültig löschen?')}</div></div>`;
+            return `<div class="cm-box" style="margin-bottom:10px"><div class="muted small">${r.kind === 'post' ? tr(p, 'Beitrag', 'Post') : tr(p, 'Kommentar', 'Comment')} ${tr(p, 'von', 'by')} ${escapeHtml(t.author_name)} · ${tr(p, 'gemeldet', 'reported')} ${locationEnglish(app, p.locationId) ? kit.when(p, r.created_at) : relTime(r.created_at)}${r.reason ? ` · „${escapeHtml(r.reason)}“` : ''}</div><p style="margin:6px 0"><a href="${link}"><strong>${escapeHtml(t.title ?? excerptOf(stripMarkdown(t.body), 60))}</strong></a></p><p class="cm-excerpt">${escapeHtml(excerptOf(stripMarkdown(t.body), 220))}</p><div class="cm-modbar" style="gap:12px">${modBtn(`${kit.gHref(p, g)}/mod/report/${encodeURIComponent(r.id)}`, csrf, 'dismiss', tr(p, 'In Ordnung', 'Dismiss'))}${modBtn(`${kit.gHref(p, g)}/mod/report/${encodeURIComponent(r.id)}`, csrf, 'hide', tr(p, 'Ausblenden', 'Hide'))}${modBtn(`${kit.gHref(p, g)}/mod/report/${encodeURIComponent(r.id)}`, csrf, 'delete', tr(p, 'Löschen', 'Delete'), tr(p, 'Endgültig löschen?', 'Permanently delete?'))}</div></div>`;
           })
           .join('');
         const joins = CAN.admin(role) ? db.all<any>(`SELECT m.*, k.first_name, k.last_name, k.email FROM community_memberships m JOIN contacts k ON k.id = m.contact_id WHERE m.group_id = ? AND m.status = 'pending' ORDER BY m.requested_at LIMIT 50`, g.id) : [];
@@ -194,16 +194,16 @@ ${anyMap(m, p.locationId) ? box('show_on_map', e.show_on_map, tr(p, 'Mich auf de
           .map((j) => {
             const answers = parseJson(j, ['answers']).answers as Record<string, string>;
             const qa = (page?.questions ?? []).filter((q) => answers[q.id]).map((q) => `<div class="small"><span class="muted">${escapeHtml(q.label)}</span><br>${escapeHtml(answers[q.id])}</div>`).join('');
-            return `<div class="cm-box" style="margin-bottom:10px"><strong>${escapeHtml([j.first_name, j.last_name].filter(Boolean).join(' ') || j.email)}</strong> <span class="muted small">· ${escapeHtml(tiers.get(j.tier_id) ?? '')} · ${relTime(j.requested_at)}</span>${qa}<div class="cm-modbar" style="gap:12px;margin-top:8px">${modBtn(`${kit.gHref(p, g)}/mod/join/${encodeURIComponent(j.id)}`, csrf, 'approve', 'Aufnehmen')}${modBtn(`${kit.gHref(p, g)}/mod/join/${encodeURIComponent(j.id)}`, csrf, 'reject', 'Ablehnen', 'Anfrage ablehnen?')}</div></div>`;
+            return `<div class="cm-box" style="margin-bottom:10px"><strong>${escapeHtml([j.first_name, j.last_name].filter(Boolean).join(' ') || j.email)}</strong> <span class="muted small">· ${escapeHtml(tiers.get(j.tier_id) ?? '')} · ${locationEnglish(app, p.locationId) ? kit.when(p, j.requested_at) : relTime(j.requested_at)}</span>${qa}<div class="cm-modbar" style="gap:12px;margin-top:8px">${modBtn(`${kit.gHref(p, g)}/mod/join/${encodeURIComponent(j.id)}`, csrf, 'approve', tr(p, 'Aufnehmen', 'Approve'))}${modBtn(`${kit.gHref(p, g)}/mod/join/${encodeURIComponent(j.id)}`, csrf, 'reject', tr(p, 'Ablehnen', 'Reject'), tr(p, 'Anfrage ablehnen?', 'Reject this request?'))}</div></div>`;
           })
           .join('');
         return kit.frame(
           p,
           m,
           `Moderation · ${g.name}`,
-          `<div class="crumb"><a href="${kit.gHref(p, g)}">${escapeHtml(g.name)}</a></div><h1>Moderation</h1><p class="muted">Du bist ${role === 'admin' ? 'Admin' : 'Moderator'} in dieser Gruppe.</p>
-<h2>Meldungen (${reports.length})</h2>${repHtml || '<div class="cm-box cm-empty">Keine offenen Meldungen. 🎉</div>'}
-${CAN.admin(role) ? `<h2>Beitrittsanfragen (${joins.length})</h2>${joinHtml || '<div class="cm-box cm-empty">Keine offenen Anfragen.</div>'}` : ''}`,
+          `<div class="crumb"><a href="${kit.gHref(p, g)}">${escapeHtml(g.name)}</a></div><h1>Moderation</h1><p class="muted">${locationEnglish(app, p.locationId) ? `You are ${role === 'admin' ? 'an admin' : 'a moderator'} in this group.` : `Du bist ${role === 'admin' ? 'Admin' : 'Moderator'} in dieser Gruppe.`}</p>
+<h2>${tr(p, 'Meldungen', 'Reports')} (${reports.length})</h2>${repHtml || `<div class="cm-box cm-empty">${tr(p, 'Keine offenen Meldungen. 🎉', 'No open reports. 🎉')}</div>`}
+${CAN.admin(role) ? `<h2>${tr(p, 'Beitrittsanfragen', 'Membership requests')} (${joins.length})</h2>${joinHtml || `<div class="cm-box cm-empty">${tr(p, 'Keine offenen Anfragen.', 'No open requests.')}</div>`}` : ''}`,
         );
       });
     router.get('/portal/:p/community/g/:group/mod', 'public', modPage);
@@ -211,11 +211,11 @@ ${CAN.admin(role) ? `<h2>Beitrittsanfragen (${joins.length})</h2>${joinHtml || '
     router.post('/portal/:p/community/g/:group/mod/report/:rid', 'public', (ctx) =>
       kitOf(app).withGroup(ctx, (p, m, g) => {
         const kit = kitOf(app);
-        if (!CAN.moderate(roleOfM(g, m))) return kit.errorPage(p, m, 'Das dürfen nur Moderatorinnen, Moderatoren und Admins.', 403);
+        if (!CAN.moderate(roleOfM(g, m))) return kit.errorPage(p, m, tr(p, 'Das dürfen nur Moderatorinnen, Moderatoren und Admins.', 'Only moderators and admins can do this.'), 403);
         const r = db.get<any>('SELECT * FROM community_reports WHERE id = ? AND group_id = ?', ctx.params.rid, g.id);
-        if (!r) return kit.errorPage(p, m, 'Meldung nicht gefunden.', 404);
+        if (!r) return kit.errorPage(p, m, tr(p, 'Meldung nicht gefunden.', 'Report not found.'), 404);
         const action = String(ctx.body?.action ?? '');
-        if (!['dismiss', 'hide', 'delete'].includes(action)) return kit.errorPage(p, m, 'Unbekannte Aktion.', 400);
+        if (!['dismiss', 'hide', 'delete'].includes(action)) return kit.errorPage(p, m, tr(p, 'Unbekannte Aktion.', 'Unknown action.'), 400);
         const table = r.kind === 'post' ? 'community_posts' : 'community_comments';
         const target = db.get<any>(`SELECT * FROM ${table} WHERE id = ?`, r.target_id);
         const settle = (status: string) => db.run(`UPDATE community_reports SET status = ?, action = ?, resolved_at = ?, resolved_by = ? WHERE target_id = ? AND status = 'open'`, status, action, now(), m.contact.first_name || 'Moderation', r.target_id);
@@ -235,19 +235,19 @@ ${CAN.admin(role) ? `<h2>Beitrittsanfragen (${joins.length})</h2>${joinHtml || '
     router.post('/portal/:p/community/g/:group/mod/join/:mid', 'public', (ctx) =>
       kitOf(app).withGroup(ctx, async (p, m, g) => {
         const kit = kitOf(app);
-        if (!CAN.admin(roleOfM(g, m))) return kit.errorPage(p, m, 'Beitrittsanfragen beantworten nur Admins.', 403);
+        if (!CAN.admin(roleOfM(g, m))) return kit.errorPage(p, m, tr(p, 'Beitrittsanfragen beantworten nur Admins.', 'Only admins can respond to membership requests.'), 403);
         const row = membershipById(app, p.locationId, ctx.params.mid);
-        if (!row || row.group_id !== g.id) return kit.errorPage(p, m, 'Anfrage nicht gefunden.', 404);
+        if (!row || row.group_id !== g.id) return kit.errorPage(p, m, tr(p, 'Anfrage nicht gefunden.', 'Request not found.'), 404);
         try {
           const action = String(ctx.body?.action ?? '');
           const by = m.contact.first_name || 'Admin';
           if (action === 'approve') await approveMembership(app, g as any, row, by);
           else if (action === 'reject') {
-            if (row.status !== 'pending') throw bad('Diese Anfrage ist nicht mehr offen');
+            if (row.status !== 'pending') throw bad(tr(p, 'Diese Anfrage ist nicht mehr offen', 'This request is no longer open'));
             rejectMembership(app, g as any, row, by);
             const c = getContact(app, p.locationId, row.contact_id);
             if (c?.email) await communityMail(app, p.locationId, c.email, locationEnglish(app, p.locationId) ? `Your request to join ${g.name}` : `Dein Beitritt zu „${g.name}“`, [locationEnglish(app, p.locationId) ? `We cannot accept your request to join ${g.name} at this time.` : `Leider können wir deine Anfrage für „${g.name}“ im Moment nicht annehmen.`]);
-          } else throw bad('Unbekannte Aktion');
+          } else throw bad(tr(p, 'Unbekannte Aktion', 'Unknown action'));
         } catch (e) {
           if (e instanceof HttpError) return kit.errorPage(p, m, e.message, e.status);
           throw e;

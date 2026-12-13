@@ -43,7 +43,7 @@ export function currentStreak(map: Map<string, number>, today: string): number {
   return n;
 }
 
-export function heatmapSvg(map: Map<string, number>, today: string): string {
+export function heatmapSvg(map: Map<string, number>, today: string, en = false): string {
   const order = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
   const dow = order.indexOf(weekdayKey(today));
   // The grid starts on a Monday, 52 weeks and the days of this week back.
@@ -64,11 +64,11 @@ export function heatmapSvg(map: Map<string, number>, today: string): string {
     const n = map.get(day) ?? 0;
     const month = Number(day.slice(5, 7)) - 1;
     if (row === 0 && month !== lastMonth && Number(day.slice(8, 10)) <= 7) {
-      labels.push(`<text x="${left + col * pitch}" y="10" class="hml">${MONTHS[month]}</text>`);
+      labels.push(`<text x="${left + col * pitch}" y="10" class="hml">${(en ? ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] : MONTHS)[month]}</text>`);
       lastMonth = month;
     }
-    cells.push(`<rect x="${left + col * pitch}" y="${top + row * pitch}" width="${cell}" height="${cell}" rx="2" class="hm${heatLevel(n)}"><title>${escapeHtml(`${day.slice(8, 10)}.${day.slice(5, 7)}.${day.slice(0, 4)}: ${n} ${n === 1 ? 'Beitrag' : 'Beiträge'}`)}</title></rect>`);
+    cells.push(`<rect x="${left + col * pitch}" y="${top + row * pitch}" width="${cell}" height="${cell}" rx="2" class="hm${heatLevel(n)}"><title>${escapeHtml(en ? `${day.slice(5, 7)}/${day.slice(8, 10)}/${day.slice(0, 4)}: ${n} ${n === 1 ? 'post' : 'posts'}` : `${day.slice(8, 10)}.${day.slice(5, 7)}.${day.slice(0, 4)}: ${n} ${n === 1 ? 'Beitrag' : 'Beiträge'}`)}</title></rect>`);
   }
   const w = left + cols * pitch;
-  return `<svg class="cm-heat" viewBox="0 0 ${w} ${top + 7 * pitch}" role="img" aria-label="Aktivität der letzten 12 Monate">${labels.join('')}${cells.join('')}</svg>`;
+  return `<svg class="cm-heat" viewBox="0 0 ${w} ${top + 7 * pitch}" role="img" aria-label="${en ? 'Activity over the last 12 months' : 'Aktivität der letzten 12 Monate'}">${labels.join('')}${cells.join('')}</svg>`;
 }

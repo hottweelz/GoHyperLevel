@@ -14,12 +14,13 @@ export interface PwaPortal {
 const HEX = /^#[0-9a-f]{6}$/i;
 
 export function manifestOf(p: PwaPortal, lang = 'de') {
-  const name = p.name.trim() || 'Mitgliederbereich';
+  const en = lang.startsWith('en');
+  const name = p.name.trim() || (en ? 'Member area' : 'Mitgliederbereich');
   return {
     id: `${p.base}/community`,
     name,
     short_name: [...name].slice(0, 12).join(''),
-    description: `Die Community von ${name}`,
+    description: en ? `${name} community` : `Die Community von ${name}`,
     lang,
     dir: 'ltr',
     start_url: `${p.base}/community?source=app`,
@@ -35,8 +36,8 @@ export function manifestOf(p: PwaPortal, lang = 'de') {
       { src: `${p.base}/icon/maskable.png`, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
     ],
     shortcuts: [
-      { name: 'Nachrichten', url: `${p.base}/community/messages`, icons: [{ src: `${p.base}/icon/192.png`, sizes: '192x192', type: 'image/png' }] },
-      { name: 'Benachrichtigungen', url: `${p.base}/community/notifications`, icons: [{ src: `${p.base}/icon/192.png`, sizes: '192x192', type: 'image/png' }] },
+      { name: en ? 'Messages' : 'Nachrichten', url: `${p.base}/community/messages`, icons: [{ src: `${p.base}/icon/192.png`, sizes: '192x192', type: 'image/png' }] },
+      { name: en ? 'Notifications' : 'Benachrichtigungen', url: `${p.base}/community/notifications`, icons: [{ src: `${p.base}/icon/192.png`, sizes: '192x192', type: 'image/png' }] },
     ],
   };
 }
@@ -51,17 +52,18 @@ export function headOf(p: PwaPortal, pushKey?: string): string {
 
 export const OFFLINE_PATH = 'offline';
 
-export function offlineHtml(p: PwaPortal): string {
+export function offlineHtml(p: PwaPortal, lang = 'de'): string {
+  const en = lang.startsWith('en');
   const color = HEX.test(p.color) ? p.color : '#2563eb';
-  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Offline · ${escapeHtml(p.name)}</title>
+  return `<!doctype html><html lang="${en ? 'en' : 'de'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Offline · ${escapeHtml(p.name)}</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;box-sizing:border-box;font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:#f6f7fb;color:#0f172a;text-align:center}
 .c{max-width:360px}.i{font-size:54px}h1{font-size:22px;margin:10px 0 6px}p{color:#475569;line-height:1.5;margin:0 0 20px}
 a{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 26px;border-radius:12px;background:${color};color:#fff;font-weight:700;text-decoration:none}
 @media (prefers-color-scheme:dark){body{background:#0f1218;color:#e5e7eb}p{color:#9ca3af}}</style></head>
-<body><div class="c"><div class="i" aria-hidden="true">📡</div><h1>Du bist gerade offline</h1><p>${escapeHtml(p.name)} braucht eine Internetverbindung, um Beiträge und Nachrichten zu laden. Sobald du wieder Empfang hast, geht es hier weiter.</p><a href="${escapeHtml(p.base)}/community">Erneut versuchen</a></div></body></html>`;
+<body><div class="c"><div class="i" aria-hidden="true">📡</div><h1>${en ? 'You are offline' : 'Du bist gerade offline'}</h1><p>${escapeHtml(p.name)} ${en ? 'needs an internet connection to load posts and messages. Try again when you are connected.' : 'braucht eine Internetverbindung, um Beiträge und Nachrichten zu laden. Sobald du wieder Empfang hast, geht es hier weiter.'}</p><a href="${escapeHtml(p.base)}/community">${en ? 'Try again' : 'Erneut versuchen'}</a></div></body></html>`;
 }
 
-export function swJs(p: PwaPortal): string {
+export function swJs(p: PwaPortal, lang = 'de'): string {
   const base = JSON.stringify(p.base);
   return `/* Member app service worker: offline page for navigations, push notifications. Pages themselves are never cached. */
 var BASE=${base},CACHE='cm-shell-v1',OFFLINE=BASE+'/${OFFLINE_PATH}';
@@ -76,7 +78,7 @@ self.addEventListener('fetch',function(e){
 });
 self.addEventListener('push',function(e){
   var d={};try{d=e.data?e.data.json():{};}catch(x){d={body:e.data&&e.data.text()};}
-  e.waitUntil(self.registration.showNotification(d.title||'Neuigkeit',{body:d.body||'',tag:d.tag||undefined,icon:BASE+'/icon/192.png',badge:BASE+'/icon/favicon.png',data:{url:d.url||''}}));
+  e.waitUntil(self.registration.showNotification(d.title||${JSON.stringify(lang.startsWith('en') ? 'Update' : 'Neuigkeit')},{body:d.body||'',tag:d.tag||undefined,icon:BASE+'/icon/192.png',badge:BASE+'/icon/favicon.png',data:{url:d.url||''}}));
 });
 self.addEventListener('notificationclick',function(e){
   e.notification.close();

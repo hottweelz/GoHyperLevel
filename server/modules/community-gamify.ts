@@ -333,8 +333,8 @@ export const communityGamifyModule: Module = {
         const kit = kitOf(app);
         const pk = db.get<Perk>('SELECT * FROM community_perks WHERE id = ? AND group_id = ?', ctx.params.pid, g.id);
         const lvl = levelFor(memberPoints(app, g.id, m.contact.id), groupSettings(g as any).levels);
-        if (!pk || pk.kind !== 'file' || (lvl < pk.level && !CAN.moderate(kit.roleOf(g, m.contact.id)))) return kit.errorPage(p, m, 'Diese Datei gibt es nicht oder sie ist noch gesperrt.', 404);
-        return perkFileResponse(app, pk) ?? kit.errorPage(p, m, 'Die Datei fehlt.', 404);
+        if (!pk || pk.kind !== 'file' || (lvl < pk.level && !CAN.moderate(kit.roleOf(g, m.contact.id)))) return kit.errorPage(p, m, tr(p, 'Diese Datei gibt es nicht oder sie ist noch gesperrt.', 'This file is unavailable or still locked.'), 404);
+        return perkFileResponse(app, pk) ?? kit.errorPage(p, m, tr(p, 'Die Datei fehlt.', 'The file is missing.'), 404);
       }),
     );
 
