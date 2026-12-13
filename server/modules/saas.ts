@@ -1,7 +1,7 @@
 import { locationCurrency, locationEnglish } from '../services/location-money.js';
 import type { App, Module } from '../core/app.js';
 import { parseJson } from '../core/db.js';
-import { HttpError, bad, notFound, str, type User } from '../core/http.js';
+import { HttpError, bad, notFound, str, type Ctx, type User } from '../core/http.js';
 import { PERMISSIONS } from '../core/permissions.js';
 import { id, now, normalizeEmail } from '../core/util.js';
 import {
@@ -476,11 +476,13 @@ export const saasModule: Module = {
     });
     const allPlans = () => db.all<{ id: string }>('SELECT id FROM saas_plans ORDER BY sort, price_month_cents, name').map((r) => planById(app, r.id)!);
 
+    // Admin routes do not populate locationId for browser sessions. Use the same selection as the plan editor.
+    const agencyCurrency = (ctx: Ctx) => locationCurrency(app, ctx.locationId || String(ctx.req.headers['x-location-id'] ?? ''));
     router.get('/api/saas/plans', 'admin', () => allPlans().map(withCounts));
     router.post('/api/saas/plans', 'admin', async (ctx) => {
       let clean;
       try {
-        clean = cleanPlan({ ...(ctx.body ?? {}), currency: ctx.body?.currency ?? locationCurrency(app, ctx.locationId) });
+        clean = cleanPlan({ ...(ctx.body ?? {}), currency: ctx.body?.currency ?? agencyCurrency(ctx) });
       } catch (e) {
         throw bad((e as Error).message);
       }
@@ -524,7 +526,7 @@ export const saasModule: Module = {
       return {
         location_id: l.id,
         name: l.name,
-        plan: acc ? { id: acc.plan.id, name: acc.plan.name } : null,
+        plan: acc ? { id: acc.plan.id, name: acc.plan.name, currency: acc.plan.currency } : null,
         subscription: acc?.sub ?? null,
         mrr_cents: acc && PAYING.includes(acc.sub.status) ? monthlyValue(acc.plan, acc.sub.interval) : 0,
         usage: usageOf(app, l.id),
@@ -903,7 +905,7 @@ export const saasModule: Module = {
           bp.mrr_cents += v;
         }
       }
-      const currency = recurring.size === 1 ? [...recurring.keys()][0] : locationCurrency(app, ctx.locationId);
+      const currency = recurring.size === 1 ? [...recurring.keys()][0] : agencyCurrency(ctx);
       const mrr = recurring.get(currency) ?? 0;
       const since = new Date(Date.now() - 30 * 864e5).toISOString();
       const lost = Number(db.get<{ n: number }>(`SELECT COUNT(DISTINCT location_id) AS n FROM saas_events WHERE type = 'canceled' AND at >= ?`, since)?.n ?? 0);

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { locationCurrency } from '../i18n/currency';
+import { currencySymbol, locationCurrency } from '../i18n/currency';
 import { ago, api, d, money } from '../api';
 import { Icon } from '../icons';
 import { Badge, Check, CodeBox, Copy, Empty, Field, Input, Modal, Select, Spinner, Stat, Tabs, Textarea, act, confirmAsk, useLoad } from '../ui';
@@ -56,7 +56,7 @@ export function StatusBadge({ status }: { status?: string | null }) {
   return <Badge tone={tone}>{t(label)}</Badge>;
 }
 
-const euros = (cents: number) => (cents ? String(cents / 100).replace('.', ',') : '');
+const priceInput = (cents: number) => cents ? (cents / 100).toLocaleString(intlLocale(), { useGrouping: false, maximumFractionDigits: 2 }) : '';
 
 // --- overview -------------------------------------------------------------------------
 
@@ -178,8 +178,8 @@ function PlanEditor({ plan, settings, onClose, onSaved }: { plan?: any; settings
   const [f, setF] = useState<any>(() => ({
     name: plan?.name ?? '',
     description: plan?.description ?? '',
-    price_month: euros(plan?.price_month_cents ?? 0),
-    price_year: euros(plan?.price_year_cents ?? 0),
+    price_month: priceInput(plan?.price_month_cents ?? 0),
+    price_year: priceInput(plan?.price_year_cents ?? 0),
     trial_days: String(plan?.trial_days ?? 14),
     snapshot_id: plan?.snapshot_id ?? '',
     public: plan ? !!plan.public : true,
@@ -221,10 +221,10 @@ function PlanEditor({ plan, settings, onClose, onSaved }: { plan?: any; settings
         <Textarea value={f.description} onChange={(v) => setF({ ...f, description: v })} rows={2} />
       </Field>
       <div className="grid3">
-        <Field label={t('Preis pro Monat (€)')} hint={t('leer = kein Monatspreis')}>
+        <Field label={t('Preis pro Monat ({currency})', { currency: currencySymbol(plan?.currency) })} hint={t('leer = kein Monatspreis')}>
           <Input value={f.price_month} onChange={(v) => setF({ ...f, price_month: v })} inputMode="decimal" placeholder="49" />
         </Field>
-        <Field label={t('Preis pro Jahr (€)')} hint={t('leer = kein Jahrespreis')}>
+        <Field label={t('Preis pro Jahr ({currency})', { currency: currencySymbol(plan?.currency) })} hint={t('leer = kein Jahrespreis')}>
           <Input value={f.price_year} onChange={(v) => setF({ ...f, price_year: v })} inputMode="decimal" placeholder="490" />
         </Field>
         <Field label={t('Testphase (Tage)')} hint={t('0 = sofort zahlen')}>
@@ -534,7 +534,7 @@ function Accounts() {
                       <span className="muted">{lim(k)}</span>
                     </td>
                   ))}
-                  <td className="nowrap">{r.mrr_cents ? money(r.mrr_cents) : '–'}</td>
+                  <td className="nowrap">{r.mrr_cents ? money(r.mrr_cents, r.plan?.currency) : '–'}</td>
                   <td>
                     <button className="btn small secondary" disabled={!plans.data!.length} onClick={() => setEdit(r)}>
                       {t('Tarif')}

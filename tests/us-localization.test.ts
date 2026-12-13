@@ -55,6 +55,10 @@ describe('US location and document currency', () => {
       expect(current.currency).toBe('USD');
       expect(Object.keys(current).sort()).toEqual(['currency', 'id', 'name', 'timezone']);
       expect(locations.find((l: { id: string }) => l.id === other.id).currency).toBe('EUR');
+      expect((await t.api.get('/api/saas/overview')).data).toMatchObject({ currency: 'USD', mrr_cents: 0, by_currency: [] });
+      expect((await t.api.get('/api/saas/overview', { 'x-location-id': other.id })).data.currency).toBe('EUR');
+      expect((await t.api.post('/api/saas/plans', { name: 'Monthly', price_month: '12.50' })).data).toMatchObject({ currency: 'USD', price_month_cents: 1250 });
+      expect((await t.api.post('/api/saas/plans', { name: 'Explicit', currency: 'CAD' })).data.currency).toBe('CAD');
       const workflow = (await t.api.get('/api/workflow-catalog', { 'x-pghl-lang': 'en' })).data;
       const fields = workflow.actions.find((a: { type: string }) => a.type === 'format_number').fields;
       expect(fields.find((f: { key: string }) => f.key === 'currency').default).toBe('USD');
