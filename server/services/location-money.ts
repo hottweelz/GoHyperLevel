@@ -10,8 +10,8 @@ export function locationEnglish(app: App, locationId: string): boolean {
   return invoiceLocale(app.location(locationId) ?? {}) === 'en-US';
 }
 
-export function locationMoney(app: App, locationId: string, cents: number, code?: string | null): string {
+export function locationMoney(app: App, locationId: string, cents: number, code?: string | null, maximumFractionDigits?: number): string {
   const location = app.location(locationId) ?? {};
   const currency = code && /^[a-z]{3}$/i.test(code) ? code.toUpperCase() : invoiceCurrency(location);
-  return new Intl.NumberFormat(invoiceLocale(location), { style: 'currency', currency }).format(cents / 100);
+  return new Intl.NumberFormat(invoiceLocale(location), { style: 'currency', currency, maximumFractionDigits }).format(cents / 100);
 }

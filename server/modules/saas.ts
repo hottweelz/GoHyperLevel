@@ -883,14 +883,13 @@ export const saasModule: Module = {
     });
 
     // --- agency dashboard ------------------------------------------------------------------
-    router.get('/api/saas/overview', 'admin', () => {
+    router.get('/api/saas/overview', 'admin', (ctx) => {
       const subs = db.all<Subscription & { name: string }>('SELECT s.*, l.name FROM saas_subscriptions s JOIN locations l ON l.id = s.location_id');
       const plans = new Map(allPlans().map((p) => [p.id, p]));
       const counts: Record<SubStatus, number> = { trialing: 0, active: 0, past_due: 0, paused: 0, canceled: 0 };
-      const byPlan = new Map<string, { id: string; name: string; count: number; mrr_cents: number; trialing: number }>();
-      for (const p of plans.values()) byPlan.set(p.id, { id: p.id, name: p.name, count: 0, mrr_cents: 0, trialing: 0 });
-      let mrr = 0;
-      let currency = '';
+      const byPlan = new Map<string, { id: string; name: string; currency: string; count: number; mrr_cents: number; trialing: number }>();
+      for (const p of plans.values()) byPlan.set(p.id, { id: p.id, name: p.name, currency: p.currency, count: 0, mrr_cents: 0, trialing: 0 });
+      const recurring = new Map<string, number>();
       for (const s of subs) {
         counts[s.status] = (counts[s.status] ?? 0) + 1;
         const p = plans.get(s.plan_id);
@@ -900,11 +899,12 @@ export const saasModule: Module = {
         if (s.status === 'trialing') bp.trialing++;
         if (PAYING.includes(s.status)) {
           const v = monthlyValue(p, s.interval);
-          mrr += v;
+          recurring.set(p.currency, (recurring.get(p.currency) ?? 0) + v);
           bp.mrr_cents += v;
-          currency ||= p.currency;
         }
       }
+      const currency = recurring.size === 1 ? [...recurring.keys()][0] : locationCurrency(app, ctx.locationId);
+      const mrr = recurring.get(currency) ?? 0;
       const since = new Date(Date.now() - 30 * 864e5).toISOString();
       const lost = Number(db.get<{ n: number }>(`SELECT COUNT(DISTINCT location_id) AS n FROM saas_events WHERE type = 'canceled' AND at >= ?`, since)?.n ?? 0);
       const newAccounts = Number(db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM saas_subscriptions WHERE created_at >= ?`, since)?.n ?? 0);
@@ -915,10 +915,11 @@ export const saasModule: Module = {
         .slice(0, 25)
         .map((s) => {
           const p = plans.get(s.plan_id);
-          return { location_id: s.location_id, name: s.name, plan: p?.name ?? '', date: s.current_period_end, amount_cents: p ? priceOf(p, s.interval) : 0, currency: p?.currency ?? 'EUR', interval: s.interval, status: s.status, ends: !!s.cancel_at_period_end };
+          return { location_id: s.location_id, name: s.name, plan: p?.name ?? '', date: s.current_period_end, amount_cents: p ? priceOf(p, s.interval) : 0, currency: p?.currency ?? currency, interval: s.interval, status: s.status, ends: !!s.cancel_at_period_end };
         });
       return {
-        currency: currency || allPlans()[0]?.currency || 'EUR',
+        currency,
+        by_currency: Array.from(recurring, ([currency, mrr_cents]) => ({ currency, mrr_cents, arr_cents: mrr_cents * 12 })),
         mrr_cents: mrr,
         arr_cents: mrr * 12,
         counts,

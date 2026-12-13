@@ -140,7 +140,7 @@ function run(app: App, p: Principal, input: any, opts: { scope?: string; locatio
     // Record-access rules: a source whose numbers would show a field hidden from this person is closed to them.
     const why = (app.services.reportBlocked as ((p: Principal, sourceKey: string, locations: string[]) => string | undefined) | undefined)?.(p, src.key, locations);
     if (why) throw new HttpError(403, why);
-    return runReport({ db: app.db, sources: list, locations, tz: tzOf(app, p.locationId), timeoutMs: app.services.reportTimeoutMs ?? 8000, maxRows: 1000, ...rowScope(app, p, locations) }, q);
+    return runReport({ db: app.db, sources: list, locations, locationCurrencies: Object.fromEntries(locations.map((loc) => [loc, locationCurrency(app, loc)])), tz: tzOf(app, p.locationId), timeoutMs: app.services.reportTimeoutMs ?? 8000, maxRows: 1000, ...rowScope(app, p, locations) }, q);
   });
 }
 
@@ -389,7 +389,7 @@ export const reportsModule: Module = {
     router.post('/api/reports/export.csv', 'location', (ctx) => {
       const r = run(app, principal(ctx), body(ctx), { scope: ctx.body?.scope, locationIds: ctx.body?.location_ids });
       const file = `${(str(ctx.body?.name, 'Name', { max: 80 }) || r.source.label).replace(/[^\wäöüÄÖÜß-]+/g, '-')}.csv`;
-      return { __raw: true as const, status: 200, headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${encodeURIComponent(file)}"` }, body: toCsv(r) };
+      return { __raw: true as const, status: 200, headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${encodeURIComponent(file)}"` }, body: toCsv(r, locationEnglish(app, ctx.locationId)) };
     });
     router.get('/api/reports/values', 'location', (ctx) =>
       asHttp(() => {
@@ -397,7 +397,7 @@ export const reportsModule: Module = {
         const src = list.find((s) => s.key === ctx.query.get('source'));
         if (!src) throw bad('Unbekannte Datenquelle');
         const locations = allowedLocations(app, principal(ctx), src, ctx.query.get('scope') ?? 'location');
-        return fieldValues({ db, sources: list, locations, tz: tzOf(app, ctx.locationId), timeoutMs: 4000, ...rowScope(app, principal(ctx), locations) }, src.key, String(ctx.query.get('field') ?? ''));
+        return fieldValues({ db, sources: list, locations, locationCurrencies: Object.fromEntries(locations.map((loc) => [loc, locationCurrency(app, loc)])), tz: tzOf(app, ctx.locationId), timeoutMs: 4000, ...rowScope(app, principal(ctx), locations) }, src.key, String(ctx.query.get('field') ?? ''));
       }),
     );
 

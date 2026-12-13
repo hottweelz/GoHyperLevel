@@ -131,7 +131,7 @@ async function dealsList(w: WidgetCtx, c: Record<string, any>): Promise<View> {
   list = [...list].sort(c.sort === 'oldest' ? (a, b) => String(a.updated_at).localeCompare(String(b.updated_at)) : c.sort === 'recent' ? (a, b) => String(b.updated_at).localeCompare(String(a.updated_at)) : (a, b) => Number(b.value) - Number(a.value));
   const tone: Record<string, Tone> = { open: 'blue', won: 'green', lost: 'red', abandoned: 'gray' };
   const label: Record<string, string> = { open: 'Offen', won: 'Gewonnen', lost: 'Verloren', abandoned: 'Aufgegeben' };
-  const rows: ListRow[] = list.slice(0, c.limit).map((d) => ({ id: d.id, title: d.name, subtitle: [nameOf(d), stages.get(`${d.pipeline_id}:${d.stage_id}`)].filter(Boolean).join(' · '), meta: locationMoney(w.app, w.locationId, (d.value || 0) * 100, d.currency), at: d.updated_at, badge: { text: label[d.status] ?? d.status, tone: tone[d.status] ?? 'gray' }, url: `opportunities?pipeline=${d.pipeline_id}` }));
+  const rows: ListRow[] = list.slice(0, c.limit).map((d) => ({ id: d.id, title: d.name, subtitle: [nameOf(d), stages.get(`${d.pipeline_id}:${d.stage_id}`)].filter(Boolean).join(' · '), meta: locationMoney(w.app, w.locationId, (d.value || 0) * 100, d.currency, 0), at: d.updated_at, badge: { text: label[d.status] ?? d.status, tone: tone[d.status] ?? 'gray' }, url: `opportunities?pipeline=${d.pipeline_id}` }));
   return { kind: 'list', rows, total: list.length, empty: 'Keine Deals mit diesem Filter.', url: '/app/opportunities' };
 }
 
@@ -204,7 +204,7 @@ async function pipelineView(w: WidgetCtx, c: Record<string, any>): Promise<View>
       count: mine.length,
       sums_by_currency: [...sums].map(([currency, value]) => ({ currency, value })),
       ...(mine.every((d) => (d.currency || locationCurrency(w.app, w.locationId)) === locationCurrency(w.app, w.locationId)) ? { sum: mine.reduce((n, d) => n + Number(d.value || 0), 0) } : {}),
-      cards: sorted.slice(0, c.cards).map((d) => ({ id: d.id, title: d.name, subtitle: nameOf(d), meta: locationMoney(w.app, w.locationId, (d.value || 0) * 100, d.currency), url: `opportunities?pipeline=${pipe.id}` })),
+      cards: sorted.slice(0, c.cards).map((d) => ({ id: d.id, title: d.name, subtitle: nameOf(d), meta: locationMoney(w.app, w.locationId, (d.value || 0) * 100, d.currency, 0), url: `opportunities?pipeline=${pipe.id}` })),
     };
   });
   return { kind: 'kanban', columns, title: pipe.name, url: `/app/opportunities?pipeline=${pipe.id}`, empty: 'Keine Deals in dieser Pipeline.' };

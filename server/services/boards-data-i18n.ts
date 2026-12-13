@@ -56,7 +56,7 @@ function figure(s: string, lang: DataLang): string {
   const pct = /^(-?\d+)(?:,(\d+))? %$/.exec(s);
   if (pct) return lang === 'en' ? `${pct[1]}${pct[2] ? `.${pct[2]}` : ''}%` : s;
   const day = /^(\d{2})\.(\d{2})\.$/.exec(s);
-  if (day) return `${day[1]}/${day[2]}`;
+  if (day) return lang === 'en' ? `${day[2]}/${day[1]}` : `${day[1]}/${day[2]}`;
   return money(s, lang);
 }
 

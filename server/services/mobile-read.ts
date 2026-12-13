@@ -27,6 +27,7 @@ function addCurrencyTotals(app: App, out: Map<string, CurrencyTotals>, key: Excl
 }
 
 const names = (locs: Loc[]) => new Map(locs.map((l) => [l.id, l.name]));
+const displayContact = (c: any, app?: App, locationId?: string) => app && locationId && locationEnglish(app, locationId) && c && ![c.first_name, c.last_name, c.email, c.phone].some(Boolean) ? 'Unknown' : contactName(c);
 const limitOf = (ctx: Ctx, def: number, max = 50) => clampInt(ctx.query.get('limit'), def, 1, max);
 /**
  * The record-access rules (docs/sales.md) for what the app lists: " AND <clause>" over one or more sub-accounts (each has its own rules),
@@ -225,7 +226,7 @@ export function inbox(app: App, ctx: Ctx) {
         location_id: v.location_id,
         location_name: n.get(v.location_id) ?? '',
         contact_id: v.contact_id,
-        contact_name: contactName(v),
+        contact_name: displayContact(v, app, v.location_id),
         channel: channel || null,
         last_message: rules?.hidden.conversations.has('preview') ? '' : plain(v.last_message, 300),
         last_direction: direction || null,
@@ -270,7 +271,7 @@ export async function conversation(app: App, ctx: Ctx, conversationId: string) {
     location_name: loc.name,
     unread: Number(v.unread ?? 0),
     starred: !!v.starred,
-    contact: { id: c.id, name: contactName(c), phone: c.phone || null, email: c.email || null },
+    contact: { id: c.id, name: displayContact(c, app, loc.id), phone: c.phone || null, email: c.email || null },
     channels,
     messages,
   };
@@ -280,7 +281,7 @@ export function messageOut(m: any) {
   return { id: m.id, direction: m.direction, channel: m.channel, subject: m.subject || null, body: plain(m.body), at: m.created_at, status: m.status, error: m.error || null };
 }
 
-export function taskOut(t: any, n: Map<string, string>) {
+export function taskOut(t: any, n: Map<string, string>, app?: App) {
   return {
     id: t.id,
     title: t.title,
@@ -290,7 +291,7 @@ export function taskOut(t: any, n: Map<string, string>) {
     location_id: t.location_id,
     location_name: n.get(t.location_id) ?? '',
     contact_id: t.contact_id ?? null,
-    contact_name: t.contact_id ? contactName(t) : null,
+    contact_name: t.contact_id ? displayContact(t, app, t.location_id) : null,
     assigned_to: t.assigned_to ?? null,
   };
 }
@@ -322,12 +323,12 @@ export function tasks(app: App, ctx: Ctx) {
     );
   }
   out.sort((a, b) => (filter === 'done' ? String(b.completed_at ?? '').localeCompare(String(a.completed_at ?? '')) : String(a.due_at ?? '9999').localeCompare(String(b.due_at ?? '9999'))));
-  return out.slice(0, limit).map((r) => taskOut(r, n));
+  return out.slice(0, limit).map((r) => taskOut(r, n, app));
 }
 
 const URL_RE = /https?:\/\/[^\s<>"']+/i;
 
-export function appointmentOut(a: any, n: Map<string, string>) {
+export function appointmentOut(a: any, n: Map<string, string>, app?: App) {
   let settings: any = {};
   try {
     settings = typeof a.calendar_settings === 'string' ? JSON.parse(a.calendar_settings) : (a.calendar_settings ?? {});
@@ -344,7 +345,7 @@ export function appointmentOut(a: any, n: Map<string, string>) {
     end: a.end_at,
     status: a.status,
     contact_id: a.contact_id ?? null,
-    contact_name: a.contact_id ? contactName(a) : null,
+    contact_name: a.contact_id ? displayContact(a, app, a.location_id) : null,
     phone: a.phone || null,
     meeting_url: url,
     host_id: a.assignee_id ?? null,
@@ -369,10 +370,10 @@ export function appointments(app: App, ctx: Ctx) {
       ...app.db.all(`${APPOINTMENT_SELECT} WHERE a.location_id IN (${marks(g.length)}) AND a.status != 'blocked' AND a.start_at >= ? AND a.start_at < ? ORDER BY a.start_at LIMIT 200`, ...ids(g), b.dayStart, b.daysAgo(-days)),
     );
   }
-  return out.sort((a, b) => a.start_at.localeCompare(b.start_at)).map((a) => appointmentOut(a, n));
+  return out.sort((a, b) => a.start_at.localeCompare(b.start_at)).map((a) => appointmentOut(a, n, app));
 }
 
-export function dealOut(o: any, n: Map<string, string>, stages: Map<string, string>, fallbackCurrency = 'EUR') {
+export function dealOut(o: any, n: Map<string, string>, stages: Map<string, string>, fallbackCurrency = 'EUR', app?: App) {
   return {
     id: o.id,
     name: o.name,
@@ -385,7 +386,7 @@ export function dealOut(o: any, n: Map<string, string>, stages: Map<string, stri
     stage_name: stages.get(`${o.pipeline_id}:${o.stage_id}`) ?? '',
     pipeline_id: o.pipeline_id,
     contact_id: o.contact_id,
-    contact_name: contactName(o),
+    contact_name: displayContact(o, app, o.location_id),
     location_id: o.location_id,
     location_name: n.get(o.location_id) ?? '',
     updated_at: o.updated_at,
@@ -433,14 +434,14 @@ export function deals(app: App, ctx: Ctx) {
         )
         .map((o) => {
           const rules = rulesIn(app, ctx, o.location_id);
-          const out = dealOut(o, n, stages, locationCurrency(app, o.location_id));
+          const out = dealOut(o, n, stages, locationCurrency(app, o.location_id), app);
           return rules ? { ...maskContactFields(rules, out), ...(rules.hidden.deals.has('value') ? { value_cents: 0 } : {}) } : out;
         })
     : [];
   return { pipelines, top };
 }
 
-export function callOut(c: any, n: Map<string, string>) {
+export function callOut(c: any, n: Map<string, string>, app?: App) {
   const missed = c.direction === 'in' && !c.answered && ['completed', 'missed', 'voicemail', 'busy', 'no-answer', 'failed', 'canceled'].includes(c.status);
   return {
     id: c.id,
@@ -450,7 +451,7 @@ export function callOut(c: any, n: Map<string, string>) {
     from: c.from_number || null,
     to: c.to_number || null,
     contact_id: c.contact_id ?? null,
-    contact_name: c.contact_id ? contactName(c) : null,
+    contact_name: c.contact_id ? displayContact(c, app, c.location_id) : null,
     at: c.started_at,
     duration_s: Number(c.duration ?? 0),
     has_voicemail: c.status === 'voicemail' && !!c.recording_sid,
@@ -479,7 +480,7 @@ export function calls(app: App, ctx: Ctx) {
       limitOf(ctx, 10),
     )
     .map((c) => {
-      const out = callOut(c, n);
+      const out = callOut(c, n, app);
       // …and a hidden phone number stays hidden with the call that carries it.
       return rulesIn(app, ctx, c.location_id)?.hidden.contacts.has('phone') ? { ...out, from: null, to: null } : out;
     });
@@ -543,7 +544,7 @@ export function reviews(app: App, ctx: Ctx) {
         ...ids(locs),
         limit,
       )
-      .map((r) => ({ id: r.id, author: r.contact_id ? contactName(r) : (locationEnglish(app, r.location_id) ? 'Customer' : 'Kunde'), rating: Number(r.rating), text: r.comment ?? '', at: r.responded_at ?? r.created_at, source: 'intern', replied: false, location_id: r.location_id, location_name: n.get(r.location_id) ?? '', link: null })),
+      .map((r) => ({ id: r.id, author: r.contact_id ? displayContact(r, app, r.location_id) : (locationEnglish(app, r.location_id) ? 'Customer' : 'Kunde'), rating: Number(r.rating), text: r.comment ?? '', at: r.responded_at ?? r.created_at, source: 'intern', replied: false, location_id: r.location_id, location_name: n.get(r.location_id) ?? '', link: null })),
   ]
     .sort((a, b) => String(b.at).localeCompare(String(a.at)))
     .slice(0, limit);
@@ -604,7 +605,7 @@ export function payments(app: App, ctx: Ctx) {
       kind: i.kind,
       number: i.number,
       title: i.title || `${locationEnglish(app, i.location_id) ? (i.kind === 'estimate' ? 'Quote' : 'Invoice') : (i.kind === 'estimate' ? 'Angebot' : 'Rechnung')} ${i.number}`,
-      contact_name: i.contact_id ? i.company || contactName(i) : null,
+      contact_name: i.contact_id ? i.company || displayContact(i, app, i.location_id) : null,
       total_cents: Number(i.total_cents ?? 0),
       currency: i.currency || locationCurrency(app, i.location_id),
       status: i.status,
@@ -654,8 +655,8 @@ export async function social(app: App, ctx: Ctx) {
   });
 }
 
-export function contactOut(c: any, n: Map<string, string>) {
-  return { id: c.id, name: contactName(c), first_name: c.first_name ?? '', last_name: c.last_name ?? '', email: c.email || null, phone: c.phone || null, company: c.company || null, location_id: c.location_id, location_name: n.get(c.location_id) ?? '' };
+export function contactOut(c: any, n: Map<string, string>, app?: App) {
+  return { id: c.id, name: displayContact(c, app, c.location_id), first_name: c.first_name ?? '', last_name: c.last_name ?? '', email: c.email || null, phone: c.phone || null, company: c.company || null, location_id: c.location_id, location_name: n.get(c.location_id) ?? '' };
 }
 
 export function contacts(app: App, ctx: Ctx) {
@@ -674,7 +675,7 @@ export function contacts(app: App, ctx: Ctx) {
   if (cn.sql) (where.push(cn.sql.replace(/^ AND /, '')), params.push(...cn.params));
   return app.db
     .all(`SELECT id, location_id, first_name, last_name, email, phone, company FROM contacts WHERE ${where.join(' AND ')} ORDER BY ${q ? 'first_name, last_name' : 'COALESCE(last_activity_at, updated_at) DESC'} LIMIT ?`, ...params, limitOf(ctx, 20))
-    .map((c) => contactOut(maskContactFields(rulesIn(app, ctx, c.location_id), c), n));
+    .map((c) => contactOut(maskContactFields(rulesIn(app, ctx, c.location_id), c), n, app));
 }
 
 export { names as locationNames };

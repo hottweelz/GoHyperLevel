@@ -101,11 +101,19 @@ it('keeps US catalogs, demo copy, MCP descriptions and all rendered starter emai
   }
   setLocationCurrencies([{ id: 'us', currency: 'USD' }]);
   selectCurrencyLocation('us');
+  // These prices belong to the provider or the EUR ledger. A new label still has to pass the guard.
+  const fixedCurrency = new Set([
+    'accounting:Net (€)', 'accounting:Tax (€)', 'accounting:Gross (€)', 'accounting:Amount (€, gross)',
+    'accounting:Net price (€)', 'accounting:Amount (€)', 'cloud:Cloud {label} (€ per month)',
+    'cloud:{month} € per month · {year} € per year ({permonth} € per month)', 'cloud:Self-hosting guide (€0)',
+  ]);
   for (const [ns, loader] of Object.entries(CATALOGS.en)) {
     const dict = (await loader!()).default;
     for (const v of Object.values(dict)) {
       for (const s of typeof v === 'string' ? [v] : Object.values(v)) {
-        if (typeof s === 'string') inspect(ns, currencyText(s), !['accounting', 'cloud'].includes(ns) && !/§|BFSG|BGB|SEPA/.test(s));
+        if (typeof s !== 'string') continue;
+        const output = ns === 'accounting' || ns === 'cloud' ? s : currencyText(s);
+        inspect(ns, output, !fixedCurrency.has(`${ns}:${s}`) && !/§|BFSG|BGB|SEPA/.test(s));
       }
     }
   }

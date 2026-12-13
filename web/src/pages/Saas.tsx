@@ -65,7 +65,10 @@ function Overview({ goSettings }: { goSettings: () => void }) {
   const o = useLoad(() => api.get('/api/saas/overview'), []);
   const x = o.data;
   if (!x) return <Spinner />;
-  const cur = x.currency;
+  const cur = x.currency || locationCurrency();
+  const total = (key: 'mrr_cents' | 'arr_cents') => x.by_currency?.length
+    ? x.by_currency.map((row: any) => money(row[key], row.currency)).join(' · ')
+    : money(x[key], cur);
   const maxMrr = Math.max(1, ...x.plans.map((p: any) => p.mrr_cents));
   return (
     <>
@@ -78,7 +81,7 @@ function Overview({ goSettings }: { goSettings: () => void }) {
         </div>
       )}
       <SortableGrid id="saas.stats" className="stats">
-        <Stat label={t('MRR')} value={money(x.mrr_cents, cur)} sub={t('ARR {v0}', { v0: money(x.arr_cents, cur) })} />
+        <Stat label={t('MRR')} value={total('mrr_cents')} sub={t('ARR {v0}', { v0: total('arr_cents') })} />
         <Stat label={t('Aktive Abos')} value={x.counts.active} sub={t('{new_30d} neu in 30 Tagen', { new_30d: String(x.new_30d) })} />
         <Stat label={t('Testphase')} value={x.counts.trialing} sub={t('noch ohne Umsatz')} />
         <Stat label={t('Zahlung offen')} value={x.counts.past_due + x.counts.paused} sub={t('{paused} davon pausiert', { paused: String(x.counts.paused) })} />
@@ -105,11 +108,11 @@ function Overview({ goSettings }: { goSettings: () => void }) {
                       {p.trialing ? <span className="muted small"> ({p.trialing} {t('Test)')}</span> : null}
                     </td>
                     <td style={{ width: '45%' }}>
-                      <div className="saas-mrr" title={t('{name}: {v0} pro Monat', { name: String(p.name), v0: money(p.mrr_cents, cur) })}>
+                      <div className="saas-mrr" title={t('{name}: {v0} pro Monat', { name: String(p.name), v0: money(p.mrr_cents, p.currency || cur) })}>
                         <div className="saas-mrr-track">
                           <div className="saas-mrr-bar" style={{ width: `${Math.max(p.mrr_cents ? 3 : 0, Math.round((p.mrr_cents / maxMrr) * 100))}%` }} />
                         </div>
-                        <span>{money(p.mrr_cents, cur)}</span>
+                        <span>{money(p.mrr_cents, p.currency || cur)}</span>
                       </div>
                     </td>
                   </tr>

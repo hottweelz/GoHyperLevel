@@ -4,7 +4,7 @@ import { chunks, googleEmail, googleIdentifiers, googlePhone, metaEmail, metaNam
 import { cleanSpec, reviewOf, tracking, validateSpec, withUtm, type AdSpec } from '../server/services/ads-manager.js';
 import { adPayload, adsetPayload, campaignPayload, creativePayload, leadFormPayload, optimisation, targetingOf, targetsEu } from '../server/services/ads-meta.js';
 import { dailyCents, languageConstant, pmaxMutate, searchMutate, statusMutate } from '../server/services/ads-google.js';
-import { cleanRule, evaluate, metricValue } from '../server/services/ads-rules.js';
+import { cleanRule, describeRule, evaluate, metricValue } from '../server/services/ads-rules.js';
 import { mapLead } from '../server/services/ads-leads.js';
 
 const hex = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex');
@@ -344,6 +344,13 @@ describe('spec, review and UTM', () => {
 });
 
 describe('rules: pause when CPL > X', () => {
+  it('describes the account currency or explicitly leaves it unknown', () => {
+    const r = { metric: 'cpl' as const, op: '>' as const, value: 2500, window_days: 3, min_spend_cents: 0, action: 'pause' as const };
+    expect(describeRule(r, 'USD', true)).toContain('$25.00');
+    expect(describeRule(r, 'GBP', true)).toContain('£25.00');
+    expect(describeRule(r, null, true)).toContain('25.00 account currency');
+  });
+
   const n = (o: Partial<Record<string, number>> = {}) => ({ spend_cents: 6000, impressions: 4000, clicks: 80, platform_leads: 2, crm_leads: 0, ...o });
   it('cost per lead uses CRM leads when there are any, else the platform count; no lead yet = spend so far', () => {
     expect(metricValue('cpl', n())).toBe(3000);

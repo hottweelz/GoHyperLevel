@@ -47,7 +47,8 @@ export function fmt(v: number | null | undefined, format: Format, currency?: str
   if (v === null || v === undefined || Number.isNaN(v)) return '–';
   switch (format) {
     case 'money':
-      return new Intl.NumberFormat(intlLocale(), { style: 'currency', currency: currency || locationCurrency(), maximumFractionDigits: Math.abs(v) >= 1000 ? 0 : 2 }).format(v);
+      if (currency === 'XXX') return `${nf(2).format(v)} XXX`;
+      try { return new Intl.NumberFormat(intlLocale(), { style: 'currency', currency: currency || locationCurrency(), maximumFractionDigits: Math.abs(v) >= 1000 ? 0 : 2 }).format(v); } catch { return `${nf(2).format(v)} ${currency}`; }
     case 'percent':
       return percentText(nf(1).format(v));
     case 'days':
@@ -64,7 +65,12 @@ export function fmtAxis(v: number, format: Format, currency?: string): string {
   const a = Math.abs(v);
   const t = tr('core');
   const n = a >= 1e6 ? t('{n} Mio.', { n: nf(1).format(v / 1e6) }) : a >= 1e4 ? t('{n} Tsd.', { n: nf(0).format(v / 1e3) }) : nf(a < 10 && !Number.isInteger(v) ? 1 : 0).format(v);
-  return format === 'money' ? new Intl.NumberFormat(intlLocale(), { style: 'currency', currency: currency || locationCurrency(), maximumFractionDigits: 0 }).formatToParts(1).map((p) => p.type === 'integer' ? n : p.value).join('') : format === 'percent' ? percentText(n) : n;
+  if (format === 'money') {
+    if (currency === 'XXX') return `${n} XXX`;
+    try { return new Intl.NumberFormat(intlLocale(), { style: 'currency', currency: currency || locationCurrency(), maximumFractionDigits: 0 }).formatToParts(1).map((p) => p.type === 'integer' ? n : p.value).join(''); }
+    catch { return `${n} ${currency}`; }
+  }
+  return format === 'percent' ? percentText(n) : n;
 }
 
 export function delta(cur: number | null | undefined, prev: number | null | undefined): number | null {

@@ -111,6 +111,22 @@ const out = (r: ScenarioRow, withInput: boolean, lang: DataLang | null = null) =
   ...(withInput ? { input: storedInput(r) } : {}),
 });
 
+// Only built-in reference labels are adjusted. Schema defaults and saved user data are not touched.
+function usSchema(node: any, statutory = false): void {
+  if (!node || typeof node !== 'object') return;
+  if (!statutory && typeof node.description === 'string') {
+    node.description = node.description.replace(/\[€(\/month|\/year|\/h)?\]$/, (_: string, suffix = '') => `[$${suffix}]`)
+      .replace('Fixed amount per charge (Stripe: €0.25)', 'Fixed amount per charge (example: $0.25)');
+  }
+  if (node.properties) for (const [key, child] of Object.entries(node.properties)) usSchema(child, statutory || key === 'tax');
+  if (node.items) usSchema(node.items, statutory);
+}
+
+// These descriptions are built-in examples, not currency conversion or customer-entered text.
+function usPresetText(text: string): string {
+  return text.replace(/€(?=\d)/g, '$');
+}
+
 export const calcModule: Module = {
   name: 'calc',
   migrations: [
@@ -170,14 +186,26 @@ export const calcModule: Module = {
     };
 
     // --- reference data ---------------------------------------------------------------------------------------------
-    router.get('/api/calc/schema', 'location', (ctx) => localizeData(inputSchema(), dataLang(ctx.req), CALC_TEXTS, ['description', 'title']));
-    router.get('/api/calc/presets', 'location', (ctx) => localizeData(PRESETS.map((p) => ({ key: p.key, name: p.name, description: p.description })), dataLang(ctx.req), CALC_TEXTS, ['name', 'description']));
+    router.get('/api/calc/schema', 'location', (ctx) => {
+      const lang = dataLang(ctx.req);
+      const schema = localizeData(inputSchema(), lang, CALC_TEXTS, ['description', 'title']);
+      if (lang === 'en' && locationCurrency(app, ctx.locationId) === 'USD') usSchema(schema);
+      return schema;
+    });
+    router.get('/api/calc/presets', 'location', (ctx) => {
+      const lang = dataLang(ctx.req);
+      const presets = localizeData(PRESETS.map((p) => ({ key: p.key, name: p.name, description: p.description })), lang, CALC_TEXTS, ['name', 'description']);
+      return lang === 'en' && locationCurrency(app, ctx.locationId) === 'USD' ? presets.map((p) => ({ ...p, name: usPresetText(p.name), description: usPresetText(p.description) })) : presets;
+    });
     router.get('/api/calc/presets/:key', 'location', (ctx) => {
       const p = presetByKey(ctx.params.key);
       if (!p) throw notFound('Vorlage nicht gefunden');
       const lang = dataLang(ctx.req);
       // The preset's input (plan names, notes, payment methods) is example data a person edits and saves: it stays German.
-      return { key: p.key, name: dataText(p.name, lang, CALC_TEXTS), description: dataText(p.description, lang, CALC_TEXTS), input: guarded(() => presetInput(p.key)) };
+      const us = lang === 'en' && locationCurrency(app, ctx.locationId) === 'USD';
+      const name = dataText(p.name, lang, CALC_TEXTS);
+      const description = dataText(p.description, lang, CALC_TEXTS);
+      return { key: p.key, name: us ? usPresetText(name) : name, description: us ? usPresetText(description) : description, input: guarded(() => presetInput(p.key)) };
     });
 
     // --- calculate (no state, no audit entry) -----------------------------------------------------------------------

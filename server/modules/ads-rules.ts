@@ -1,3 +1,4 @@
+import { locationEnglish } from '../services/location-money.js';
 import type { Module } from '../core/app.js';
 import { bad, notFound } from '../core/http.js';
 import { ymdInTz } from '../core/time.js';
@@ -55,7 +56,20 @@ export const adsRulesModule: Module = {
     const tzOf = (loc: string) => app.location(loc)?.timezone || 'Europe/Berlin';
     const dayAgo = (loc: string, n: number) => ymdInTz(new Date(Date.now() - n * 864e5), tzOf(loc));
 
-    const outRule = (r: any) => ({ ...r, enabled: !!r.enabled, text: describeRule(r) });
+    const ruleCurrency = (r: any): string | null => {
+      const loc = String(r.location_id);
+      if (r.campaign_ref && !String(r.campaign_ref).includes(':')) {
+        const c = db.get<{ currency: string }>('SELECT currency FROM ads_campaigns WHERE id = ? AND location_id = ?', r.campaign_ref, loc);
+        if (c?.currency) return c.currency;
+      }
+      const remote = /^(meta|google):/.exec(String(r.campaign_ref || ''));
+      const platforms = remote ? [remote[1] as Platform] : r.platform === 'all' ? PLATFORMS : [r.platform as Platform];
+      const connections = platforms.map((p) => loadConnection(app, loc, p)).filter((c) => c?.enabled);
+      if (!connections.length || connections.some((c) => typeof c?.config.currency !== 'string' || !c.config.currency)) return null;
+      const currencies = [...new Set(connections.map((c) => String(c!.config.currency)))];
+      return currencies.length === 1 ? currencies[0] : null;
+    };
+    const outRule = (r: any) => ({ ...r, enabled: !!r.enabled, text: describeRule(r, ruleCurrency(r), locationEnglish(app, r.location_id)) });
 
     /** Does this rule apply to the campaign (platform, and HyperLevel id or platform id)? */
     const applies = (loc: string, r: Rule, platform: Platform, campaignId: string) => {
@@ -100,7 +114,7 @@ export const adsRulesModule: Module = {
           if (!o.dryRun) {
             try {
               if (rule.action === 'pause') {
-                await applyStatus(app, undefined, { locationId, platform: c.platform, remoteId: c.campaign_id, status: 'paused', actor: `Regel „${rule.name}“`, why: describeRule(rule, row.currency) });
+                await applyStatus(app, undefined, { locationId, platform: c.platform, remoteId: c.campaign_id, status: 'paused', actor: `Regel „${rule.name}“`, why: describeRule(rule, row.currency || null, locationEnglish(app, locationId)) });
                 hit.result = 'pausiert';
               } else hit.result = 'gemeldet';
             } catch (e) {
@@ -132,7 +146,7 @@ export const adsRulesModule: Module = {
       if (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM ads_rules WHERE location_id = ?', ctx.locationId)!.n >= 50) throw bad('Höchstens 50 Regeln je Sub-Account');
       const row = { id: id(), location_id: ctx.locationId, ...r, enabled: ctx.body?.enabled === false ? 0 : 1, created_by: ctx.user?.id ?? null, created_at: now(), updated_at: now() };
       db.insert('ads_rules', row);
-      audit(app, ctx, 'ads.rule.create', `Regel „${row.name}“: ${describeRule(row)}`, { locationId: ctx.locationId, entityId: row.id });
+      audit(app, ctx, 'ads.rule.create', `Regel „${row.name}“: ${describeRule(row, ruleCurrency(row), locationEnglish(app, ctx.locationId))}`, { locationId: ctx.locationId, entityId: row.id });
       return outRule(db.get('SELECT * FROM ads_rules WHERE id = ?', row.id));
     });
 

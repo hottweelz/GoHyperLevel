@@ -66,9 +66,18 @@ export function evaluate(rule: Pick<Rule, 'metric' | 'op' | 'value' | 'min_spend
   return { hit: rule.op === '>' ? value > rule.value : value < rule.value, value };
 }
 
-export function describeRule(r: Pick<Rule, 'metric' | 'op' | 'value' | 'window_days' | 'min_spend_cents' | 'action'>, currency = 'EUR'): string {
-  const money = (c: number) => (c / 100).toLocaleString('de-DE', { style: 'currency', currency });
-  const v = r.metric === 'ctr' ? `${r.value.toLocaleString('de-DE')} %` : r.metric === 'leads' ? String(r.value) : money(r.value);
+export function describeRule(r: Pick<Rule, 'metric' | 'op' | 'value' | 'window_days' | 'min_spend_cents' | 'action'>, currency: string | null = 'EUR', english = false): string {
+  const locale = english ? 'en-US' : 'de-DE';
+  const money = (c: number) => {
+    if (!currency) return `${(c / 100).toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${english ? 'account currency' : 'Kontowährung'}`;
+    try { return (c / 100).toLocaleString(locale, { style: 'currency', currency }); }
+    catch { return `${(c / 100).toLocaleString(locale)} ${currency}`; }
+  };
+  const v = r.metric === 'ctr' ? `${r.value.toLocaleString(locale)} %` : r.metric === 'leads' ? String(r.value) : money(r.value);
+  if (english) {
+    const labels: Record<RuleMetric, string> = { cpl: 'Cost per lead', cpc: 'Cost per click', ctr: 'Click-through rate (CTR)', spend: 'Spend', leads: 'Leads' };
+    return `${labels[r.metric]} ${r.op === '>' ? 'above' : 'below'} ${v} (last ${r.window_days} days${r.min_spend_cents ? `, minimum spend ${money(r.min_spend_cents)}` : ''}) → ${r.action === 'pause' ? 'pause' : 'notify'}`;
+  }
   const act = r.action === 'pause' ? 'pausieren' : 'benachrichtigen';
   return `${RULE_LABEL[r.metric]} ${r.op === '>' ? 'über' : 'unter'} ${v} (letzte ${r.window_days} Tage${r.min_spend_cents ? `, ab ${money(r.min_spend_cents)} Ausgaben` : ''}) → ${act}`;
 }
