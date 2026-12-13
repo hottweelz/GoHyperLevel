@@ -190,7 +190,7 @@ export default {
   'Als Entwurf speichern': 'Save as draft',
   'Agent entwerfen': 'Design agent',
   'Beschreib mir deinen KI-Mitarbeiter: Was soll er tun, wann und was darf er? Ich wähle die passenden Werkzeuge aus dem Katalog und schlage Anweisungen, Sicherheitsmodus und einen Zeitplan vor.':
-    'Describe your AI employee: what should it do, when, and what may it do? I pick the matching tools from the catalogue and suggest instructions, a safety mode and a schedule.',
+    'Describe your AI employee: what should it do, when, and what may it do? I pick the matching tools from the catalog and suggest instructions, a safety mode and a schedule.',
   'Beschreibung des Agenten': 'Description of the agent',
   Anweisungen: 'Instructions',
   'Werkzeuge ({n})': 'Tools ({n})',

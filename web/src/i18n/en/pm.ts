@@ -446,7 +446,7 @@ export default {
   // PmSettings.tsx – project settings, statuses, sections, fields, automations, templates, rates
   Allgemein: 'General',
   Verantwortlich: 'Owner',
-  Projektfarbe: 'Project colour',
+  Projektfarbe: 'Project color',
   'Stundensatz (€)': 'Hourly rate (€)',
   'Gilt für Zeiten dieses Projekts, wenn keine Person einen eigenen Satz hat': 'Applies to time in this project when no person has a rate of their own',
   'Ziel-Termin': 'Target date',
@@ -460,7 +460,7 @@ export default {
   'Niemand sieht das Projekt, solange kein Kontakt, keine Firma und kein Deal verknüpft ist.': 'Nobody sees the project as long as no contact, company or deal is linked.',
   'Jedes Projekt hat eigene Status – die Spalten im Board. Die Kategorie sagt, ob eine Aufgabe als offen, in Arbeit oder erledigt zählt.':
     'Each project has its own statuses – the columns of the board. The category says whether a task counts as open, in progress or done.',
-  'Farbe von {name}': 'Colour of {name}',
+  'Farbe von {name}': 'Color of {name}',
   'Name des Status': 'Status name',
   'Kategorie von {name}': 'Category of {name}',
   'Nach oben': 'Move up',
@@ -693,7 +693,7 @@ export default {
   'Auch nicht freigegebene Zeiten': 'Also time that is not approved',
   '{n} Einträge werden berechnet.': { one: '{n} entry is billed.', other: '{n} entries are billed.' },
   ' Jeder Eintrag wird auf {n} Minuten aufgerundet.': ' Each entry is rounded up to {n} minutes.',
-  'Die Rechnung bleibt ein Entwurf, bis du sie versendest. Wird sie storniert, sind die Zeiten wieder frei.': 'The invoice stays a draft until you send it. If it is cancelled, the time is free again.',
+  'Die Rechnung bleibt ein Entwurf, bis du sie versendest. Wird sie storniert, sind die Zeiten wieder frei.': 'The invoice stays a draft until you send it. If it is canceled, the time is free again.',
   'Kapazität pro Woche (Std.)': 'Capacity per week (h)',
   'Grundlage der Auslastungsansicht': 'Basis of the workload view',
   'Timer automatisch stoppen nach (Std.)': 'Stop timers automatically after (h)',
@@ -797,7 +797,7 @@ export default {
   'Kostensatz fehlt': 'Cost rate missing',
   'davon Fremdkosten': 'of which external costs',
   'Umsatz = abgerechnete Zeit (zum berechneten Satz) + Retainer-Rechnungen + abrechenbare, noch offene Zeit zum aktuellen Stundensatz. Kosten = Stunden × interner Kostensatz + Fremdkosten. Stornierte Rechnungen zählen nicht.':
-    'Revenue = invoiced time (at the billed rate) + retainer invoices + billable, still open time at the current hourly rate. Costs = hours × internal cost rate + external costs. Cancelled invoices do not count.',
+    'Revenue = invoiced time (at the billed rate) + retainer invoices + billable, still open time at the current hourly rate. Costs = hours × internal cost rate + external costs. Canceled invoices do not count.',
   'Noch kein Projekt hat ein Budget. Ein Budget legst du im Projekt über „Budget & Kosten“ fest.': 'No project has a budget yet. You set a budget in the project under “Budget & costs”.',
   'Ein Retainer ist ein monatliches Stundenkontingent zum Festpreis. Der Monatsabschluss erstellt einen Rechnungsentwurf mit Pauschale und Mehrstunden und trägt Reststunden nach deiner Regel weiter.':
     'A retainer is a monthly allowance of hours at a fixed price. Closing a month creates a draft invoice with the flat fee and extra hours and carries remaining hours over according to your rule.',
@@ -834,7 +834,7 @@ export default {
   Verfügbar: 'Available',
   Übertrag: 'Carry-over',
   Rechnung: 'Invoice',
-  'storniert – erneut abschließbar': 'cancelled – can be closed again',
+  'storniert – erneut abschließbar': 'canceled – can be closed again',
   'Retainer beenden? Offene Monate bleiben abschließbar bis zum letzten Monat.': 'End the retainer? Open months can still be closed up to the last month.',
   'Retainer beendet': 'Retainer ended',
   Beenden: 'End',

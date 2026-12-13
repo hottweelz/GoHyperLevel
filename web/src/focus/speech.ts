@@ -111,7 +111,7 @@ export function recognise(lang: Lang, onText: (text: string) => void, onEnd: () 
   let text = '';
   let cancelled = false;
   const rec = new Ctor();
-  rec.lang = lang === 'en' ? 'en-GB' : lang === 'es' ? 'es-ES' : 'de-DE';
+  rec.lang = lang === 'en' ? 'en-US' : lang === 'es' ? 'es-ES' : 'de-DE';
   rec.interimResults = false;
   rec.continuous = false;
   rec.onresult = (e: any) => {

@@ -240,7 +240,7 @@ export default {
     '{own} of {recipients} recipients have their own data, {fallback} get {hour} ({source}). Time zone: {tz}.',
   'beliebteste Stunde des Projekts': 'most popular hour of the project',
   'Standardstunde, noch keine Daten': 'default hour, no data yet',
-  'Segment (Verhalten)': 'Segment (behaviour)',
+  'Segment (Verhalten)': 'Segment (behavior)',
   'Segment nicht mehr vorhanden': 'Segment no longer exists',
   'Das Segment wird mit den Angaben darunter kombiniert: Es müssen alle zutreffen.': 'The segment is combined with the settings below: all of them must apply.',
   'Segmente verwalten': 'Manage segments',
@@ -311,7 +311,7 @@ export default {
   'E-Mail-Zustellung prüfen': 'Check email delivery',
 
   // segments
-  'E-Mail-Verhalten': 'Email behaviour',
+  'E-Mail-Verhalten': 'Email behavior',
   Kauf: 'Purchase',
   'Seite besucht': 'Page visited',
   Formular: 'Form',
@@ -428,7 +428,7 @@ export default {
   'Segment gelöscht': 'Segment deleted',
   'Kampagne an „{name}“': 'Campaign to “{name}”',
   'Segmente sind Zielgruppen nach Verhalten: wer hat geöffnet, geklickt, gekauft, ein Formular ausgefüllt oder lange nichts getan? Sie lassen sich in Kampagnen als Empfänger wählen und starten Workflows, wenn jemand dazukommt.':
-    'Segments are audiences by behaviour: who opened, clicked, bought, filled in a form or has done nothing for a long time? Pick them as recipients in campaigns, and they start workflows when someone joins.',
+    'Segments are audiences by behavior: who opened, clicked, bought, filled in a form or has done nothing for a long time? Pick them as recipients in campaigns, and they start workflows when someone joins.',
   '+ Segment': '+ Segment',
   beobachtet: 'watched',
   'Stand {date}': 'as of {date}',

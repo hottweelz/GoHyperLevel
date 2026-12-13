@@ -76,7 +76,7 @@ export function CompanionLayer() {
   useEffect(() => {
     if (!c.loaded || !wakeWanted) return;
     const l = new WakeListener({
-      lang: () => (live.current.lang === 'en' ? 'en-GB' : live.current.lang === 'es' ? 'es-ES' : 'de-DE'),
+      lang: () => (live.current.lang === 'en' ? 'en-US' : live.current.lang === 'es' ? 'es-ES' : 'de-DE'),
       phrase: () => live.current.phrase,
       onWake: () => {
         interruptSpeaking();

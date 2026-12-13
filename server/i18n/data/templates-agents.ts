@@ -11,7 +11,7 @@ export const AGENT_TEMPLATE_TEXTS: DataDict = {
     'Behält Leads und Deals im Blick, schlägt nächste Schritte vor, legt Aufgaben an und schreibt Follow-ups.': 'Keeps an eye on leads and deals, suggests next steps, creates tasks and writes follow-ups.',
     'Täglich 8 Uhr: „Was ist heute im Vertrieb wichtig?“ als Benachrichtigung.': 'Daily at 8 am: “What matters in sales today?” as a notification.',
     'Support-Agent': 'Support agent',
-    'Beantwortet Kundenanfragen mit dem Wissen aus Hilfe-Artikeln und FAQ, legt Tickets an und eskaliert.': 'Answers customer enquiries with the knowledge from help articles and FAQs, creates tickets and escalates.',
+    'Beantwortet Kundenanfragen mit dem Wissen aus Hilfe-Artikeln und FAQ, legt Tickets an und eskaliert.': 'Answers customer inquiries with the knowledge from help articles and FAQs, creates tickets and escalates.',
     'Als Auto-Antwort im Posteingang (Entwürfe) – Freigabe durch das Team.': 'As an auto-reply in the inbox (drafts) – approved by the team.',
     'Social-Media-Manager': 'Social media manager',
     'Plant Social-Posts, schreibt Varianten für die Kanäle und recycelt Inhalte – immer als Entwurf zur Freigabe.': 'Plans social posts, writes variants for each channel and recycles content – always as a draft for approval.',

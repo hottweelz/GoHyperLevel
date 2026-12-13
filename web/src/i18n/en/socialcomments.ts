@@ -18,9 +18,9 @@ export default {
   'Kommentare im Posteingang': 'Comments in the inbox',
   'Kommentare unter euren Beiträgen landen als Kanal „Kommentare“ in Konversationen – mit öffentlicher Antwort, Ausblenden und KI-Vorschlag.':
     'Comments under your posts land in Conversations as the channel “Comments” – with a public reply, hide and an AI suggestion.',
-  'LinkedIn-Organisation': 'LinkedIn organisation',
+  'LinkedIn-Organisation': 'LinkedIn organization',
   'LinkedIn-Unternehmensseite (über Nango, alle 15 Minuten)': 'LinkedIn company page (through Nango, every 15 minutes)',
-  'Organisations-ID, z. B. 12345678': 'Organisation ID, e.g. 12345678',
+  'Organisations-ID, z. B. 12345678': 'Organization ID, e.g. 12345678',
   'Schreibe…': 'Writing…',
   'Sende…': 'Sending…',
   'Wieder sichtbar': 'Visible again',

@@ -84,7 +84,7 @@ export default {
   'Neue Bestellung': 'New purchase order',
   Offen: 'Open',
   Geliefert: 'Delivered',
-  Storniert: 'Cancelled',
+  Storniert: 'Canceled',
   Nummer: 'Number',
   Lieferant: 'Supplier',
   Positionen: 'Lines',

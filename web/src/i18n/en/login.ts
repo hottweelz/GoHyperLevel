@@ -42,7 +42,7 @@ export default {
   'Zwei-Faktor-Login einrichten': 'Set up two-factor sign-in',
   '{name} verlangt für Admins einen zweiten Faktor. Richte einen Passkey oder eine Authenticator-App ein – danach geht es direkt weiter.': '{name} requires a second factor for admins. Set up a passkey or an authenticator app – then you can carry on right away.',
   // webauthn.ts
-  'Abgebrochen oder kein passender Passkey gefunden': 'Cancelled, or no matching passkey found',
+  'Abgebrochen oder kein passender Passkey gefunden': 'Canceled, or no matching passkey found',
   'Dieser Passkey ist auf dem Gerät schon registriert': 'This passkey is already registered on the device',
   'Passkeys gehen nur über HTTPS auf der richtigen Domain': 'Passkeys only work over HTTPS on the right domain',
   'Dieses Gerät unterstützt keine Passkeys': 'This device does not support passkeys',

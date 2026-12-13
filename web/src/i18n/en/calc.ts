@@ -115,7 +115,7 @@ export default {
   'Steuerjahr der Tarifwerte': 'Tax year of the rate values',
   'Steuerjahr': 'Tax year',
   '(aktuell, Steuerfortentwicklungsgesetz)': '(current, Tax Development Act)',
-  'Angepasst': 'Customised',
+  'Angepasst': 'Customized',
   'Zusammenveranlagung (Splitting)': 'Joint assessment (splitting)',
   'Kirchensteuer': 'Church tax',
   'Kirchensteuersatz': 'Church tax rate',

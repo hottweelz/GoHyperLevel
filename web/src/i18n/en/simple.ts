@@ -60,7 +60,7 @@ export default {
   'Rechnungen, Angebote und Gutschriften': 'Invoices, quotes and credit notes',
   'Verträge digital unterschreiben lassen': 'Get contracts signed digitally',
   'Leistungen und Preise': 'Services and prices',
-  'Beträge in Raten bezahlen lassen': 'Let customers pay in instalments',
+  'Beträge in Raten bezahlen lassen': 'Let customers pay in installments',
   'Zahlungserinnerungen und Mahnungen': 'Payment reminders and dunning',
   'Lastschriften einziehen': 'Collect direct debits',
   'Partner werben Kunden und bekommen Provision': 'Partners refer customers and earn commission',

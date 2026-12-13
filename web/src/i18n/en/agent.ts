@@ -137,7 +137,7 @@ export default {
   'Vorlesen ausschalten': 'Turn off reading aloud',
   'Vorlesen einschalten': 'Turn on reading aloud',
   'Aufnahme · {n} s': 'Recording · {n} s',
-  'Wird erkannt …': 'Recognising …',
+  'Wird erkannt …': 'Recognizing …',
   'Enter sendet · Shift+Enter neue Zeile': 'Enter sends · Shift+Enter new line',
   Stoppen: 'Stop',
   Stopp: 'Stop',

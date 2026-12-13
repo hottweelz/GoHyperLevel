@@ -79,7 +79,7 @@ export const EMAIL_TEMPLATE_TEXTS: DataDict = {
     'Danke fürs Kommen': 'Thanks for coming',
     'Nach der Veranstaltung: Dank, Unterlagen zum Download und nächster Schritt': 'After the event: thanks, materials to download and the next step',
     'Tag der offenen Tür': 'Open day',
-    'Einladung mit Programm in Uhrzeiten – für Praxen, Betriebe, Vereine': 'Invitation with a timed programme – for practices, businesses, clubs',
+    'Einladung mit Programm in Uhrzeiten – für Praxen, Betriebe, Vereine': 'Invitation with a timed program – for practices, businesses, clubs',
     // webinars
     'Webinar-Einladung': 'Webinar invitation',
     'Thema, Termin und drei Lernpunkte – mit Anmelde-Button': 'Topic, date and three learning points – with a registration button',

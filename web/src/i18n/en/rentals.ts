@@ -50,7 +50,7 @@ export default {
   'Wird mit bezahlt und steht ohne Steuer auf der Rechnung': 'Paid along with the booking, shown without tax on the invoice',
   'Zahlungslink für den Kunden:': 'Payment link for the customer:',
   abgelaufen: 'expired',
-  abgesagt: 'cancelled',
+  abgesagt: 'canceled',
   bestätigt: 'confirmed',
   erstattet: 'refunded',
   inaktiv: 'inactive',

@@ -1,8 +1,8 @@
 import type { Catalog } from '../registry';
 /** English – the tour card, the „?“ help, the „Lernen“ links and the handover check (tour/). */
 export default {
-  'Wo möchtest du üben?': 'Where would you like to practise?',
-  'In dieser Tour legst du selbst etwas an. Am besten übst du in der **Übungs-Firma** – dort sind alle Kunden erfunden und nichts wird verschickt.': 'In this tour you create something yourself. It is best to practise in the **practice company** – all customers there are made up and nothing is sent.',
+  'Wo möchtest du üben?': 'Where would you like to practice?',
+  'In dieser Tour legst du selbst etwas an. Am besten übst du in der **Übungs-Firma** – dort sind alle Kunden erfunden und nichts wird verschickt.': 'In this tour you create something yourself. It is best to practice in the **practice company** – all customers there are made up and nothing is sent.',
   'Geschafft!': 'Done!',
   'Kapitel {n} geschafft!': 'Chapter {n} done!',
   'Das hast du gelernt:': 'What you have learned:',
@@ -32,7 +32,7 @@ export default {
   '{n} Kanäle': { one: '{n} channel', other: '{n} channels' },
   'automatische Zuweisung': 'automatic assignment',
   'E-Mail → Ticket': 'Email → ticket',
-  'Hilfe-Center öffentlich': 'Help centre public',
+  'Hilfe-Center öffentlich': 'Help center public',
   '{n} offene Tickets ohne Zuständige': { one: '{n} open ticket without an owner', other: '{n} open tickets without an owner' },
   'Importiert am {date}': 'Imported on {date}',
   '· Token noch verbunden (nach dem Umzug trennen)': '· Token still connected (disconnect it after the move)',

@@ -41,7 +41,7 @@ export const FORM_TEMPLATE_TEXTS: DataDict = {
     'Preisrechner Malerarbeiten': 'Price calculator for painting work',
     'Ein Rechner, der den Richtpreis live ausrechnet (Fläche, Fenster, Decke) – danach hinterlässt der Kunde seine Daten.':
       'A calculator that works out the guide price live (area, windows, ceiling) – then the customer leaves their details.',
-    'Immobilien-Anfrage': 'Property enquiry',
+    'Immobilien-Anfrage': 'Property inquiry',
     'Kaufen oder mieten? Je nach Antwort stellt das Formular andere Fragen.': 'Buy or rent? Depending on the answer, the form asks different questions.',
     Kursanmeldung: 'Course registration',
     'Kurs und Termin wählen, Rechnungsdaten angeben, AGB bestätigen.': 'Choose a course and date, enter billing details, accept the terms.',
@@ -55,9 +55,9 @@ export const FORM_TEMPLATE_TEXTS: DataDict = {
     'Datum, Uhrzeit, Personenzahl und Anlass – die Reservierung für Gastronomie.': 'Date, time, number of guests and occasion – the booking form for restaurants.',
     'Fitness-Probetraining': 'Fitness trial session',
     'Ziel, Erfahrung auf einem Schieberegler und der Wunschzeitraum für das kostenlose Probetraining.': 'Goal, experience on a slider and the preferred period for the free trial session.',
-    'Steuerberater-Erstgespräch': 'Tax adviser discovery call',
+    'Steuerberater-Erstgespräch': 'Tax advisor discovery call',
     'Rechtsform, Umsatz, Anliegen und bester Rückruf-Zeitpunkt für das Erstgespräch.': 'Legal form, turnover, request and the best time to call back for the discovery call.',
-    'Fotoshooting-Anfrage': 'Photo shoot enquiry',
+    'Fotoshooting-Anfrage': 'Photo shoot inquiry',
     'Bildauswahl für den Stil (Bilder einfach im Editor hinzufügen), Anlass, Wunschzeitraum und Kontakt.': 'Image choice for the style (just add the images in the editor), occasion, preferred period and contact.',
     'Einverständnis mit Unterschrift': 'Consent with signature',
     'Eine Einverständniserklärung, die per Finger oder Maus unterschrieben wird (zum Beispiel Foto- oder Teilnahmeerlaubnis).':
