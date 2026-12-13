@@ -1,9 +1,12 @@
 import type { App, Module } from '../core/app.js';
+import { locationEnglish } from '../services/location-money.js';
 import { parseJson } from '../core/db.js';
 import { HttpError, bad, html, notFound, num, str } from '../core/http.js';
 import { id, normalizeEmail, now, slugify } from '../core/util.js';
 import { getContact, upsertContact } from '../services/contacts.js';
 import {
+  EN_WELCOME_BODY,
+  EN_WELCOME_SUBJECT,
   DEFAULT_WELCOME_BODY,
   DEFAULT_WELCOME_SUBJECT,
   cleanAccess,
@@ -246,16 +249,16 @@ export const coursesModule: Module = {
         db.insert('courses', c);
         // A starting point instead of an empty page.
         if (ctx.body.empty !== true) {
-          const m = { id: id(), location_id: ctx.locationId, course_id: c.id, title: 'Modul 1', position: 0, created_at: now(), updated_at: now() };
+          const m = { id: id(), location_id: ctx.locationId, course_id: c.id, title: locationEnglish(app, ctx.locationId) ? 'Module 1' : 'Modul 1', position: 0, created_at: now(), updated_at: now() };
           db.insert('course_modules', m);
-          db.insert('course_lessons', { id: id(), location_id: ctx.locationId, course_id: c.id, module_id: m.id, title: 'Willkommen', position: 0, body: 'Schön, dass du dabei bist! In diesem Kurs lernst du …', created_at: now(), updated_at: now() });
+          db.insert('course_lessons', { id: id(), location_id: ctx.locationId, course_id: c.id, module_id: m.id, title: locationEnglish(app, ctx.locationId) ? 'Welcome' : 'Willkommen', position: 0, body: locationEnglish(app, ctx.locationId) ? 'Welcome! In this course you will learn …' : 'Schön, dass du dabei bist! In diesem Kurs lernst du …', created_at: now(), updated_at: now() });
         }
       });
       return courseOut(getCourse(app, ctx.locationId, c.id));
     });
     router.get('/api/courses/:id', 'location', (ctx) => {
       const c = mustCourse(ctx.locationId, ctx.params.id);
-      return { ...courseOut(c), modules: courseOutline(app, c.id), defaults: { welcome_subject: DEFAULT_WELCOME_SUBJECT, welcome_body: DEFAULT_WELCOME_BODY } };
+      return { ...courseOut(c), modules: courseOutline(app, c.id), defaults: { welcome_subject: locationEnglish(app, ctx.locationId) ? EN_WELCOME_SUBJECT : DEFAULT_WELCOME_SUBJECT, welcome_body: locationEnglish(app, ctx.locationId) ? EN_WELCOME_BODY : DEFAULT_WELCOME_BODY } };
     });
     router.patch('/api/courses/:id', 'location', (ctx) => {
       const c = mustCourse(ctx.locationId, ctx.params.id);

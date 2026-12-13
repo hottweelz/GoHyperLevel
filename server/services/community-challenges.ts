@@ -1,3 +1,4 @@
+import { locationEnglish } from './location-money.js';
 import type { App } from '../core/app.js';
 import { HttpError, bad, str } from '../core/http.js';
 import { addDaysYmd, hmInTz, ymdInTz } from '../core/time.js';
@@ -146,8 +147,9 @@ export interface Participant {
 export const participantOf = (app: App, cid: string, contactId: string) => app.db.get<Participant>('SELECT * FROM community_challenge_members WHERE challenge_id = ? AND contact_id = ?', cid, contactId);
 
 export function joinChallenge(app: App, g: any, c: Challenge, contactId: string): Participant {
-  if (c.status !== 'active') throw new HttpError(409, 'Diese Challenge ist nicht geöffnet.');
-  if (phaseOf(app, c) === 'over') throw new HttpError(409, 'Diese Challenge ist schon vorbei.');
+  const en = locationEnglish(app, c.location_id);
+  if (c.status !== 'active') throw new HttpError(409, (en ? 'This challenge is not open.' : 'Diese Challenge ist nicht geöffnet.'));
+  if (phaseOf(app, c) === 'over') throw new HttpError(409, (en ? 'This challenge has already ended.' : 'Diese Challenge ist schon vorbei.'));
   const cur = participantOf(app, c.id, contactId);
   if (cur) return cur;
   app.db.run('INSERT OR IGNORE INTO community_challenge_members (challenge_id, contact_id, location_id, joined_at, checkins, streak, best_streak, last_day) VALUES (?, ?, ?, ?, 0, 0, 0, \'\')', c.id, contactId, c.location_id, now());
@@ -165,17 +167,18 @@ export interface CheckinResult {
 
 /** A check-in for today. Joins on the first one. One per day; the goal triggers the bonus, the badge and the event. */
 export function checkIn(app: App, g: any, c: Challenge, contactId: string, note: unknown, at = new Date()): CheckinResult {
-  if (c.status !== 'active') throw new HttpError(409, 'Diese Challenge ist nicht geöffnet.');
+  const en = locationEnglish(app, c.location_id);
+  if (c.status !== 'active') throw new HttpError(409, (en ? 'This challenge is not open.' : 'Diese Challenge ist nicht geöffnet.'));
   const today = todayOf(app, c.location_id, at);
   const phase = phaseOf(app, c, today);
-  if (phase === 'upcoming') throw new HttpError(409, 'Die Challenge hat noch nicht begonnen.');
-  if (phase === 'over') throw new HttpError(409, 'Die Challenge ist vorbei.');
+  if (phase === 'upcoming') throw new HttpError(409, (en ? 'The challenge has not started yet.' : 'Die Challenge hat noch nicht begonnen.'));
+  if (phase === 'over') throw new HttpError(409, (en ? 'The challenge has ended.' : 'Die Challenge ist vorbei.'));
   const text = String(note ?? '').replace(/\r\n?/g, '\n').trim().slice(0, 600);
-  if (c.require_note && text.length < 2) throw bad('Bitte schreib kurz dazu, was du heute gemacht hast.');
+  if (c.require_note && text.length < 2) throw bad((en ? 'Please write a short note about what you did today.' : 'Bitte schreib kurz dazu, was du heute gemacht hast.'));
   joinChallenge(app, g, c, contactId);
   const rowId = id();
   const ins = app.db.run('INSERT OR IGNORE INTO community_challenge_checkins (id, location_id, challenge_id, contact_id, day, note, checked_at) VALUES (?, ?, ?, ?, ?, ?, ?)', rowId, c.location_id, c.id, contactId, today, text, at.toISOString());
-  if (!ins.changes) throw new HttpError(409, 'Du hast heute schon eingecheckt – bis morgen!');
+  if (!ins.changes) throw new HttpError(409, (en ? 'You already checked in today. See you tomorrow!' : 'Du hast heute schon eingecheckt – bis morgen!'));
   const days = new Set(app.db.all<{ day: string }>('SELECT day FROM community_challenge_checkins WHERE challenge_id = ? AND contact_id = ?', c.id, contactId).map((r) => r.day));
   let streak = 0;
   for (let d = today; days.has(d); d = addDaysYmd(d, -1)) streak++;
@@ -191,7 +194,7 @@ export function checkIn(app: App, g: any, c: Challenge, contactId: string, note:
     if (bonus) award(app, g, contactId, bonus, 'challenge_complete', c.id);
     points += bonus;
     logActivity(app, c.location_id, contactId, 'community.challenge_completed', `Challenge „${c.title}“ geschafft`);
-    notify(app, g, [contactId], { kind: 'challenge', text: `Geschafft! Du hast die Challenge „${c.title}“ abgeschlossen.` });
+    notify(app, g, [contactId], { kind: 'challenge', text: locationEnglish(app, g.location_id) ? `You completed the challenge “${c.title}”!` : `Geschafft! Du hast die Challenge „${c.title}“ abgeschlossen.` });
     const badge = c.badge_id ? badgeById(app, c.location_id, c.badge_id) : undefined;
     if (badge) awardBadge(app, g, contactId, badge, '', `Challenge „${c.title}“`);
     app.events.emit(c.location_id, 'community.challenge_completed', { contactId, groupId: g.id, group: { id: g.id, name: g.name }, challenge: { id: c.id, title: c.title }, checkins });
@@ -258,7 +261,7 @@ export function sendReminders(app: App, at = new Date()): number {
       .map((r) => r.contact_id);
     if (!who.length) continue;
     const day = daysBetween(c.starts_on, today) + 1;
-    notify(app, g, who, { kind: 'challenge', text: `Tag ${day} von „${c.title}“: Dein Check-in wartet.`, postId: c.id });
+    notify(app, g, who, { kind: 'challenge', text: locationEnglish(app, g.location_id) ? `Day ${day} of “${c.title}”: Your check-in is ready.` : `Tag ${day} von „${c.title}“: Dein Check-in wartet.`, postId: c.id });
     sent += who.length;
   }
   return sent;

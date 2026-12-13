@@ -1,3 +1,4 @@
+import { locationCurrency } from '../services/location-money.js';
 import type { App, Module } from '../core/app.js';
 import { HttpError, bad, notFound, str, type Handler, type Route } from '../core/http.js';
 import { id, now, slugify } from '../core/util.js';
@@ -180,9 +181,9 @@ export const ticketEventsModule: Module = {
     router.get('/api/ticket-events/:id', 'location', (ctx) => out(mine(ctx.locationId, ctx.params.id), true));
     router.post('/api/ticket-events', 'location', (ctx) => {
       const b = ctx.body ?? {};
-      const fields = cleanEvent(b);
+      const fields = cleanEvent({ ...b, currency: b.currency ?? locationCurrency(app, ctx.locationId) });
       const t0 = now();
-      const ev = { id: id(), location_id: ctx.locationId, slug: slugFor(b.slug, fields.name!), currency: 'EUR', description: '', venue: '', ends_at: null, tax_rate: null, active: 1, ...fields, created_at: t0, updated_at: t0 } as TicketEventRow;
+      const ev = { id: id(), location_id: ctx.locationId, slug: slugFor(b.slug, fields.name!), currency: locationCurrency(app, ctx.locationId), description: '', venue: '', ends_at: null, tax_rate: null, active: 1, ...fields, created_at: t0, updated_at: t0 } as TicketEventRow;
       db.tx(() => {
         db.insert('tix_events', ev);
         if (b.types !== undefined) saveTypes(ev, b.types);

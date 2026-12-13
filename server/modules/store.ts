@@ -1,3 +1,4 @@
+import { locationEnglish, locationMoney } from '../services/location-money.js';
 import type { App, Module } from '../core/app.js';
 import { parseJson, parseRows } from '../core/db.js';
 import { HttpError, bad, clampLimit, notFound, num, str, type Ctx } from '../core/http.js';
@@ -314,23 +315,29 @@ export const storeModule: Module = {
     });
 
     // --- paying: the purpose of the payment registry ---------------------------------------------------------------------------------
-    const lineText = (o: any) => [...o.items.map((l: any) => `${l.qty} × ${plain(l.name)}${l.variant ? ` (${plain(l.variant)})` : ''} – ${money(l.total_cents, o.currency)}`), o.shipping?.name ? `Versand: ${plain(o.shipping.name)} – ${money(o.shipping_cents, o.currency)}` : '', `Gesamt: ${money(o.total_cents, o.currency)}${o.gift_cents ? ` (davon ${money(o.gift_cents, o.currency)} mit Gutschein)` : ''}`].filter(Boolean).join('\n');
+    const lineText = (o: any) => {
+      const en = locationEnglish(app, o.location_id);
+      const fmt = (c: number) => locationMoney(app, o.location_id, c, o.currency);
+      return [...o.items.map((l: any) => `${l.qty} × ${plain(l.name)}${l.variant ? ` (${plain(l.variant)})` : ''} – ${fmt(l.total_cents)}`), o.shipping?.name ? `${en ? 'Shipping' : 'Versand'}: ${plain(o.shipping.name)} – ${fmt(o.shipping_cents)}` : '', `${en ? 'Total' : 'Gesamt'}: ${fmt(o.total_cents)}${o.gift_cents ? (en ? ` (${fmt(o.gift_cents)} paid by gift card)` : ` (davon ${fmt(o.gift_cents)} mit Gutschein)`) : ''}`].filter(Boolean).join('\n');
+    };
     const addressText = (o: any) => [plain(o.name), plain(o.address?.company), plain(o.address?.street), `${plain(o.address?.postal_code)} ${plain(o.address?.city)}`.trim(), COUNTRY_NAMES[o.address?.country] ?? plain(o.address?.country)].filter(Boolean).join('\n');
 
     async function confirmationMail(o: any) {
       if (!o.contact_id || !o.invoice_id) return;
       const inv = parseJson(db.get('SELECT * FROM invoices WHERE id = ?', o.invoice_id), ['items']);
       if (!inv) return;
+      const en = locationEnglish(app, o.location_id);
       await sendInvoice(app, o.location_id, inv, {
-        subject: `Deine Bestellung ${o.number} – vielen Dank!`,
-        body: `Hallo {{contact.first_name|}},\n\nvielen Dank für deine Bestellung ${o.number} bei {{location.name}}. Die Zahlung ist eingegangen.\n\n${lineText(o)}\n${o.shipping?.name ? `\nLieferadresse:\n${addressText(o)}\n` : ''}\nDeine Rechnung: {{invoice.url}}\nBestellstatus: ${orderUrl(app, o)}\n\nViele Grüße\n{{location.name}}`,
+        subject: en ? `Thank you for your order ${o.number}!` : `Deine Bestellung ${o.number} – vielen Dank!`,
+        body: en ? `Hello {{contact.first_name|}},\n\nThank you for your order ${o.number} from {{location.name}}. Your payment was received.\n\n${lineText(o)}\n${o.shipping?.name ? `\nShipping address:\n${addressText(o)}\n` : ''}\nYour invoice: {{invoice.url}}\nOrder status: ${orderUrl(app, o)}\n\nBest,\n{{location.name}}` : `Hallo {{contact.first_name|}},\n\nvielen Dank für deine Bestellung ${o.number} bei {{location.name}}. Die Zahlung ist eingegangen.\n\n${lineText(o)}\n${o.shipping?.name ? `\nLieferadresse:\n${addressText(o)}\n` : ''}\nDeine Rechnung: {{invoice.url}}\nBestellstatus: ${orderUrl(app, o)}\n\nViele Grüße\n{{location.name}}`,
       });
     }
     async function shippedMail(o: any) {
       const carrier = CARRIERS.find(([k]) => k === o.carrier)?.[1] ?? '';
       const c = getContact(app, o.location_id, o.contact_id);
-      const body = `Hallo ${plain(c?.first_name ?? '')},\n\ndeine Bestellung ${o.number} ist unterwegs.${carrier || o.tracking_number ? `\n${carrier ? `Versand mit ${carrier}` : 'Sendungsnummer'}${o.tracking_number ? `${carrier ? ', Sendungsnummer' : ''}: ${o.tracking_number}` : ''}` : ''}${o.tracking_url ? `\nSendung verfolgen: ${o.tracking_url}` : ''}\n\nBestellstatus: ${orderUrl(app, o)}\n\nViele Grüße\n${app.location(o.location_id)?.name ?? ''}`;
-      return sendToContact(app, o.location_id, { contactId: o.contact_id, channel: 'email', subject: `Deine Bestellung ${o.number} ist unterwegs`, body, source: 'Online-Shop', purpose: 'transactional', ignoreDnd: true });
+      const en = locationEnglish(app, o.location_id);
+      const body = en ? `Hello ${plain(c?.first_name ?? '')},\n\nYour order ${o.number} has shipped.${carrier ? `\nCarrier: ${carrier}` : ''}${o.tracking_number ? `\nTracking number: ${o.tracking_number}` : ''}${o.tracking_url ? `\nTrack shipment: ${o.tracking_url}` : ''}\n\nOrder status: ${orderUrl(app, o)}\n\nBest,\n${app.location(o.location_id)?.name ?? ''}` : `Hallo ${plain(c?.first_name ?? '')},\n\ndeine Bestellung ${o.number} ist unterwegs.${carrier || o.tracking_number ? `\n${carrier ? `Versand mit ${carrier}` : 'Sendungsnummer'}${o.tracking_number ? `${carrier ? ', Sendungsnummer' : ''}: ${o.tracking_number}` : ''}` : ''}${o.tracking_url ? `\nSendung verfolgen: ${o.tracking_url}` : ''}\n\nBestellstatus: ${orderUrl(app, o)}\n\nViele Grüße\n${app.location(o.location_id)?.name ?? ''}`;
+      return sendToContact(app, o.location_id, { contactId: o.contact_id, channel: 'email', subject: en ? `Your order ${o.number} has shipped` : `Deine Bestellung ${o.number} ist unterwegs`, body, source: 'Online-Shop', purpose: 'transactional', ignoreDnd: true });
     }
 
     /**

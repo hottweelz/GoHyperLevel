@@ -5,6 +5,7 @@ import { escapeHtml } from '../core/template.js';
 import { id, now, safeEqual, sha256 } from '../core/util.js';
 import { getContact, logActivity } from '../services/contacts.js';
 import { portalUrl } from '../services/courses.js';
+import { locationEnglish } from '../services/location-money.js';
 import { mayUseArea, membersWhere, notifyMember } from '../services/member-notify.js';
 import { resolve as accessOf, scopeClause } from '../services/record-access.js';
 import { cleanName, DOC_MAX, DOC_TYPES, docsCap } from './contact-documents.js';
@@ -183,9 +184,9 @@ export const portalFilesModule: Module = {
     const csrf = (m: Member) => sha256(`${app.config.secret}:portal-files:${m.sessionHash}`).slice(0, 32);
     const base = (p: Portal) => `${p.base}/documents`;
     const size = (n: number) => (n < MB ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / MB).toFixed(1)} MB`);
-    const day = (iso: string, tz: string) => {
+    const day = (iso: string, tz: string, en: boolean) => {
       try {
-        return new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: tz }).format(new Date(iso));
+        return new Intl.DateTimeFormat(en ? 'en-US' : 'de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: tz }).format(new Date(iso));
       } catch {
         return iso.slice(0, 10);
       }
@@ -260,15 +261,15 @@ export const portalFilesModule: Module = {
     app.services.portalHead = [...(app.services.portalHead ?? []), () => HEAD];
     app.services.portalHeader = [
       ...(app.services.portalHeader ?? []),
-      (p: Portal, m: Member) => (hasShared(p.locationId, m.contact.id) || settingsOf(p.locationId).uploads ? `<a class="pf-link" href="${base(p)}" aria-label="Meine Dateien">${ICON}<span>Meine Dateien</span></a>` : ''),
+      (p: Portal, m: Member) => (hasShared(p.locationId, m.contact.id) || settingsOf(p.locationId).uploads ? `<a class="pf-link" href="${base(p)}" aria-label="${locationEnglish(app, p.locationId) ? 'My files' : 'Meine Dateien'}">${ICON}<span>${locationEnglish(app, p.locationId) ? 'My files' : 'Meine Dateien'}</span></a>` : ''),
     ];
     app.services.portalDashboard = [
       ...(app.services.portalDashboard ?? []),
       (p: Portal, m: Member) => {
         const fresh = filesOf(p.locationId, m.contact.id).filter((f) => f.source === 'team' && !f.downloads);
         if (!fresh.length) return '';
-        const list = fresh.slice(0, 3).map((f) => `<div class="pf-row"><div><div class="n">${escapeHtml(f.name)}</div><div class="pf-st">${size(f.size)}</div></div><a class="btn ghost" href="${base(p)}/${encodeURIComponent(f.id)}">Herunterladen</a></div>`).join('');
-        return `<section class="pf-dash"><h2>${ICON} Neue Dateien für dich (${fresh.length})</h2>${list}<a href="${base(p)}">Alle Dateien</a></section>`;
+        const list = fresh.slice(0, 3).map((f) => `<div class="pf-row"><div><div class="n">${escapeHtml(f.name)}</div><div class="pf-st">${size(f.size)}</div></div><a class="btn ghost" href="${base(p)}/${encodeURIComponent(f.id)}">${locationEnglish(app, p.locationId) ? 'Download' : 'Herunterladen'}</a></div>`).join('');
+        return `<section class="pf-dash"><h2>${ICON} ${locationEnglish(app, p.locationId) ? 'New files for you' : 'Neue Dateien für dich'} (${fresh.length})</h2>${list}<a href="${base(p)}">${locationEnglish(app, p.locationId) ? 'All files' : 'Alle Dateien'}</a></section>`;
       },
     ];
     // A contact the team shared a file with may log in to the portal.
@@ -293,29 +294,32 @@ export const portalFilesModule: Module = {
 
     router.get('/portal/:p/documents', 'public', (ctx) =>
       withMember(ctx, (k, p, m) => {
+        const en = locationEnglish(app, p.locationId);
         const tz = p.loc.timezone || 'Europe/Berlin';
         const s = settingsOf(p.locationId);
         const files = filesOf(p.locationId, m.contact.id);
         const row = (f: any) =>
-          `<div class="pf-row"><div><div class="n">${escapeHtml(f.name)}</div><div class="pf-st">${size(f.size)} · ${escapeHtml(day(f.shared_at || f.created_at, tz))}</div></div><a class="btn ghost" href="${base(p)}/${encodeURIComponent(f.id)}" download>Herunterladen</a></div>`;
+          `<div class="pf-row"><div><div class="n">${escapeHtml(f.name)}</div><div class="pf-st">${size(f.size)} · ${escapeHtml(day(f.shared_at || f.created_at, tz, en))}</div></div><a class="btn ghost" href="${base(p)}/${encodeURIComponent(f.id)}" download>${locationEnglish(app, p.locationId) ? 'Download' : 'Herunterladen'}</a></div>`;
         const team = files.filter((f) => f.source === 'team');
         const mine = files.filter((f) => f.source === 'customer');
-        const err = ERRORS[ctx.query.get('error') ?? ''];
-        const notice = ctx.query.get('ok') === '1' ? '<div class="notice">Danke – deine Datei ist angekommen.</div>' : err ? `<div class="pf-err" role="alert">${escapeHtml(err)}</div>` : '';
+        const code = ctx.query.get('error') ?? '';
+        const englishErrors: Record<string, string> = { off: 'Uploads are not available.', empty: 'Choose a file.', type: 'This file type is not allowed.', content: 'The content does not match the file type.', size: 'The file is too large.', quota: 'Your upload storage is full.', count: 'The daily upload limit was reached. Try again tomorrow.', form: 'The page expired. Reload it and try again.' };
+        const err = (en ? englishErrors : ERRORS)[code];
+        const notice = ctx.query.get('ok') === '1' ? (en ? '<div class="notice">Thank you. Your file was received.</div>' : '<div class="notice">Danke – deine Datei ist angekommen.</div>') : err ? `<div class="pf-err" role="alert">${escapeHtml(err)}</div>` : '';
         let upload = '';
         if (s.uploads) {
           const used = customerBytes(p.locationId, m.contact.id);
           const left = Math.max(0, s.quota_mb * MB - used);
           const accept = s.types.map((t) => ACCEPT[t]).join(',');
-          upload = `<section class="pf-up"><h2 class="pf-h">${ICON} Datei an uns senden</h2>
-<p class="pf-st">${escapeHtml(s.types.map((t) => CATEGORY_LABEL[t]).join(', '))} · höchstens ${s.max_mb} MB je Datei · noch ${size(left)} frei</p>
-<form method="post" action="${base(p)}" enctype="multipart/form-data"><input type="hidden" name="csrf" value="${csrf(m)}"><label class="pf-st" for="pf-file">Datei</label><input id="pf-file" type="file" name="file" required accept="${escapeHtml(accept)}"><button class="btn">Hochladen</button></form></section>`;
+          upload = `<section class="pf-up"><h2 class="pf-h">${ICON} ${en ? 'Send us a file' : 'Datei an uns senden'}</h2>
+<p class="pf-st">${escapeHtml(s.types.map((t) => en ? ({ images: 'Images', pdf: 'PDF', office: 'Office files', text: 'Text/CSV' } as Record<string, string>)[t] : CATEGORY_LABEL[t]).join(', '))} · ${en ? 'maximum' : 'höchstens'} ${s.max_mb} MB ${en ? 'per file' : 'je Datei'} · ${size(left)} ${en ? 'available' : 'frei'}</p>
+<form method="post" action="${base(p)}" enctype="multipart/form-data"><input type="hidden" name="csrf" value="${csrf(m)}"><label class="pf-st" for="pf-file">${en ? 'File' : 'Datei'}</label><input id="pf-file" type="file" name="file" required accept="${escapeHtml(accept)}"><button class="btn">${en ? 'Upload' : 'Hochladen'}</button></form></section>`;
         }
-        const body = `<div class="crumb"><a href="${p.base}">Start</a></div><h1>Meine Dateien</h1>${notice}
-${team.length ? team.map(row).join('') : '<div class="panel empty"><p class="muted">Noch keine Dateien für dich freigegeben.</p></div>'}
+        const body = `<div class="crumb"><a href="${p.base}">${en ? 'Home' : 'Start'}</a></div><h1>${en ? 'My files' : 'Meine Dateien'}</h1>${notice}
+${team.length ? team.map(row).join('') : (en ? '<div class="panel empty"><p class="muted">No files have been shared with you yet.</p></div>' : '<div class="panel empty"><p class="muted">Noch keine Dateien für dich freigegeben.</p></div>')}
 ${upload}
-${mine.length ? `<h2 style="margin-top:28px">Von dir gesendet</h2>${mine.map(row).join('')}` : ''}`;
-        return k.page(p, { title: 'Meine Dateien', body, member: m });
+${mine.length ? `<h2 style="margin-top:28px">${en ? 'Sent by you' : 'Von dir gesendet'}</h2>${mine.map(row).join('')}` : ''}`;
+        return k.page(p, { title: en ? 'My files' : 'Meine Dateien', body, member: m });
       }),
     );
 
@@ -400,7 +404,7 @@ ${mine.length ? `<h2 style="margin-top:28px">Von dir gesendet</h2>${mine.map(row
           const who = [c?.first_name, c?.last_name].filter(Boolean).join(' ') || c?.email || 'Ein Kunde';
           const owner = c?.assigned_to ? [String(c.assigned_to)] : [];
           const to = owner.length ? owner : membersWhere(app, loc, (u) => u.role === 'admin').slice(0, 5);
-          for (const userId of to) notifyMember(app, { locationId: loc, userId, kind: 'portal_file', title: `${who} hat eine Datei gesendet`, body: name, link: `/app/contacts/${cid}`, ref: `portal-file:${docId}`, area: 'contacts' });
+          for (const userId of to) notifyMember(app, { locationId: loc, userId, kind: 'portal_file', title: locationEnglish(app, loc) ? `${who} sent a file` : `${who} hat eine Datei gesendet`, body: name, link: `/app/contacts/${cid}`, ref: `portal-file:${docId}`, area: 'contacts' });
         }
         return back('ok');
       }),

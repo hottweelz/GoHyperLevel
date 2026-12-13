@@ -4,6 +4,7 @@ import { textToHtml } from '../core/template.js';
 import { formatInTz } from '../core/time.js';
 import { id, normalizeEmail, now } from '../core/util.js';
 import { icsFeed } from '../services/ical.js';
+import { locationEnglish } from '../services/location-money.js';
 import { deliverEmail } from '../services/messaging.js';
 
 /**
@@ -38,17 +39,18 @@ function invitesAsked(body: any): number {
 type Due = { gid: string; location_id: string; email: string; id: string; status: string; start_at: string; end_at: string; meeting_url: string | null; calendar_name: string; timezone: string | null; cal_settings: string | null };
 
 /** The invitation: a fixed text of the business with the appointment's facts and the calendar file. */
-function invitation(loc: LocationRow, r: Due) {
+function invitation(app: App, loc: LocationRow, r: Due) {
   let place = r.meeting_url || '';
   try {
     place ||= JSON.parse(r.cal_settings || '{}').meeting_location || '';
   } catch {
     /* plain */
   }
-  const when = `${formatInTz(r.start_at, r.timezone || loc.timezone)} Uhr`;
-  const text = `Hallo,\n\ndu bist zu einem Termin bei ${loc.name} eingeladen:\n\n${r.calendar_name}\n${when}${place ? `\nOrt/Link: ${place}` : ''}\n\nDie Kalenderdatei zum Eintragen hängt an. Wenn du diesen Termin nicht erwartest, kannst du diese E-Mail einfach ignorieren.\n\nViele Grüße\n${loc.name}`;
-  const ics = icsFeed(r.calendar_name, [{ id: r.id, start_at: r.start_at, end_at: r.end_at, title: `${r.calendar_name} (${loc.name})`, description: place ? `Ort/Link: ${place}` : undefined }]);
-  return { to: r.email, subject: `Einladung: ${r.calendar_name} am ${when}`, text, html: textToHtml(text), attachments: [{ filename: 'termin.ics', content: ics, contentType: 'text/calendar; charset=utf-8' }] };
+  const en = locationEnglish(app, r.location_id);
+  const when = en ? new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: r.timezone || loc.timezone }).format(new Date(r.start_at)) : `${formatInTz(r.start_at, r.timezone || loc.timezone)} Uhr`;
+  const text = en ? `Hello,\n\nYou are invited to an appointment with ${loc.name}:\n\n${r.calendar_name}\n${when}${place ? `\nLocation/Link: ${place}` : ''}\n\nThe calendar file is attached. If you did not expect this invitation, you can ignore this email.\n\nBest,\n${loc.name}` : `Hallo,\n\ndu bist zu einem Termin bei ${loc.name} eingeladen:\n\n${r.calendar_name}\n${when}${place ? `\nOrt/Link: ${place}` : ''}\n\nDie Kalenderdatei zum Eintragen hängt an. Wenn du diesen Termin nicht erwartest, kannst du diese E-Mail einfach ignorieren.\n\nViele Grüße\n${loc.name}`;
+  const ics = icsFeed(r.calendar_name, [{ id: r.id, start_at: r.start_at, end_at: r.end_at, title: `${r.calendar_name} (${loc.name})`, description: place ? `${en ? 'Location/Link' : 'Ort/Link'}: ${place}` : undefined }]);
+  return { to: r.email, subject: en ? `Invitation: ${r.calendar_name} on ${when}` : `Einladung: ${r.calendar_name} am ${when}`, text, html: textToHtml(text), attachments: [{ filename: 'termin.ics', content: ics, contentType: 'text/calendar; charset=utf-8' }] };
 }
 
 /** Sends the invitations whose delay has passed (background tick); returns how many went out. */
@@ -77,7 +79,7 @@ export async function inviteDueGuests(app: App, at = Date.now()): Promise<number
       if (left <= 0) continue;
       left--;
       try {
-        await deliverEmail(loc, invitation(loc, r));
+        await deliverEmail(loc, invitation(app, loc, r));
         db.run(`UPDATE appointment_guests SET state = 'sent', invited_at = ? WHERE id = ?`, now(), r.gid);
         sent++;
       } catch (err) {

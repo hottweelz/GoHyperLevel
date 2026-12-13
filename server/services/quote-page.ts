@@ -1,3 +1,4 @@
+import { locationEnglish, locationMoney } from './location-money.js';
 import type { App } from '../core/app.js';
 import { jsonForScript, publicPage } from '../core/page.js';
 import { escapeHtml } from '../core/template.js';
@@ -19,6 +20,7 @@ import { ymdInTz } from '../core/time.js';
  */
 
 const e = escapeHtml;
+const quoteDate = (value: string | null | undefined, en: boolean) => en && value && /^\d{4}-\d{2}-\d{2}/.test(value) ? `${value.slice(5, 7)}/${value.slice(8, 10)}/${value.slice(0, 4)}` : deYmd(value);
 
 const CSS = `
 .q{max-width:860px;margin:0 auto;padding:28px 16px 64px}
@@ -71,36 +73,41 @@ const CSS = `
 @media print{body{background:#fff}.q-noprint{display:none!important}.q-card{box-shadow:none;border:0;padding:0}.q-tab{display:block!important}.q-opt:not(:has(input:checked)){display:none}}
 `;
 
-const qtyText = (it: QuoteItem) => `${String(it.qty).replace('.', ',')}${it.unit ? ` ${UNITS[unitCode(it.unit)] ?? ''}` : ''}`;
+const qtyText = (it: QuoteItem, en = false) => {
+  const units: Record<string, string> = { C62: 'each', HUR: 'hr', DAY: 'day', WEE: 'week', MON: 'month', KGM: 'kg', MTR: 'm', MTK: 'm²', KMT: 'km', LTR: 'l', SET: 'set', LS: 'flat rate' };
+  return `${en ? String(it.qty) : String(it.qty).replace('.', ',')}${it.unit ? ` ${(en ? units : UNITS)[unitCode(it.unit)] ?? ''}` : ''}`;
+};
 
-function rowsHtml(items: QuoteItem[], q: QuoteRow, selected: Selection, optionId = ''): string {
-  const money = (c: number) => centsToMoney(c, q.currency);
+function rowsHtml(items: QuoteItem[], q: QuoteRow, selected: Selection, optionId = '', app?: App): string {
+  const en = !!app && locationEnglish(app, q.location_id);
+  const money = (c: number) => app ? locationMoney(app, q.location_id, c, q.currency) : centsToMoney(c, q.currency);
   const ticked = new Set(selected.optional_ids);
   const row = (it: QuoteItem) => {
     const a = lineAmounts(it);
     const off = discountText(it, money);
     const name = `<b>${e(it.name)}</b>${it.description ? `<small>${e(it.description)}</small>` : ''}`;
     const cell = it.optional
-      ? `<label class="q-pick"><input type="checkbox" class="q-optional" value="${e(it.id)}" data-option="${e(optionId)}"${ticked.has(it.id) ? ' checked' : ''}><span class="n">${name}<small>Optional – nach Wunsch dazunehmen</small></span></label>`
+      ? `<label class="q-pick"><input type="checkbox" class="q-optional" value="${e(it.id)}" data-option="${e(optionId)}"${ticked.has(it.id) ? ' checked' : ''}><span class="n">${name}<small>${en ? 'Optional – add if desired' : 'Optional – nach Wunsch dazunehmen'}</small></span></label>`
       : `<span class="n">${name}</span>`;
-    return `<tr class="${it.optional ? 'opt' : ''}"><td class="n">${cell}</td><td class="r hide-s">${e(qtyText(it))}</td><td class="r hide-s">${money(it.price_cents)}</td><td class="r">${money(a.net_cents)}${off ? `<div class="off">– ${e(off)} Rabatt</div>` : ''}</td></tr>`;
+    return `<tr class="${it.optional ? 'opt' : ''}"><td class="n">${cell}</td><td class="r hide-s">${e(qtyText(it, en))}</td><td class="r hide-s">${money(it.price_cents)}</td><td class="r">${money(a.net_cents)}${off ? `<div class="off">– ${e(off)} ${en ? 'discount' : 'Rabatt'}</div>` : ''}</td></tr>`;
   };
   return items.map(row).join('');
 }
 
 /** The sums box and what is due at acceptance for a choice – also what the preview endpoint answers with. */
-export function totalsHtml(q: QuoteRow, sel: Selection): string {
-  const money = (c: number) => centsToMoney(c, q.currency);
+export function totalsHtml(q: QuoteRow, sel: Selection, app?: App): string {
+  const en = !!app && locationEnglish(app, q.location_id);
+  const money = (c: number) => app ? locationMoney(app, q.location_id, c, q.currency) : centsToMoney(c, q.currency);
   const t = quoteTotals(q.doc, sel, q.tax_mode);
   const rows: string[] = [];
-  if (t.discount_cents > 0) rows.push(`<div class="muted"><span>Positionen</span><span>${money(t.list_cents)}</span></div>`, `<div class="muted"><span>Rabatte</span><span>– ${money(t.discount_cents)}</span></div>`);
-  rows.push(`<div><span>Summe netto</span><span>${money(t.subtotal_cents)}</span></div>`);
-  for (const g of t.groups) if (g.rate > 0) rows.push(`<div class="muted"><span>Umsatzsteuer ${e(String(g.rate).replace('.', ','))} %</span><span>${money(g.tax_cents)}</span></div>`);
-  rows.push(`<div class="big"><span>Gesamtbetrag</span><span>${money(t.total_cents)}</span></div>`);
+  if (t.discount_cents > 0) rows.push(`<div class="muted"><span>${en ? 'Items' : 'Positionen'}</span><span>${money(t.list_cents)}</span></div>`, `<div class="muted"><span>${en ? 'Discounts' : 'Rabatte'}</span><span>– ${money(t.discount_cents)}</span></div>`);
+  rows.push(`<div><span>${en ? 'Subtotal' : 'Summe netto'}</span><span>${money(t.subtotal_cents)}</span></div>`);
+  for (const g of t.groups) if (g.rate > 0) rows.push(`<div class="muted"><span>${en ? 'Sales tax' : 'Umsatzsteuer'} ${e(en ? String(g.rate) : String(g.rate).replace('.', ','))} %</span><span>${money(g.tax_cents)}</span></div>`);
+  rows.push(`<div class="big"><span>${en ? 'Total' : 'Gesamtbetrag'}</span><span>${money(t.total_cents)}</span></div>`);
   let due = '';
   try {
-    const d = dueOnAccept(q, t);
-    if (d) due = `<div class="q-due"><b>${d.kind === 'full' ? 'Mit der Annahme zahlbar' : `Bei Annahme fällig: ${e(d.label)}`}</b> – ${money(d.total_cents)}<br><span class="muted">Sie erhalten die Rechnung sofort per E-Mail und können gleich online bezahlen.</span></div>`;
+    const d = dueOnAccept(q, t, en);
+    if (d) due = `<div class="q-due"><b>${d.kind === 'full' ? (en ? 'Due upon acceptance' : 'Mit der Annahme zahlbar') : en ? `${e(d.label)} due upon acceptance` : `Bei Annahme fällig: ${e(d.label)}`}</b> – ${money(d.total_cents)}<br><span class="muted">${en ? 'You will receive an invoice by email and can pay online.' : 'Sie erhalten die Rechnung sofort per E-Mail und können gleich online bezahlen.'}</span></div>`;
   } catch {
     /* a deposit that does not fit this choice is caught when the quote is edited */
   }
@@ -115,88 +122,91 @@ function seller(app: App, q: QuoteRow) {
 
 function frame(app: App, q: QuoteRow, inner: string, head = ''): string {
   const { loc, logo } = seller(app, q);
-  const body = `<div class="q"><div class="q-head"><div>${logo}</div><div class="q-meta"><strong>Angebot ${e(q.number)}</strong>${q.sent_at ? `vom ${e(deYmd(q.sent_at))}<br>` : ''}${q.valid_until ? `gültig bis ${e(deYmd(q.valid_until))}` : ''}</div></div>${inner}<div class="q-foot">${e(loc.name)}${loc.address ? ` · ${e(loc.address)}` : ''}${loc.email ? ` · <a href="mailto:${e(loc.email)}">${e(loc.email)}</a>` : ''}</div></div>`;
-  return publicPage({ title: `Angebot ${q.number} – ${loc.name}`, body, head: `<style>${CSS}</style><meta name="robots" content="noindex">`, color: loc.settings?.branding?.color || undefined });
+  const en = locationEnglish(app, q.location_id);
+  const body = `<div class="q"><div class="q-head"><div>${logo}</div><div class="q-meta"><strong>${en ? 'Quote' : 'Angebot'} ${e(q.number)}</strong>${q.sent_at ? `${en ? 'Date:' : 'vom'} ${e(quoteDate(q.sent_at, en))}<br>` : ''}${q.valid_until ? `${en ? 'Valid through' : 'gültig bis'} ${e(quoteDate(q.valid_until, en))}` : ''}</div></div>${inner}<div class="q-foot">${e(loc.name)}${loc.address ? ` · ${e(loc.address)}` : ''}${loc.email ? ` · <a href="mailto:${e(loc.email)}">${e(loc.email)}</a>` : ''}</div></div>`;
+  return publicPage({ title: `${en ? 'Quote' : 'Angebot'} ${q.number} – ${loc.name}`, body, head: `<style>${CSS}</style><meta name="robots" content="noindex">`, color: loc.settings?.branding?.color || undefined });
 }
 
-const notice = (title: string, text: string, kind = '') => `<div class="q-card"><h1>${e(title)}</h1><p class="q-badge ${kind}">${e(kind === 'bad' ? 'Nicht mehr verfügbar' : 'Status')}</p><p class="q-text">${e(text)}</p></div>`;
+const notice = (title: string, text: string, kind = '', en = false) => `<div class="q-card"><h1>${e(title)}</h1><p class="q-badge ${kind}">${e(kind === 'bad' ? (en ? 'No longer available' : 'Nicht mehr verfügbar') : 'Status')}</p><p class="q-text">${e(text)}</p></div>`;
 
 function acceptedPage(app: App, q: QuoteRow): string {
-  const money = (c: number) => centsToMoney(c, q.currency);
+  const en = locationEnglish(app, q.location_id);
+  const money = (c: number) => locationMoney(app, q.location_id, c, q.currency);
   const contract = q.contract_id ? app.db.get<{ public_token: string }>('SELECT public_token FROM contracts WHERE id = ?', q.contract_id) : undefined;
   const inv = q.invoice_id ? loadInvoice(app, q.location_id, q.invoice_id) : undefined;
   const est = q.estimate_id ? loadInvoice(app, q.location_id, q.estimate_id) : undefined;
   const parts: string[] = [];
   if (inv && inv.status !== 'draft') {
-    const label = inv.inv_type === 'partial' ? 'Anzahlungsrechnung' : 'Rechnung';
+    const label = inv.inv_type === 'partial' ? (en ? 'Deposit invoice' : 'Anzahlungsrechnung') : (en ? 'Invoice' : 'Rechnung');
     const paid = inv.status === 'paid';
     // what is still open (a part payment or a credit note is not asked for again); cancelled or credited: nothing
     const open = inv.status === 'void' ? 0 : openCents(inv);
     const due = !paid && open > 0;
     parts.push(
-      `<div class="q-card"><h2>${paid ? `${label} bezahlt` : `${label} ${e(inv.number)}`}</h2><p class="q-text">${paid ? 'Vielen Dank – Ihre Zahlung ist bei uns eingegangen.' : due ? `Offener Betrag: <b>${money(open)}</b>. Sie können gleich online bezahlen:` : 'Für diese Rechnung ist nichts mehr offen.'}</p>${due ? String(app.services.invoicePayHtml?.(inv) ?? '') : ''}<p><a class="btn q-btn2" href="/i/${e(inv.public_token)}">${due ? 'Rechnung ansehen / andere Zahlungswege' : 'Rechnung ansehen'}</a></p></div>`,
+      `<div class="q-card"><h2>${paid ? `${label} ${en ? 'paid' : 'bezahlt'}` : `${label} ${e(inv.number)}`}</h2><p class="q-text">${paid ? (en ? 'Thank you – we received your payment.' : 'Vielen Dank – Ihre Zahlung ist bei uns eingegangen.') : due ? `${en ? 'Balance due' : 'Offener Betrag'}: <b>${locationMoney(app, q.location_id, open, inv.currency)}</b>. ${en ? 'You can pay online:' : 'Sie können gleich online bezahlen:'}` : (en ? 'There is no balance due on this invoice.' : 'Für diese Rechnung ist nichts mehr offen.')}</p>${due ? String(app.services.invoicePayHtml?.(inv) ?? '') : ''}<p><a class="btn q-btn2" href="/i/${e(inv.public_token)}">${due ? (en ? 'View invoice / other payment options' : 'Rechnung ansehen / andere Zahlungswege') : (en ? 'View invoice' : 'Rechnung ansehen')}</a></p></div>`,
     );
   }
   const links = [
-    contract ? `<a class="btn q-btn2" href="/s/${e(contract.public_token)}">Unterschriebene Kopie</a>` : '',
-    est ? `<a class="btn q-btn2" href="/i/${e(est.public_token)}/pdf">Angebot als PDF</a>` : '',
+    contract ? `<a class="btn q-btn2" href="/s/${e(contract.public_token)}">${en ? 'Signed copy' : 'Unterschriebene Kopie'}</a>` : '',
+    est ? `<a class="btn q-btn2" href="/i/${e(est.public_token)}/pdf">${en ? 'Quote as PDF' : 'Angebot als PDF'}</a>` : '',
   ].filter(Boolean);
   return frame(
     app,
     q,
-    `<div class="q-card q-ok"><h2>Vielen Dank – das Angebot ist angenommen</h2><p class="q-text">Sie haben „${e(q.title)}“ am ${e(deYmd(q.accepted_at))} unterschrieben (${e(q.signer_name)}). Wir melden uns bei Ihnen.${q.accepted_total_cents ? ` Auftragswert: <b>${money(q.accepted_total_cents)}</b>.` : ''}</p>${links.length ? `<div class="q-actions">${links.join('')}</div>` : ''}</div>${parts.join('')}`,
+    `<div class="q-card q-ok"><h2>${en ? 'Thank you – your quote is accepted' : 'Vielen Dank – das Angebot ist angenommen'}</h2><p class="q-text">${en ? `You signed “${e(q.title)}” on ${e(quoteDate(q.accepted_at, en))} (${e(q.signer_name)}). We will contact you.` : `Sie haben „${e(q.title)}“ am ${e(quoteDate(q.accepted_at, en))} unterschrieben (${e(q.signer_name)}). Wir melden uns bei Ihnen.`}${q.accepted_total_cents ? ` ${en ? 'Order total' : 'Auftragswert'}: <b>${money(q.accepted_total_cents)}</b>.` : ''}</p>${links.length ? `<div class="q-actions">${links.join('')}</div>` : ''}</div>${parts.join('')}`,
   );
 }
 
 /** The page for the quote's token, whatever state it is in. */
 export function quoteHtml(app: App, q: QuoteRow): string {
   const { loc } = seller(app, q);
+  const en = locationEnglish(app, q.location_id);
   if (q.status === 'accepted') return acceptedPage(app, q);
-  if (q.status === 'declined') return frame(app, q, notice('Angebot abgelehnt', 'Sie haben dieses Angebot abgelehnt. Wenn Sie es sich anders überlegen, melden Sie sich gern bei uns.'));
-  if (q.status === 'void') return frame(app, q, notice('Angebot zurückgezogen', `Dieses Angebot wurde zurückgezogen${q.note ? ` (${q.note})` : ''}. Bitte melden Sie sich bei uns – wir senden Ihnen gern ein aktuelles.`, 'bad'));
+  if (q.status === 'declined') return frame(app, q, notice(en ? 'Quote declined' : 'Angebot abgelehnt', en ? 'You declined this quote. Please contact us if you change your mind.' : 'Sie haben dieses Angebot abgelehnt. Wenn Sie es sich anders überlegen, melden Sie sich gern bei uns.', '', en));
+  if (q.status === 'void') return frame(app, q, notice(en ? 'Quote withdrawn' : 'Angebot zurückgezogen', en ? `This quote was withdrawn${q.note ? ` (${q.note})` : ''}. Please contact us for a current quote.` : `Dieses Angebot wurde zurückgezogen${q.note ? ` (${q.note})` : ''}. Bitte melden Sie sich bei uns – wir senden Ihnen gern ein aktuelles.`, 'bad', en));
   const today = ymdInTz(new Date(), loc.timezone || 'Europe/Berlin');
-  if (q.status === 'expired' || isExpired(q.valid_until, today)) return frame(app, q, notice('Angebot abgelaufen', `Dieses Angebot war bis ${deYmd(q.valid_until)} gültig. Melden Sie sich bei uns – wir verlängern es gern oder machen ein neues.`, 'bad'));
+  if (q.status === 'expired' || isExpired(q.valid_until, today)) return frame(app, q, notice(en ? 'Quote expired' : 'Angebot abgelaufen', en ? `This quote was valid through ${quoteDate(q.valid_until, en)}. Please contact us for an extension or a new quote.` : `Dieses Angebot war bis ${quoteDate(q.valid_until, en)} gültig. Melden Sie sich bei uns – wir verlängern es gern oder machen ein neues.`, 'bad', en));
 
   const sel = resolveSelection(q.doc);
   const contact = getContact(app, q.location_id, q.contact_id);
-  const money = (c: number) => centsToMoney(c, q.currency);
+  const money = (c: number) => locationMoney(app, q.location_id, c, q.currency);
   const many = q.doc.options.length > 1;
   const options = many
-    ? `<div class="q-card"><h2>Wählen Sie Ihre Variante</h2><div class="q-opts" role="radiogroup" aria-label="Variante">${q.doc.options
+    ? `<div class="q-card"><h2>${en ? 'Choose an option' : 'Wählen Sie Ihre Variante'}</h2><div class="q-opts" role="radiogroup" aria-label="${en ? 'Option' : 'Variante'}">${q.doc.options
         .map((o) => {
           const t = quoteTotals(q.doc, resolveSelection(q.doc, { option_id: o.id }), q.tax_mode);
-          return `<label class="q-opt">${o.recommended ? '<span class="q-rec">EMPFOHLEN</span>' : ''}<input type="radio" name="option" value="${e(o.id)}"${o.id === sel.option_id ? ' checked' : ''}><b>${e(o.name)}</b>${o.description ? `<span class="q-sub">${e(o.description)}</span>` : ''}<span class="q-price">${money(t.subtotal_cents)} <span class="q-sub">netto</span></span></label>`;
+          return `<label class="q-opt">${o.recommended ? `<span class="q-rec">${en ? 'RECOMMENDED' : 'EMPFOHLEN'}</span>` : ''}<input type="radio" name="option" value="${e(o.id)}"${o.id === sel.option_id ? ' checked' : ''}><b>${e(o.name)}</b>${o.description ? `<span class="q-sub">${e(o.description)}</span>` : ''}<span class="q-price">${money(t.subtotal_cents)} <span class="q-sub">${en ? 'before tax' : 'netto'}</span></span></label>`;
         })
         .join('')}</div></div>`
     : '';
   const tbl = (id: string, items: QuoteItem[], title = '') =>
-    items.length ? `${title ? `<div class="q-sec">${e(title)}</div>` : ''}<table class="q-tbl"><thead><tr><th>Position</th><th class="r hide-s">Menge</th><th class="r hide-s">Einzelpreis</th><th class="r">Betrag</th></tr></thead><tbody>${rowsHtml(items, q, sel, id)}</tbody></table>` : '';
+    items.length ? `${title ? `<div class="q-sec">${e(title)}</div>` : ''}<table class="q-tbl"><thead><tr><th>${en ? 'Item' : 'Position'}</th><th class="r hide-s">${en ? 'Quantity' : 'Menge'}</th><th class="r hide-s">${en ? 'Unit price' : 'Einzelpreis'}</th><th class="r">${en ? 'Amount' : 'Betrag'}</th></tr></thead><tbody>${rowsHtml(items, q, sel, id, app)}</tbody></table>` : '';
   const optionTabs = q.doc.options.map((o) => `<div class="q-tab${o.id === sel.option_id ? ' on' : ''}" data-tab="${e(o.id)}">${tbl(o.id, o.items, many ? o.name : '')}</div>`).join('');
 
   const body = `
 <div class="q-card">
   <h1>${e(q.title)}</h1>
-  <p class="muted" style="margin:0 0 12px">Für ${e(contactName(contact))}</p>
-  ${q.valid_until ? `<span class="q-badge warn">Gültig bis ${e(deYmd(q.valid_until))}</span>` : ''}
+  <p class="muted" style="margin:0 0 12px">${en ? 'For' : 'Für'} ${e(contactName(contact))}</p>
+  ${q.valid_until ? `<span class="q-badge warn">${en ? 'Valid through' : 'Gültig bis'} ${e(quoteDate(q.valid_until, en))}</span>` : ''}
   ${q.intro.trim() ? `<div class="q-text" style="margin-top:14px">${contractHtml(q.intro)}</div>` : ''}
 </div>
 ${options}
 <div class="q-card">
-  <h2>Ihr Angebot</h2>
+  <h2>${en ? 'Your quote' : 'Ihr Angebot'}</h2>
   ${tbl('', q.doc.items)}
   ${optionTabs}
-  <div id="q-totals">${totalsHtml(q, sel)}</div>
+  <div id="q-totals">${totalsHtml(q, sel, app)}</div>
 </div>
-${q.terms.trim() ? `<div class="q-card"><h2>Bedingungen</h2><div class="q-text">${contractHtml(q.terms)}</div></div>` : ''}
+${q.terms.trim() ? `<div class="q-card"><h2>${en ? 'Terms' : 'Bedingungen'}</h2><div class="q-text">${contractHtml(q.terms)}</div></div>` : ''}
 <form id="q-form" class="q-card q-sign q-noprint" autocomplete="on">
-  <h2>Annehmen und unterschreiben</h2>
-  <label for="q-name">Vollständiger Name</label>
+  <h2>${en ? 'Accept and sign' : 'Annehmen und unterschreiben'}</h2>
+  <label for="q-name">${en ? 'Full name' : 'Vollständiger Name'}</label>
   <input id="q-name" name="name" required autocomplete="name" value="${e(contactName(contact) === 'Unbekannt' ? '' : [contact?.first_name, contact?.last_name].filter(Boolean).join(' '))}">
-  <label style="margin-top:14px">Unterschrift <span class="muted" style="font-weight:400">(mit Maus oder Finger zeichnen)</span></label>
-  <canvas id="q-pad" width="620" height="180" aria-label="Unterschriftsfeld"></canvas>
-  <p style="margin:8px 0"><button type="button" class="btn q-btn2" id="q-clear">Löschen</button></p>
-  <label class="check" style="margin-top:10px"><input type="checkbox" id="q-agree" required> <span>Ich habe das Angebot gelesen und nehme es mit meiner elektronischen Unterschrift verbindlich an.</span></label>
-  <div class="q-actions"><button type="submit" class="grow" id="q-go">Verbindlich annehmen und unterschreiben</button><button type="button" class="btn q-btn2" id="q-no">Ablehnen</button><button type="button" class="btn q-btn2" onclick="print()">Drucken / als PDF</button></div>
+  <label style="margin-top:14px">${en ? 'Signature' : 'Unterschrift'} <span class="muted" style="font-weight:400">${en ? '(draw with your mouse or finger)' : '(mit Maus oder Finger zeichnen)'}</span></label>
+  <canvas id="q-pad" width="620" height="180" aria-label="${en ? 'Signature field' : 'Unterschriftsfeld'}"></canvas>
+  <p style="margin:8px 0"><button type="button" class="btn q-btn2" id="q-clear">${en ? 'Clear' : 'Löschen'}</button></p>
+  <label class="check" style="margin-top:10px"><input type="checkbox" id="q-agree" required> <span>${en ? 'I have read the quote and accept it with my electronic signature.' : 'Ich habe das Angebot gelesen und nehme es mit meiner elektronischen Unterschrift verbindlich an.'}</span></label>
+  <div class="q-actions"><button type="submit" class="grow" id="q-go">${en ? 'Accept and sign' : 'Verbindlich annehmen und unterschreiben'}</button><button type="button" class="btn q-btn2" id="q-no">${en ? 'Decline' : 'Ablehnen'}</button><button type="button" class="btn q-btn2" onclick="print()">${en ? 'Print / save as PDF' : 'Drucken / als PDF'}</button></div>
   <div class="error" id="q-err" role="alert"></div>
 </form>
 <script>
@@ -223,15 +233,15 @@ ${q.terms.trim() ? `<div class="q-card"><h2>Bedingungen</h2><div class="q-text">
   cv.addEventListener('pointermove',function(e){if(!draw)return;var p=pos(e);x.lineTo(p[0],p[1]);x.stroke();ink=true});
   cv.addEventListener('pointerup',function(){draw=false});
   document.getElementById('q-clear').onclick=function(){x.clearRect(0,0,cv.width,cv.height);ink=false};
-  async function post(path,data){var r=await fetch('/api/public/quotes/'+T+'/'+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)});var j=await r.json();if(!r.ok)throw new Error(j.error||'Fehler');return j}
+  async function post(path,data){var r=await fetch('/api/public/quotes/'+T+'/'+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)});var j=await r.json();if(!r.ok)throw new Error(j.error||${jsonForScript(en ? 'Error' : 'Fehler')});return j}
   form.onsubmit=async function(e){
     e.preventDefault();err.textContent='';
-    if(!ink){err.textContent='Bitte unterschreiben.';return}
+    if(!ink){err.textContent=${jsonForScript(en ? 'Please sign.' : 'Bitte unterschreiben.')};return}
     var b=document.getElementById('q-go');b.disabled=true;
     try{var d=pick();d.name=form.name.value;d.agree=document.getElementById('q-agree').checked;d.signature=cv.toDataURL('image/png');await post('accept',d);location.reload()}
     catch(x){err.textContent=x.message;b.disabled=false}
   };
-  document.getElementById('q-no').onclick=async function(){var why=prompt('Angebot ablehnen – möchten Sie uns einen Grund nennen? (optional)');if(why===null)return;try{await post('decline',{reason:why});location.reload()}catch(x){err.textContent=x.message}};
+  document.getElementById('q-no').onclick=async function(){var why=prompt(${jsonForScript(en ? 'Decline quote – would you like to give a reason? (optional)' : 'Angebot ablehnen – möchten Sie uns einen Grund nennen? (optional)')});if(why===null)return;try{await post('decline',{reason:why});location.reload()}catch(x){err.textContent=x.message}};
 })();
 </script>`;
   return frame(app, q, body);

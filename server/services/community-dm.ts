@@ -1,3 +1,4 @@
+import { locationEnglish } from './location-money.js';
 import type { App } from '../core/app.js';
 import { parseJson } from '../core/db.js';
 import { HttpError, bad } from '../core/http.js';
@@ -74,14 +75,15 @@ export function setBlocked(app: App, locationId: string, blocker: string, blocke
 
 /** Why `from` may not write to `to` – or undefined when it is fine. */
 export function whyNot(app: App, locationId: string, from: string, to: string): string | undefined {
-  if (from === to) return 'Du kannst dir nicht selbst schreiben.';
-  if (from === TEAM) return getContact(app, locationId, to) ? undefined : 'Dieses Mitglied gibt es nicht.';
-  if (to === TEAM) return dmGroups(app, locationId, from).length ? undefined : 'Nachrichten sind in deinen Gruppen ausgeschaltet.';
-  if (!getContact(app, locationId, to)) return 'Dieses Mitglied gibt es nicht.';
+  const en = locationEnglish(app, locationId);
+  if (from === to) return (en ? 'You cannot message yourself.' : 'Du kannst dir nicht selbst schreiben.');
+  if (from === TEAM) return getContact(app, locationId, to) ? undefined : (en ? 'This member does not exist.' : 'Dieses Mitglied gibt es nicht.');
+  if (to === TEAM) return dmGroups(app, locationId, from).length ? undefined : (en ? 'Messages are disabled in your groups.' : 'Nachrichten sind in deinen Gruppen ausgeschaltet.');
+  if (!getContact(app, locationId, to)) return (en ? 'This member does not exist.' : 'Dieses Mitglied gibt es nicht.');
   const groups = sharedGroups(app, locationId, from, to).filter((g) => extOf(app, g.id).dms.enabled);
-  if (!groups.length) return 'Nachrichten sind hier nicht möglich – ihr habt keine Gruppe gemeinsam, in der sie eingeschaltet sind.';
-  if (isBlocked(app, locationId, to, from)) return 'Die Nachricht kann nicht zugestellt werden.';
-  if (isBlocked(app, locationId, from, to)) return 'Du hast dieses Mitglied blockiert. Hebe die Blockierung auf, um zu schreiben.';
+  if (!groups.length) return (en ? 'Messaging is unavailable because you do not share a group with messaging enabled.' : 'Nachrichten sind hier nicht möglich – ihr habt keine Gruppe gemeinsam, in der sie eingeschaltet sind.');
+  if (isBlocked(app, locationId, to, from)) return (en ? 'The message cannot be delivered.' : 'Die Nachricht kann nicht zugestellt werden.');
+  if (isBlocked(app, locationId, from, to)) return (en ? 'You blocked this member. Unblock them to send a message.' : 'Du hast dieses Mitglied blockiert. Hebe die Blockierung auf, um zu schreiben.');
   return undefined;
 }
 

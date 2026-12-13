@@ -2,6 +2,7 @@ import type { App } from '../core/app.js';
 import { render } from '../core/template.js';
 import { id, now, token } from '../core/util.js';
 import { contactVars, getContact } from './contacts.js';
+import { locationEnglish } from './location-money.js';
 import { sendToContact, type Channel } from './messaging.js';
 
 export const DEFAULT_REVIEW_MESSAGE =
@@ -23,8 +24,8 @@ export async function sendReviewRequest(app: App, locationId: string, contactId:
   const m = await sendToContact(app, locationId, {
     contactId,
     channel,
-    subject: render(r.subject || 'Wie war es bei {{location.name}}?', vars),
-    body: render(r.message || DEFAULT_REVIEW_MESSAGE, vars),
+    subject: render(r.subject || (locationEnglish(app, locationId) ? 'How was your experience at {{location.name}}?' : 'Wie war es bei {{location.name}}?'), vars),
+    body: render(r.message || (locationEnglish(app, locationId) ? 'Hello {{contact.first_name|}},\n\nThank you for visiting {{location.name}}! How was your experience? Your review takes only 30 seconds:\n{{review.url}}\n\nThank you!' : DEFAULT_REVIEW_MESSAGE), vars),
     source: 'Bewertungsanfrage',
     purpose: 'marketing',
     bulk: true,

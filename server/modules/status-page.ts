@@ -3,7 +3,7 @@ import { bad, html, notFound, str } from '../core/http.js';
 import type { Param } from '../core/db.js';
 import { id, now } from '../core/util.js';
 import type { HealthReport } from '../services/ops-alerts.js';
-import { bucketOf, COMPONENTS, currentStatus, dailyUptime, DAYS, IMPACT_LABEL, renderStatusPage, STATUS_LABEL, type Incident, type Sample } from '../services/status-page.js';
+import { bucketOf, COMPONENTS, englishRequest, currentStatus, dailyUptime, DAYS, IMPACT_LABEL, renderStatusPage, STATUS_LABEL, type Incident, type Sample } from '../services/status-page.js';
 import { getBranding } from './agency.js';
 
 /**
@@ -88,12 +88,14 @@ export const statusPageModule: Module = {
       return { days: u.days, components, open, past };
     };
 
-    router.get('/status', 'public', () => {
+    router.get('/status', 'public', (ctx) => {
       if (!enabled(app)) throw notFound();
       const v = view();
-      const page = renderStatusPage({ brand: getBranding(app).name || 'HyperLevel', now: Date.now(), ...v, abuseUrl: app.config.cloudMode ? '/abuse' : undefined });
+
+      const page = renderStatusPage({ locale: englishRequest(ctx.req.headers['accept-language']) ? 'en-US' : 'de-DE', brand: getBranding(app).name || 'HyperLevel', now: Date.now(), ...v, abuseUrl: app.config.cloudMode ? '/abuse' : undefined });
       const r = html(page);
       r.headers['cache-control'] = 'no-store';
+      r.headers.vary = 'Accept-Language';
       r.headers['content-security-policy'] = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
       return r;
     });

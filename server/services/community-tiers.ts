@@ -1,3 +1,4 @@
+import { locationEnglish, locationMoney } from './location-money.js';
 import { createHmac } from 'node:crypto';
 import type { App, LocationRow } from '../core/app.js';
 import { parseJson, parseRows } from '../core/db.js';
@@ -288,8 +289,10 @@ export function monthlyValue(app: App, t: Pick<Tier, 'location_id' | 'product_id
 }
 
 /** "19,00 € / Monat" style text. */
-export function priceText(p: ProductInfo): string {
-  return `${centsToMoney(p.gross_cents, p.currency)}${p.recurring === 'month' ? ' / Monat' : p.recurring === 'year' ? ' / Jahr' : ' einmalig'}`;
+export function priceText(p: ProductInfo, app?: App, locationId?: string): string {
+  const en = !!app && !!locationId && locationEnglish(app, locationId);
+  const amount = app && locationId ? locationMoney(app, locationId, p.gross_cents, p.currency) : centsToMoney(p.gross_cents, p.currency);
+  return `${amount}${p.recurring === 'month' ? (en ? ' / month' : ' / Monat') : p.recurring === 'year' ? (en ? ' / year' : ' / Jahr') : (en ? ' one-time' : ' einmalig')}`;
 }
 
 export function tiersOf(app: App, groupId: string, activeOnly = false): Tier[] {
@@ -568,7 +571,7 @@ export async function approveMembership(app: App, g: G, m: Membership, by = ''):
     const next = activateMembership(app, g, m, { by });
     if (contact?.email) {
       void app.services.sendMemberLoginLink?.(g.location_id, contact.id)?.catch((e: Error) => console.error('[community] login link', e.message));
-      await communityMail(app, g.location_id, contact.email, `Willkommen in „${g.name}“`, [`Dein Beitritt zu „${g.name}“ wurde freigegeben.`, 'Du bekommst gleich eine zweite E-Mail mit deinem Login-Link.']);
+      await communityMail(app, g.location_id, contact.email, locationEnglish(app, g.location_id) ? `Welcome to ${g.name}` : `Willkommen in „${g.name}“`, locationEnglish(app, g.location_id) ? [`Your request to join ${g.name} was approved.`, 'You will receive a second email with your login link shortly.'] : [`Dein Beitritt zu „${g.name}“ wurde freigegeben.`, 'Du bekommst gleich eine zweite E-Mail mit deinem Login-Link.']);
     }
     return next;
   }
@@ -576,7 +579,8 @@ export async function approveMembership(app: App, g: G, m: Membership, by = ''):
   const next = membershipOf(app, g.id, m.contact_id)!;
   const url = checkoutUrl(app, next);
   if (contact?.email && url) {
-    await communityMail(app, g.location_id, contact.email, `Dein Beitritt zu „${g.name}“ ist freigegeben`, [`Gute Nachricht: Wir haben deine Anfrage für „${g.name}“ angenommen.`, 'Schließe den Beitritt jetzt mit der Zahlung ab:'], { label: 'Beitritt abschließen', url });
+    const en = locationEnglish(app, g.location_id);
+    await communityMail(app, g.location_id, contact.email, en ? `Your request to join ${g.name} was approved` : `Dein Beitritt zu „${g.name}“ ist freigegeben`, en ? [`Good news: your request to join ${g.name} was approved.`, 'Complete your membership by paying now:'] : [`Gute Nachricht: Wir haben deine Anfrage für „${g.name}“ angenommen.`, 'Schließe den Beitritt jetzt mit der Zahlung ab:'], { label: en ? 'Complete membership' : 'Beitritt abschließen', url });
   }
   log(app, g, m.contact_id, 'community.approved', `Beitrittsanfrage für „${g.name}“ angenommen`);
   return next;

@@ -1,3 +1,4 @@
+import { locationEnglish } from '../services/location-money.js';
 import type { App, Module } from '../core/app.js';
 import { HttpError, bad, html, notFound, str, type Ctx, type Handler } from '../core/http.js';
 import { jsonForScript, messagePage, publicPage } from '../core/page.js';
@@ -146,10 +147,10 @@ export const contractSignersModule: Module = {
       const [first, ...rest] = s.name.split(/\s+/);
       const person = { first_name: first ?? '', last_name: rest.join(' '), name: s.name, full_name: s.name, email: s.email };
       const vars = { contact: person, signer: { ...person, role: s.role, position: s.position }, location: loc, contract: { title: c.title, url: signerUrl(s) } };
-      const subject = render(input.subject || 'Bitte unterschreiben: {{contract.title}}', vars);
+      const subject = render(input.subject || (locationEnglish(app, c.location_id) ? 'Please sign: {{contract.title}}' : 'Bitte unterschreiben: {{contract.title}}'), vars);
       const body = render(
         input.body ||
-          'Hallo {{signer.first_name}},\n\nbitte lies und unterschreibe „{{contract.title}}“ als {{signer.role|Unterzeichner}}:\n{{contract.url}}\n\nViele Grüße\n{{location.name}}',
+          (locationEnglish(app, c.location_id) ? 'Hello {{signer.first_name}},\n\nPlease review and sign “{{contract.title}}” as {{signer.role|signer}}:\n{{contract.url}}\n\nBest,\n{{location.name}}' : 'Hallo {{signer.first_name}},\n\nbitte lies und unterschreibe „{{contract.title}}“ als {{signer.role|Unterzeichner}}:\n{{contract.url}}\n\nViele Grüße\n{{location.name}}'),
         vars,
       );
       const contact = db.get<{ id: string }>('SELECT id FROM contacts WHERE location_id = ? AND lower(email) = ? LIMIT 1', c.location_id, s.email);
@@ -339,9 +340,9 @@ export const contractSignersModule: Module = {
       void notifyTeam(app, c.location_id, `Vertrag unterschrieben: ${c.title}`, `Alle ${list.length} Unterzeichner haben „${c.title}“ unterschrieben: ${names}.\n\n${contractUrl(c)}`);
       const loc = app.location(c.location_id)!;
       for (const s of list) {
-        const text = `Hallo ${s.signed_name || s.name},\n\n„${c.title}“ ist jetzt von allen unterschrieben. Hier kannst du den Vertrag mit allen Unterschriften ansehen und als PDF speichern:\n${signerUrl(s)}\n\nViele Grüße\n${loc.name}`;
+        const text = locationEnglish(app, c.location_id) ? `Hello ${s.signed_name || s.name},\n\nEveryone has signed “${c.title}”. View the contract and save it as a PDF here:\n${signerUrl(s)}\n\nBest,\n${loc.name}` : `Hallo ${s.signed_name || s.name},\n\n„${c.title}“ ist jetzt von allen unterschrieben. Hier kannst du den Vertrag mit allen Unterschriften ansehen und als PDF speichern:\n${signerUrl(s)}\n\nViele Grüße\n${loc.name}`;
         try {
-          await deliverEmail(loc, { to: s.email, subject: `Deine Kopie: ${c.title}`, text, html: textToHtml(text) });
+          await deliverEmail(loc, { to: s.email, subject: locationEnglish(app, c.location_id) ? `Your copy: ${c.title}` : `Deine Kopie: ${c.title}`, text, html: textToHtml(text) });
         } catch (e) {
           console.error('[contract-signers] copy', (e as Error).message);
         }
@@ -352,43 +353,44 @@ export const contractSignersModule: Module = {
     // --- the page: the document, who signs in which order, and (for the signer whose turn it is) the signature pad ---------------
     function page(c: any, me?: Signer) {
       const loc = app.location(c.location_id)!;
+      const en = locationEnglish(app, c.location_id);
       const list = signersOf(c.id);
       const run = runOf(c.id);
-      const when = (v: string | null) => (v ? `${formatInTz(v, loc.timezone, { weekday: undefined })} Uhr` : '');
+      const when = (v: string | null) => (v ? en ? new Intl.DateTimeFormat('en-US', { dateStyle: 'short', timeStyle: 'short', timeZone: loc.timezone || 'UTC' }).format(new Date(v)) : `${formatInTz(v, loc.timezone, { weekday: undefined })} Uhr` : '');
       const state = (s: Signer) =>
-        s.status === 'signed' ? `Unterschrieben am ${when(s.signed_at)}` : s.status === 'declined' ? 'Abgelehnt' : ACTIVE.has(s.status) ? 'Ist dran' : run?.mode === 'parallel' ? 'Offen' : 'Wartet';
+        s.status === 'signed' ? `${en ? 'Signed on' : 'Unterschrieben am'} ${when(s.signed_at)}` : s.status === 'declined' ? (en ? 'Declined' : 'Abgelehnt') : ACTIVE.has(s.status) ? (en ? 'Ready' : 'Ist dran') : run?.mode === 'parallel' ? (en ? 'Open' : 'Offen') : (en ? 'Waiting' : 'Wartet');
       const rows = list
         .map(
           (s) =>
-            `<tr${me?.id === s.id ? ' style="font-weight:600"' : ''}><td style="padding:6px 8px 6px 0">${s.position}.</td><td style="padding:6px 8px 6px 0">${escapeHtml(s.role || '–')}</td><td style="padding:6px 8px 6px 0">${escapeHtml(s.signed_name || s.name)}${me?.id === s.id ? ' (du)' : ''}</td><td style="padding:6px 0">${escapeHtml(state(s))}</td></tr>`,
+            `<tr${me?.id === s.id ? ' style="font-weight:600"' : ''}><td style="padding:6px 8px 6px 0">${s.position}.</td><td style="padding:6px 8px 6px 0">${escapeHtml(s.role || '–')}</td><td style="padding:6px 8px 6px 0">${escapeHtml(s.signed_name || s.name)}${me?.id === s.id ? (en ? ' (you)' : ' (du)') : ''}</td><td style="padding:6px 0">${escapeHtml(state(s))}</td></tr>`,
         )
         .join('');
       const signatures = list
         .filter((s) => s.status === 'signed' && s.signature)
         .map(
           (s) =>
-            `<div style="flex:1 1 240px"><img src="${escapeHtml(s.signature!)}" alt="Unterschrift ${escapeHtml(s.signed_name || s.name)}" style="max-width:260px;max-height:100px;border-bottom:1px solid #111;display:block"><p style="margin:4px 0 0">${escapeHtml(s.signed_name || s.name)}${s.role ? ` · ${escapeHtml(s.role)}` : ''}</p><p class="muted" style="margin:2px 0;font-size:12px">${escapeHtml(when(s.signed_at))} · IP ${escapeHtml(s.ip ?? '')}</p></div>`,
+            `<div style="flex:1 1 240px"><img src="${escapeHtml(s.signature!)}" alt="${en ? 'Signature' : 'Unterschrift'} ${escapeHtml(s.signed_name || s.name)}" style="max-width:260px;max-height:100px;border-bottom:1px solid #111;display:block"><p style="margin:4px 0 0">${escapeHtml(s.signed_name || s.name)}${s.role ? ` · ${escapeHtml(s.role)}` : ''}</p><p class="muted" style="margin:2px 0;font-size:12px">${escapeHtml(when(s.signed_at))} · IP ${escapeHtml(s.ip ?? '')}</p></div>`,
         )
         .join('');
       const canSign = me && ACTIVE.has(me.status) && ['sent', 'viewed'].includes(c.status);
       const notice =
         c.status === 'void'
-          ? '<p class="error">Dieser Vertrag ist nicht mehr gültig.</p>'
+          ? `<p class="error">${en ? 'This contract is no longer valid.' : 'Dieser Vertrag ist nicht mehr gültig.'}</p>`
           : c.status === 'declined'
-            ? '<p class="error">Dieser Vertrag wurde abgelehnt.</p>'
+            ? `<p class="error">${en ? 'This contract was declined.' : 'Dieser Vertrag wurde abgelehnt.'}</p>`
             : me?.status === 'waiting'
-              ? '<p class="muted">Du bist noch nicht an der Reihe. Sobald die Personen vor dir unterschrieben haben, bekommst du eine E-Mail.</p>'
+              ? `<p class="muted">${en ? 'It is not your turn yet. You will receive an email when the earlier signers have signed.' : 'Du bist noch nicht an der Reihe. Sobald die Personen vor dir unterschrieben haben, bekommst du eine E-Mail.'}</p>`
               : me?.status === 'signed' && c.status !== 'signed'
-                ? '<p class="muted">Danke, deine Unterschrift ist gespeichert. Wenn alle unterschrieben haben, bekommst du eine Kopie per E-Mail.</p>'
+                ? `<p class="muted">${en ? 'Thank you. Your signature is saved. You will receive a copy by email when everyone has signed.' : 'Danke, deine Unterschrift ist gespeichert. Wenn alle unterschrieben haben, bekommst du eine Kopie per E-Mail.'}</p>`
                 : '';
       const form = canSign
         ? `<form id="sign" style="margin-top:20px;border-top:1px solid var(--line);padding-top:16px">
-    <label for="n">Vollständiger Name</label><input id="n" name="name" required value="${escapeHtml(me!.name)}" autocomplete="name">
-    <label style="margin-top:14px" for="pad">Unterschrift <span class="muted" style="font-weight:400">(mit Maus oder Finger zeichnen)</span></label>
+    <label for="n">${en ? 'Full name' : 'Vollständiger Name'}</label><input id="n" name="name" required value="${escapeHtml(me!.name)}" autocomplete="name">
+    <label style="margin-top:14px" for="pad">${en ? 'Signature' : 'Unterschrift'} <span class="muted" style="font-weight:400">${en ? '(draw with your mouse or finger)' : '(mit Maus oder Finger zeichnen)'}</span></label>
     <canvas id="pad" width="600" height="180" style="width:100%;max-width:600px;height:180px;border:1px dashed #9ca3af;border-radius:9px;background:#fff;touch-action:none;display:block"></canvas>
-    <p style="margin:6px 0"><button type="button" class="btn secondary" id="clear" style="padding:6px 12px">Löschen</button></p>
-    <label class="check" style="margin-top:12px"><input type="checkbox" name="agree" required> Ich habe den Vertrag gelesen und stimme ihm${me!.role ? ` als ${escapeHtml(me!.role)}` : ''} mit meiner elektronischen Unterschrift zu.</label>
-    <div class="row" style="margin-top:16px"><button type="submit">Verbindlich unterschreiben</button><button type="button" class="btn secondary" id="decline">Ablehnen</button></div>
+    <p style="margin:6px 0"><button type="button" class="btn secondary" id="clear" style="padding:6px 12px">${en ? 'Clear' : 'Löschen'}</button></p>
+    <label class="check" style="margin-top:12px"><input type="checkbox" name="agree" required> ${en ? `I have read the contract and agree to it${me!.role ? ` as ${escapeHtml(me!.role)}` : ''} with my electronic signature.` : `Ich habe den Vertrag gelesen und stimme ihm${me!.role ? ` als ${escapeHtml(me!.role)}` : ''} mit meiner elektronischen Unterschrift zu.`}</label>
+    <div class="row" style="margin-top:16px"><button type="submit">${en ? 'Sign contract' : 'Verbindlich unterschreiben'}</button><button type="button" class="btn secondary" id="decline">${en ? 'Decline' : 'Ablehnen'}</button></div>
     <div class="error" id="err" role="alert"></div>
   </form>
   <script>
@@ -402,9 +404,9 @@ export const contractSignersModule: Module = {
     document.getElementById('clear').onclick=function(){x.clearRect(0,0,cv.width,cv.height);ink=false};
     var f=document.getElementById('sign'),err=document.getElementById('err');
     async function post(path,data){var r=await fetch('/api/public/sign/'+T+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)});var j=await r.json();if(!r.ok)throw new Error(j.error||'Fehler');location.reload()}
-    f.onsubmit=async function(e){e.preventDefault();err.textContent='';if(!ink){err.textContent='Bitte unterschreiben.';return}
+    f.onsubmit=async function(e){e.preventDefault();err.textContent='';if(!ink){err.textContent=${jsonForScript(en ? 'Please sign.' : 'Bitte unterschreiben.')};return}
       try{await post('',{name:f.name.value,agree:f.agree.checked,signature:cv.toDataURL('image/png')})}catch(x){err.textContent=x.message}};
-    document.getElementById('decline').onclick=async function(){var why=prompt('Ablehnen – möchtest du uns einen Grund nennen? (optional)');if(why===null)return;try{await post('/decline',{reason:why})}catch(x){err.textContent=x.message}};
+    document.getElementById('decline').onclick=async function(){var why=prompt(${jsonForScript(en ? 'Decline – would you like to give a reason? (optional)' : 'Ablehnen – möchtest du uns einen Grund nennen? (optional)')});if(why===null)return;try{await post('/decline',{reason:why})}catch(x){err.textContent=x.message}};
   })();
   </script>`
         : '';
@@ -416,10 +418,10 @@ export const contractSignersModule: Module = {
   <h1 style="margin-top:24px">${escapeHtml(c.title)}</h1>
   <div class="doc">${contractHtml(c.content)}</div>
   <div style="margin-top:28px;border-top:1px solid var(--line);padding-top:16px">
-    <p><strong>Unterzeichner</strong> <span class="muted" style="font-size:13px">${run?.mode === 'parallel' ? '(in beliebiger Reihenfolge)' : '(in dieser Reihenfolge)'}</span></p>
+    <p><strong>${en ? 'Signers' : 'Unterzeichner'}</strong> <span class="muted" style="font-size:13px">${run?.mode === 'parallel' ? (en ? '(in any order)' : '(in beliebiger Reihenfolge)') : (en ? '(in this order)' : '(in dieser Reihenfolge)')}</span></p>
     <table style="width:100%;font-size:14px;border-collapse:collapse">${rows}</table>
     ${signatures ? `<div class="row" style="margin-top:18px;gap:18px;flex-wrap:wrap">${signatures}</div>` : ''}
-    ${c.status === 'signed' ? `<p class="muted" style="font-size:12px;margin-top:14px;overflow-wrap:anywhere">Dokument-Prüfsumme (SHA-256): ${escapeHtml(c.content_hash ?? '')}</p><p class="noprint" style="margin-top:12px"><button onclick="print()">Als PDF speichern / drucken</button></p>` : ''}
+    ${c.status === 'signed' ? `<p class="muted" style="font-size:12px;margin-top:14px;overflow-wrap:anywhere">${en ? 'Document checksum (SHA-256)' : 'Dokument-Prüfsumme (SHA-256)'}: ${escapeHtml(c.content_hash ?? '')}</p><p class="noprint" style="margin-top:12px"><button onclick="print()">${en ? 'Save as PDF / print' : 'Als PDF speichern / drucken'}</button></p>` : ''}
     ${notice}
   </div>
   ${form}

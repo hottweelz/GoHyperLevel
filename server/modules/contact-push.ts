@@ -4,6 +4,8 @@ import { escapeHtml, render } from '../core/template.js';
 import { id, now } from '../core/util.js';
 import { verifyVisitor } from '../services/attribution.js';
 import { finishOutbound, getAccount, recordOutbound, saveAccount, type ChannelAccount } from '../services/channel-kit.js';
+import { englishRequest } from '../services/status-page.js';
+import { locationEnglish } from '../services/location-money.js';
 import { getContact } from '../services/contacts.js';
 import { fromB64u, generateVapidKeys, isPushEndpoint, sendWebPush, type VapidKeys } from '../services/webpush.js';
 import { openSecret, sealSecret } from './mail-sync.js';
@@ -17,6 +19,7 @@ import { openSecret, sealSecret } from './mail-sync.js';
  */
 
 const CH = 'push';
+const EN_DEFAULTS = { button: 'Notifications', title: 'Never miss an update', text: 'We will send you a short notification when there is news. You can unsubscribe at any time in your browser settings.' };
 const DEFAULTS = { button: 'Benachrichtigungen', title: 'Keine Neuigkeit verpassen', text: 'Wir schicken dir eine kurze Mitteilung, wenn es etwas Neues gibt. Abbestellen geht jederzeit in den Browser-Einstellungen.' };
 
 export interface ContactPushInput {
@@ -30,26 +33,27 @@ export interface ContactPushInput {
 
 const SUBSCRIBE_JS = `(function(){
   var b=document.body, btn=document.getElementById('go'), st=document.getElementById('st');
-  var loc=b.dataset.loc, key=b.dataset.key, attr=b.dataset.attr||'';
+  var loc=b.dataset.loc, key=b.dataset.key, attr=b.dataset.attr||'', en=b.dataset.lang==='en';
+  function tr(a,b){return en?a:b;}
   function say(t,ok){st.textContent=t;st.className=ok?'ok':'';}
   function k(s){s=s.replace(/-/g,'+').replace(/_/g,'/');var r=atob(s+'==='.slice((s.length+3)%4)),a=new Uint8Array(r.length);for(var i=0;i<r.length;i++)a[i]=r.charCodeAt(i);return a;}
-  if(!('serviceWorker' in navigator)||!('PushManager' in window)){btn.disabled=true;say('Dieser Browser unterstützt keine Benachrichtigungen (auf dem iPhone: erst „Zum Home-Bildschirm“).');return;}
+  if(!('serviceWorker' in navigator)||!('PushManager' in window)){btn.disabled=true;say(tr('This browser does not support notifications (on iPhone, first add this site to your home screen).', 'Dieser Browser unterstützt keine Benachrichtigungen (auf dem iPhone: erst „Zum Home-Bildschirm“).'));return;}
   btn.onclick=function(){
-    btn.disabled=true;say('Einen Moment …');
+    btn.disabled=true;say(tr('One moment …', 'Einen Moment …'));
     navigator.serviceWorker.register('/push/'+loc+'/sw.js',{scope:'/push/'+loc+'/'}).then(function(reg){
       return Notification.requestPermission().then(function(p){
-        if(p!=='granted')throw new Error('Benachrichtigungen wurden nicht erlaubt.');
+        if(p!=='granted')throw new Error(tr('Notifications were not allowed.', 'Benachrichtigungen wurden nicht erlaubt.'));
         return reg.pushManager.getSubscription().then(function(s){return s||reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:k(key)});});
       });
     }).then(function(sub){
       return fetch('/api/public/push/'+loc,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({subscription:sub.toJSON(),attr:attr})});
-    }).then(function(r){if(!r.ok)throw new Error('Speichern fehlgeschlagen ('+r.status+')');say('Fertig – du bekommst jetzt Benachrichtigungen. Du kannst dieses Fenster schließen.',true);setTimeout(function(){try{window.close();}catch(e){}},2500);})
-    .catch(function(e){btn.disabled=false;say(e&&e.message?e.message:'Hat nicht geklappt.');});
+    }).then(function(r){if(!r.ok)throw new Error(tr('Could not save (', 'Speichern fehlgeschlagen (')+r.status+')');say(tr('Done. You will now receive notifications. You can close this window.', 'Fertig – du bekommst jetzt Benachrichtigungen. Du kannst dieses Fenster schließen.'),true);setTimeout(function(){try{window.close();}catch(e){}},2500);})
+    .catch(function(e){btn.disabled=false;say(e&&e.message?e.message:tr('Something went wrong.', 'Hat nicht geklappt.'));});
   };
 })();`;
 
-const SW_JS = `self.addEventListener('push',function(e){var d={};try{d=e.data?e.data.json():{};}catch(x){d={body:e.data&&e.data.text()};}
-e.waitUntil(self.registration.showNotification(d.title||'Neuigkeit',{body:d.body||'',icon:d.icon||undefined,tag:d.tag||undefined,data:{url:d.url||''}}));});
+const SW_JS = (en: boolean) => `self.addEventListener('push',function(e){var d={};try{d=e.data?e.data.json():{};}catch(x){d={body:e.data&&e.data.text()};}
+e.waitUntil(self.registration.showNotification(d.title||'${en ? 'Update' : 'Neuigkeit'}',{body:d.body||'',icon:d.icon||undefined,tag:d.tag||undefined,data:{url:d.url||''}}));});
 self.addEventListener('notificationclick',function(e){e.notification.close();var u=e.notification.data&&e.notification.data.url;if(u&&/^https:\\/\\//.test(u))e.waitUntil(clients.openWindow(u));});`;
 
 export const contactPushModule: Module = {
@@ -86,13 +90,13 @@ export const contactPushModule: Module = {
       const admin = db.get(`SELECT email FROM users WHERE role = 'admin' ORDER BY created_at LIMIT 1`);
       return process.env.PGHL_PUSH_CONTACT || (admin?.email ? `mailto:${admin.email}` : app.baseUrl().startsWith('https://') ? app.baseUrl() : 'mailto:push@example.com');
     };
-    const conf = (a: ChannelAccount | undefined) => ({ ...DEFAULTS, ...Object.fromEntries(Object.entries(a?.config ?? {}).filter(([, v]) => typeof v === 'string' && v)) });
+    const conf = (a: ChannelAccount | undefined, loc: string) => ({ ...(locationEnglish(app, loc) ? EN_DEFAULTS : DEFAULTS), ...Object.fromEntries(Object.entries(a?.config ?? {}).filter(([, v]) => typeof v === 'string' && v)) });
     const on = (a: ChannelAccount | undefined): a is ChannelAccount => !!a?.enabled;
 
     // --- settings ----------------------------------------------------------------------------
     const out = (loc: string) => {
       const a = getAccount(app, loc, CH);
-      const c = conf(a);
+      const c = conf(a, loc);
       const n = db.get<{ all: number; linked: number }>('SELECT COUNT(*) AS "all", COUNT(contact_id) AS linked FROM contact_push_subs WHERE location_id = ?', loc)!;
       return { enabled: on(a), button: c.button, title: c.title, text: c.text, subscribers: n.all, linked: n.linked, subscribe_url: `${app.baseUrl()}/push/${loc}/subscribe` };
     };
@@ -112,18 +116,19 @@ export const contactPushModule: Module = {
     router.get('/push/:loc/subscribe', 'public', (ctx) => {
       const loc = app.location(ctx.params.loc);
       const a = loc ? getAccount(app, loc.id, CH) : undefined;
-      if (!loc || !on(a)) return html('<!doctype html><meta charset="utf-8"><title>Nicht verfügbar</title><p style="font-family:system-ui;padding:24px">Benachrichtigungen sind hier nicht eingerichtet.</p>', 404);
-      const c = conf(a);
+      if (!loc || !on(a)) return html((loc ? locationEnglish(app, loc.id) : englishRequest(ctx.req.headers['accept-language'])) ? '<!doctype html><meta charset="utf-8"><title>Unavailable</title><p style="font-family:system-ui;padding:24px">Notifications are not configured here.</p>' : '<!doctype html><meta charset="utf-8"><title>Nicht verfügbar</title><p style="font-family:system-ui;padding:24px">Benachrichtigungen sind hier nicht eingerichtet.</p>', 404);
+      const c = conf(a, loc.id);
+      const en = locationEnglish(app, loc.id);
       const attr = String(ctx.query.get('a') ?? '').slice(0, 200).replace(/[^\w.-]/g, '');
       const color = /^#[0-9a-f]{3,8}$/i.test(String(loc.settings?.branding?.color ?? '')) ? loc.settings.branding.color : '#2563eb';
-      const r = html(`<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(c.title)}</title>
+      const r = html(`<!doctype html><html lang="${en ? 'en' : 'de'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(c.title)}</title>
 <style>body{margin:0;font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:#f5f6f8;color:#1f2937;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}
 .card{background:#fff;border-radius:14px;box-shadow:0 6px 30px rgba(0,0,0,.08);padding:28px;max-width:420px;width:100%;text-align:center}
 h1{font-size:20px;margin:8px 0}p{color:#4b5563;line-height:1.5}button{background:${color};color:#fff;border:0;border-radius:10px;padding:12px 20px;font-size:16px;font-weight:600;cursor:pointer;width:100%}
 button:disabled{opacity:.6}#st{min-height:1.5em;margin-top:14px;font-size:14px;color:#b91c1c}#st.ok{color:#15803d}.bell{font-size:34px}
 @media (prefers-color-scheme:dark){body{background:#111318;color:#e5e7eb}.card{background:#1b1e25}p{color:#9ca3af}}</style></head>
-<body data-loc="${escapeHtml(loc.id)}" data-key="${escapeHtml(keys.publicKey)}" data-attr="${escapeHtml(attr)}"><main class="card"><div class="bell" aria-hidden="true">🔔</div><h1>${escapeHtml(c.title)}</h1><p>${escapeHtml(c.text)}</p>
-<button id="go" type="button">Benachrichtigungen erlauben</button><div id="st" role="status"></div><p style="font-size:12px;margin-top:18px">${escapeHtml(loc.name)}</p></main>
+<body data-lang="${en ? 'en' : 'de'}" data-loc="${escapeHtml(loc.id)}" data-key="${escapeHtml(keys.publicKey)}" data-attr="${escapeHtml(attr)}"><main class="card"><div class="bell" aria-hidden="true">🔔</div><h1>${escapeHtml(c.title)}</h1><p>${escapeHtml(c.text)}</p>
+<button id="go" type="button">${en ? 'Allow notifications' : 'Benachrichtigungen erlauben'}</button><div id="st" role="status"></div><p style="font-size:12px;margin-top:18px">${escapeHtml(loc.name)}</p></main>
 <script src="/push/${escapeHtml(loc.id)}/subscribe.js"></script></body></html>`);
       Object.assign(r.headers, pushHeaders);
       return r;
@@ -133,8 +138,8 @@ button:disabled{opacity:.6}#st{min-height:1.5em;margin-top:14px;font-size:14px;c
       r.headers['cache-control'] = 'public, max-age=3600';
       return r;
     });
-    router.get('/push/:loc/sw.js', 'public', () => {
-      const r = text(SW_JS, 'text/javascript; charset=utf-8');
+    router.get('/push/:loc/sw.js', 'public', (ctx) => {
+      const r = text(SW_JS(locationEnglish(app, ctx.params.loc)), 'text/javascript; charset=utf-8');
       r.headers['cache-control'] = 'no-cache';
       return r;
     });
@@ -185,7 +190,7 @@ button:disabled{opacity:.6}#st{min-height:1.5em;margin-top:14px;font-size:14px;c
       (_ctx: Ctx, funnel: any, _page: any, page: string) => {
         const a = getAccount(app, funnel.location_id, CH);
         if (!on(a)) return page;
-        const c = conf(a);
+        const c = conf(a, funnel.location_id);
         const href = `${app.baseUrl()}/push/${funnel.location_id}/subscribe`;
         const bell = `<a href="${escapeHtml(href)}" target="_blank" rel="noopener" class="pghl-push" onclick="if(window.pghlAttr&&this.href.indexOf('?a=')<0)this.href+='?a='+encodeURIComponent(window.pghlAttr)" style="position:fixed;left:16px;bottom:16px;z-index:9998;background:#111827;color:#fff;border-radius:99px;padding:9px 14px;font:600 13px system-ui,sans-serif;text-decoration:none;box-shadow:0 4px 14px rgba(0,0,0,.25)">🔔 ${escapeHtml(c.button)}</a>`;
         return page.includes('</body>') ? page.replace('</body>', `${bell}</body>`) : page + bell;

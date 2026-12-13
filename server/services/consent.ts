@@ -1,3 +1,4 @@
+import { locationEnglish } from './location-money.js';
 import type { App } from '../core/app.js';
 import type { Ctx } from '../core/http.js';
 import { bad, notFound } from '../core/http.js';
@@ -105,6 +106,30 @@ export const cleanProofUrl = (v: unknown) => {
 // --- settings -------------------------------------------------------------------------------------------------------
 
 export const settingsOf = (app: App, locationId: string): ConsentSettings => cleanConsentSettings(app.location(locationId)?.settings.consent);
+
+/** Localize only built-in defaults. Explicitly saved customer copy stays unchanged. */
+export function publicConsentSettings(app: App, locationId: string): ConsentSettings {
+  const settings = settingsOf(app, locationId);
+  if (!locationEnglish(app, locationId)) return settings;
+  const raw: any = app.location(locationId)?.settings.consent;
+  const doi = raw?.doi ?? {};
+  const page = doi.page ?? {};
+  const defaults = {
+    title: 'Confirm your subscription',
+    text: 'Please confirm that you want to receive {{purpose_text}} from {{location.name}}.',
+    button: 'Yes, confirm my subscription',
+    success_title: 'Thank you for confirming!',
+    success_text: 'Your subscription is confirmed. You can unsubscribe at any time using the link in each email.',
+    expired_title: 'This link has expired',
+    expired_text: 'This confirmation is no longer valid. Please subscribe again.',
+  };
+  const localPage = { ...settings.doi.page };
+  for (const key of Object.keys(defaults) as (keyof typeof defaults)[]) if (typeof page[key] !== 'string' || !page[key].trim()) localPage[key] = defaults[key];
+  return { ...settings, doi: { ...settings.doi,
+    subject: typeof doi.subject === 'string' && doi.subject.trim() ? settings.doi.subject : 'Please confirm your subscription to {{location.name}}',
+    body: typeof doi.body === 'string' && doi.body.trim() ? settings.doi.body : 'Hello {{contact.first_name|}},\n\nPlease confirm that {{location.name}} may send you {{purpose_text}} by email:\n\n{{confirm_url}}\n\nThis link is valid until {{expires}}. If you did not subscribe, ignore this email.\n\nYou requested: “{{consent_text}}”',
+    page: localPage } };
+}
 
 /** Merges a patch into the stored settings (whatever is not in the patch stays) and returns the cleaned result. */
 export function saveSettings(app: App, locationId: string, patch: Record<string, any>): ConsentSettings {
@@ -406,17 +431,21 @@ export const prefsUrl = (app: App, contactId: string) => `${app.baseUrl()}/conse
 export function mailVars(app: App, d: DoiRow, contact: Contact) {
   const loc = app.location(d.location_id)!;
   const text = d.text_id ? app.db.get<TextRow>('SELECT text FROM consent_texts WHERE id = ?', d.text_id) : undefined;
-  return { contact: contactVars(contact), location: { name: loc.name, email: loc.email ?? '', website: loc.website ?? '' }, confirm_url: confirmUrl(app, d), purpose_text: purposeSentence(d.purposes), expires: deStamp(d.expires_at, loc.timezone, true), consent_text: normText(text?.text ?? purposeSentence(d.purposes)) };
+  const en = locationEnglish(app, d.location_id);
+  const labels: Record<string, string> = { newsletter: 'the newsletter', marketing: 'offers and updates', webinar: 'webinar updates', community: 'community updates' };
+  const purpose = en ? d.purposes.map((p) => labels[p] ?? p).join(', ') : purposeSentence(d.purposes);
+  return { contact: contactVars(contact), location: { name: loc.name, email: loc.email ?? '', website: loc.website ?? '' }, confirm_url: confirmUrl(app, d), purpose_text: purpose, expires: en ? new Intl.DateTimeFormat('en-US', { dateStyle: 'short', timeStyle: 'short', timeZone: loc.timezone || 'UTC' }).format(new Date(d.expires_at)) : deStamp(d.expires_at, loc.timezone, true), consent_text: normText(text?.text ?? purpose) };
 }
 
 /** Sends the confirmation mail (or the reminder); false when it did not go out (retried by the tick, a few times). */
 export async function sendDoiMail(app: App, d: DoiRow, reminder = false): Promise<boolean> {
   const contact = getContact(app, d.location_id, d.contact_id);
   if (!contact || !contact.email || d.status !== 'pending') return false;
-  const s = settingsOf(app, d.location_id);
+  const s = publicConsentSettings(app, d.location_id);
+  const en = locationEnglish(app, d.location_id);
   const vars = mailVars(app, d, contact);
-  const subject = oneLine(`${reminder ? 'Erinnerung: ' : ''}${render(s.doi.subject, vars)}`).slice(0, 200);
-  const body = (reminder ? 'Das ist eine kurze Erinnerung – du hast die Bestätigung noch nicht abgeschlossen.\n\n' : '') + render(s.doi.body, vars);
+  const subject = oneLine(`${reminder ? (en ? 'Reminder: ' : 'Erinnerung: ') : ''}${render(s.doi.subject, vars)}`).slice(0, 200);
+  const body = (reminder ? (en ? 'This is a reminder that you have not confirmed your subscription yet.\n\n' : 'Das ist eine kurze Erinnerung – du hast die Bestätigung noch nicht abgeschlossen.\n\n') : '') + render(s.doi.body, vars);
   // A reply to the person's own sign-up: no gate, no DND check – it is the one mail that asks for the consent. Before that consent
   // nothing is measured (no pixel, no tracked links – § 25 TDDDG) and there is no "Abmelden" (service mail, nothing to unsubscribe from).
   const m = await sendToContact(app, d.location_id, { contactId: contact.id, channel: 'email', subject, body, source: reminder ? 'Double-Opt-in Erinnerung' : 'Double-Opt-in', ignoreDnd: true, purpose: 'transactional', track: false });

@@ -1,3 +1,4 @@
+import { locationEnglish } from './location-money.js';
 import type { App } from '../core/app.js';
 import { parseJson } from '../core/db.js';
 import { HttpError, bad, notFound } from '../core/http.js';
@@ -311,13 +312,31 @@ async function notifySeries(app: App, s: SeriesRow, cal: CalendarRow, what: 'boo
     s.id,
     new Date().toISOString(),
   );
-  const list = next.map((a) => `- ${formatInTz(a.start_at, cal.timezone)}`).join('\n');
+  const en = locationEnglish(app, s.location_id);
+  const fmt = (at: Date | string) => en ? new Intl.DateTimeFormat('en-US', { timeZone: cal.timezone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(at)) : formatInTz(at, cal.timezone);
+  const list = next.map((a) => `- ${fmt(a.start_at)}`).join('\n');
   const rule = describeRecurrence(ruleOf(s));
   const hello = `Hallo${c.first_name ? ` ${c.first_name}` : ''},\n\n`;
   const body =
     what === 'cancelled'
       ? `${hello}deine Terminserie „${cal.name}“ ist${fromDay ? ` ab dem ${formatInTz(zonedToUtc(fromDay, '12:00', cal.timezone), cal.timezone, { hour: undefined, minute: undefined })}` : ''} abgesagt.\n\nEinen neuen Termin findest du hier: ${app.baseUrl()}/book/${cal.slug}\n\n${loc.name}`
       : `${hello}${what === 'booked' ? 'deine Terminserie ist gebucht' : 'deine Terminserie wurde geändert'}: „${cal.name}“, ${rule} um ${s.start_time} Uhr (${cal.timezone}).${list ? `\n\nDie nächsten Termine:\n${list}` : ''}\n\nJeden Termin kannst du einzeln verwalten oder absagen – der Link steht in der Erinnerung vor dem Termin.${next[0] ? `\nNächster Termin: ${app.baseUrl()}/book/manage/${next[0].manage_token}` : ''}\n\n${loc.name}`;
+  if (en) {
+    const r = ruleOf(s);
+    const unit = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' }[r.freq];
+    let cadence = r.interval === 1 ? `Every ${unit}` : `Every ${r.interval} ${unit}s`;
+    if (r.freq === 'weekly' && r.weekdays?.length) cadence += ` (${r.weekdays.map((d) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d]).join(', ')})`;
+    if (r.freq === 'monthly' && r.day_of_month) cadence += ` on day ${r.day_of_month}`;
+    if (r.end.type === 'count') cadence += `, ${r.end.count} times`;
+    if (r.end.type === 'date') cadence += `, through ${r.end.date}`;
+    const greeting = `Hello${c.first_name ? ` ${c.first_name}` : ''},\n\n`;
+    const message = what === 'cancelled'
+      ? `${greeting}Your appointment series “${cal.name}” has been canceled${fromDay ? ` starting ${fromDay}` : ''}.\n\nBook a new appointment: ${app.baseUrl()}/book/${cal.slug}\n\n${loc.name}`
+      : `${greeting}Your appointment series has been ${what === 'booked' ? 'booked' : 'changed'}: “${cal.name}”, ${cadence} at ${s.start_time} (${cal.timezone}).${list ? `\n\nUpcoming appointments:\n${list}` : ''}\n\nYou can manage or cancel each appointment separately using the link in its reminder.${next[0] ? `\nNext appointment: ${app.baseUrl()}/book/manage/${next[0].manage_token}` : ''}\n\n${loc.name}`;
+    const subject = `Appointment series ${what === 'cancelled' ? 'canceled' : what === 'booked' ? 'confirmed' : 'changed'}: ${cal.name}`;
+    await sendToContact(app, s.location_id, { contactId: c.id, channel: 'email', subject, body: message, source: 'Appointment confirmation', ignoreDnd: true });
+    return;
+  }
   const subject = what === 'cancelled' ? `Terminserie abgesagt: ${cal.name}` : what === 'booked' ? `Terminserie bestätigt: ${cal.name}` : `Terminserie geändert: ${cal.name}`;
   await sendToContact(app, s.location_id, { contactId: c.id, channel: 'email', subject, body, source: 'Terminbestätigung', ignoreDnd: true });
 }

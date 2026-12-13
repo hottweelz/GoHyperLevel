@@ -1,3 +1,4 @@
+import { locationEnglish, locationMoney } from '../services/location-money.js';
 import type { LocationRow, Module } from '../core/app.js';
 import { bad, html, notFound, num, redirect, str, text, type Ctx, type RawResult } from '../core/http.js';
 import { escapeHtml } from '../core/template.js';
@@ -162,8 +163,8 @@ export const affiliatesModule: Module = {
     // --- creating affiliates (admin or public sign-up) --------------------------------------------
     function createAffiliate(p: any, input: Record<string, any>, source: 'manual' | 'signup') {
       const email = normalizeEmail(input.email);
-      if (!EMAIL_RE.test(email) || email.length > 200) throw bad('Bitte eine gültige E-Mail-Adresse angeben');
-      if (db.get('SELECT id FROM affiliates WHERE program_id = ? AND email = ?', p.id, email)) throw bad('Diese E-Mail ist in diesem Programm schon angemeldet');
+      if (!EMAIL_RE.test(email) || email.length > 200) throw bad(locationEnglish(app, p.location_id) ? 'Please enter a valid email address.' : 'Bitte eine gültige E-Mail-Adresse angeben');
+      if (db.get('SELECT id FROM affiliates WHERE program_id = ? AND email = ?', p.id, email)) throw bad(locationEnglish(app, p.location_id) ? 'This email is already registered for this program.' : 'Diese E-Mail ist in diesem Programm schon angemeldet');
       const name = str(input.name, 'Name', { max: 120 });
       let code = input.code ? cleanRef(input.code) : '';
       if (code && code.length < 3) throw bad('Code: mindestens 3 Zeichen (a–z, 0–9, - und _)');
@@ -397,10 +398,20 @@ export const affiliatesModule: Module = {
       (SELECT COALESCE(SUM(c.amount_cents), 0) FROM affiliate_commissions c WHERE c.affiliate_id = a.id AND c.status = 'pending') AS pending_cents,
       (SELECT COALESCE(SUM(c.amount_cents), 0) FROM affiliate_commissions c WHERE c.affiliate_id = a.id AND c.status = 'approved') AS approved_cents,
       (SELECT COALESCE(SUM(c.amount_cents), 0) FROM affiliate_commissions c WHERE c.affiliate_id = a.id AND c.status = 'paid') AS paid_cents`;
+    const currencyStats = (where: string, ...args: any[]) => db.all<any>(
+      `SELECT currency,
+        COALESCE(SUM(CASE WHEN kind != 'clawback' AND status != 'reversed' THEN base_cents ELSE 0 END), 0) AS revenue_cents,
+        COALESCE(SUM(CASE WHEN status = 'pending' THEN amount_cents ELSE 0 END), 0) AS pending_cents,
+        COALESCE(SUM(CASE WHEN status = 'approved' THEN amount_cents ELSE 0 END), 0) AS approved_cents,
+        COALESCE(SUM(CASE WHEN status = 'paid' THEN amount_cents ELSE 0 END), 0) AS paid_cents
+       FROM affiliate_commissions WHERE ${where} GROUP BY currency ORDER BY currency`, ...args);
     const withStats = (where: string, ...params: any[]): any[] =>
-      db
-        .all(`SELECT a.*, p.name AS program_name, p.slug AS program_slug, p.landing_url, ${STATS} FROM affiliates a JOIN affiliate_programs p ON p.id = a.program_id WHERE ${where} ORDER BY a.created_at DESC`, ...params)
-        .map((a) => ({ ...a, link: linkFor({ landing_url: a.landing_url, location_id: a.location_id }, a), portal_url: `${app.baseUrl()}/affiliate/${encodeURIComponent(a.program_slug)}` }));
+      db.all(`SELECT a.*, p.name AS program_name, p.slug AS program_slug, p.landing_url, ${STATS} FROM affiliates a JOIN affiliate_programs p ON p.id = a.program_id WHERE ${where} ORDER BY a.created_at DESC`, ...params)
+        .map((a) => {
+          const balances = currencyStats('affiliate_id = ?', a.id);
+          const single = balances.length === 1 ? balances[0] : balances.length ? { revenue_cents: null, pending_cents: null, approved_cents: null, paid_cents: null } : { revenue_cents: 0, pending_cents: 0, approved_cents: 0, paid_cents: 0 };
+          return { ...a, ...single, balances, link: linkFor({ landing_url: a.landing_url, location_id: a.location_id }, a), portal_url: `${app.baseUrl()}/affiliate/${encodeURIComponent(a.program_slug)}` };
+        });
 
     // --- admin API: programs ---------------------------------------------------------------------------
     const cleanProgram = (b: any, cur: any = {}) => {
@@ -580,6 +591,8 @@ export const affiliatesModule: Module = {
 
     router.get('/api/affiliates/overview', 'location', (ctx) => {
       const n = (sql: string) => db.get<{ n: number }>(sql, ctx.locationId)!.n;
+      const balances = currencyStats('location_id = ?', ctx.locationId);
+      const single = balances.length === 1 ? balances[0] : balances.length ? { revenue_cents: null, pending_cents: null, approved_cents: null, paid_cents: null } : { revenue_cents: 0, pending_cents: 0, approved_cents: 0, paid_cents: 0 };
       return {
         programs: n('SELECT COUNT(*) AS n FROM affiliate_programs WHERE location_id = ?'),
         affiliates: n("SELECT COUNT(*) AS n FROM affiliates WHERE location_id = ? AND status = 'active'"),
@@ -587,10 +600,11 @@ export const affiliatesModule: Module = {
         clicks: n('SELECT COUNT(*) AS n FROM affiliate_clicks WHERE location_id = ? AND counted = 1'),
         leads: n('SELECT COUNT(*) AS n FROM affiliate_referrals WHERE location_id = ?'),
         sales: n("SELECT COUNT(*) AS n FROM affiliate_commissions WHERE location_id = ? AND kind != 'clawback' AND status != 'reversed' AND invoice_id IS NOT NULL"),
-        revenue_cents: n("SELECT COALESCE(SUM(base_cents), 0) AS n FROM affiliate_commissions WHERE location_id = ? AND kind != 'clawback' AND status != 'reversed'"),
-        pending_cents: n("SELECT COALESCE(SUM(amount_cents), 0) AS n FROM affiliate_commissions WHERE location_id = ? AND status = 'pending'"),
-        approved_cents: n("SELECT COALESCE(SUM(amount_cents), 0) AS n FROM affiliate_commissions WHERE location_id = ? AND status = 'approved'"),
-        paid_cents: n("SELECT COALESCE(SUM(amount_cents), 0) AS n FROM affiliate_commissions WHERE location_id = ? AND status = 'paid'"),
+        ...single, balances,
+
+
+
+
       };
     });
 
@@ -669,14 +683,16 @@ export const affiliatesModule: Module = {
       }
     };
     const base = (p: any) => `/affiliate/${encodeURIComponent(p.slug)}`;
+    const lang = (p: any, de: string, en: string) => locationEnglish(app, p.location_id) ? en : de;
+    const portalMoney = (p: any, cents: number, code?: string) => locationMoney(app, p.location_id, cents, code);
     const page = (p: any, opts: { title: string; body: string; who?: any; status?: number }): RawResult => {
       const b = brandOf(p);
       const brand = b.logo ? `<img src="${escapeHtml(b.logo)}" alt="${escapeHtml(b.name)}">` : `<span class="mark">${escapeHtml(b.name.slice(0, 1).toUpperCase())}</span><span>${escapeHtml(b.name)}</span>`;
-      const who = opts.who ? `<div class="who"><span>${escapeHtml(opts.who.name || opts.who.email)}</span><form method="post" action="${base(p)}/logout"><button class="linkbtn">Abmelden</button></form></div>` : '';
-      const doc = `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+      const who = opts.who ? `<div class="who"><span>${escapeHtml(opts.who.name || opts.who.email)}</span><form method="post" action="${base(p)}/logout"><button class="linkbtn">${lang(p, 'Abmelden', 'Sign out')}</button></form></div>` : '';
+      const doc = `<!doctype html><html lang="${locationEnglish(app, p.location_id) ? 'en' : 'de'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(opts.title)} · ${escapeHtml(p.name)}</title><meta name="robots" content="noindex, nofollow"><meta name="referrer" content="same-origin">
 <style>:root{--brand:${b.color};--soft:${b.color}1f}${PORTAL_CSS}</style></head>
-<body><header class="top"><div class="in"><span class="brand">${brand}</span><span class="muted small">Partnerprogramm</span>${who}</div></header><main>${opts.body}</main></body></html>`;
+<body><header class="top"><div class="in"><span class="brand">${brand}</span><span class="muted small">${lang(p, 'Partnerprogramm', 'Affiliate program')}</span>${who}</div></header><main>${opts.body}</main></body></html>`;
       const r = html(doc, opts.status ?? 200);
       Object.assign(r.headers, { 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'content-security-policy': "default-src 'none'; img-src * data:; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" });
       return r;
@@ -696,12 +712,13 @@ export const affiliatesModule: Module = {
       const raw = token(32);
       db.insert('affiliate_login_tokens', { token_hash: sha256(raw), affiliate_id: a.id, created_at: now(), expires_at: new Date(Date.now() + LINK_TTL_MS).toISOString() });
       const link = `${portalUrl(p)}/auth?token=${encodeURIComponent(raw)}`;
-      const hello = a.name ? `Hallo ${a.name}` : 'Hallo';
+      const en = locationEnglish(app, p.location_id);
+      const hello = a.name ? `${en ? 'Hello' : 'Hallo'} ${a.name}` : (en ? 'Hello' : 'Hallo');
       const r = await mailer(b.loc, {
         to: a.email,
-        subject: `Dein Login für das Partnerprogramm „${p.name}“`,
-        text: `${hello},\n\nhier ist dein Login-Link für das Partnerprogramm „${p.name}“:\n${link}\n\nDer Link gilt 30 Minuten und funktioniert genau einmal.\n\n${b.name}`,
-        html: `<p>${escapeHtml(hello)},</p><p>mit diesem Link meldest du dich im Partnerbereich „${escapeHtml(p.name)}“ an:</p><p><a href="${escapeHtml(link)}" style="display:inline-block;background:${b.color};color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:bold">Jetzt anmelden</a></p><p style="color:#64748b;font-size:13px">Der Link gilt 30 Minuten und funktioniert genau einmal.</p>`,
+        subject: en ? `Your sign-in link for ${p.name}` : `Dein Login für das Partnerprogramm „${p.name}“`,
+        text: en ? `${hello},\n\nUse this link to sign in to the ${p.name} affiliate program:\n${link}\n\nThe link expires in 30 minutes and can be used once.\n\n${b.name}` : `${hello},\n\nhier ist dein Login-Link für das Partnerprogramm „${p.name}“:\n${link}\n\nDer Link gilt 30 Minuten und funktioniert genau einmal.\n\n${b.name}`,
+        html: `<p>${escapeHtml(hello)},</p><p>${en ? 'Use this link to sign in to the affiliate program' : 'mit diesem Link meldest du dich im Partnerbereich'} „${escapeHtml(p.name)}“:</p><p><a href="${escapeHtml(link)}" style="display:inline-block;background:${b.color};color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:bold">${en ? 'Sign in' : 'Jetzt anmelden'}</a></p><p style="color:#64748b;font-size:13px">${en ? 'The link expires in 30 minutes and can be used once.' : 'Der Link gilt 30 Minuten und funktioniert genau einmal.'}</p>`,
       });
       return { status: r.status, link };
     }
@@ -718,45 +735,50 @@ export const affiliatesModule: Module = {
 
     const loginPage = (p: any, opts: { error?: string; notice?: string; status?: number } = {}) =>
       page(p, {
-        title: 'Anmelden',
+        title: lang(p, 'Anmelden', 'Sign in'),
         status: opts.status,
         body: `<div class="auth"><div class="panel"><h1>${escapeHtml(p.name)}</h1>
-<p class="muted">Melde dich mit deiner E-Mail-Adresse an – du bekommst einen Link, ganz ohne Passwort.</p>
+<p class="muted">${lang(p, 'Melde dich mit deiner E-Mail-Adresse an – du bekommst einen Link, ganz ohne Passwort.', 'Enter your email address to receive a sign-in link. No password is needed.')}</p>
 ${opts.notice ? `<div class="notice">${escapeHtml(opts.notice)}</div>` : ''}
-<form method="post" action="${base(p)}/login"><label for="email">E-Mail-Adresse</label><input id="email" name="email" type="email" required autocomplete="email">
-${opts.error ? `<p class="err">${escapeHtml(opts.error)}</p>` : ''}<p><button class="btn wide">Login-Link senden</button></p></form>
-${p.public_signup ? `<p class="muted small">Noch kein Partner? <a href="${base(p)}/join">Jetzt anmelden</a></p>` : ''}</div></div>`,
+<form method="post" action="${base(p)}/login"><label for="email">${lang(p, 'E-Mail-Adresse', 'Email address')}</label><input id="email" name="email" type="email" required autocomplete="email">
+${opts.error ? `<p class="err">${escapeHtml(opts.error)}</p>` : ''}<p><button class="btn wide">${lang(p, 'Login-Link senden', 'Send sign-in link')}</button></p></form>
+${p.public_signup ? `<p class="muted small">${lang(p, 'Noch kein Partner?', 'Not an affiliate yet?')} <a href="${base(p)}/join">${lang(p, 'Jetzt anmelden', 'Sign up')}</a></p>` : ''}</div></div>`,
       });
 
     const terms = (p: any) => {
-      const value = p.commission_type === 'fixed' ? money(p.commission_value) : `${String(p.commission_value).replace('.', ',')} %`;
-      return `${value} Provision${p.commission_type === 'percent' ? ' vom Nettoumsatz' : ' je Verkauf'}${p.recurring ? ', auch auf Abo-Verlängerungen' : ''} · ${p.cookie_days} Tage Cookie-Laufzeit · ${p.attribution === 'first' ? 'erster' : 'letzter'} Klick zählt · Auszahlung ab ${money(p.payout_threshold_cents)}`;
+      const en = locationEnglish(app, p.location_id);
+      const value = p.commission_type === 'fixed' ? (en ? `${(p.commission_value / 100).toFixed(2)} in sale currency` : portalMoney(p, p.commission_value, 'EUR')) : `${en ? String(p.commission_value) : String(p.commission_value).replace('.', ',')} %`;
+      if (en) return `${value} commission${p.commission_type === 'percent' ? ' on net sales' : ' per sale'}${p.recurring ? ', including subscription renewals' : ''} · ${p.cookie_days}-day cookie · ${p.attribution === 'first' ? 'first' : 'last'} click counts · payout threshold ${portalMoney(p, p.payout_threshold_cents, 'EUR')}`;
+      return `${value} Provision${p.commission_type === 'percent' ? ' vom Nettoumsatz' : ' je Verkauf'}${p.recurring ? ', auch auf Abo-Verlängerungen' : ''} · ${p.cookie_days} Tage Cookie-Laufzeit · ${p.attribution === 'first' ? 'erster' : 'letzter'} Klick zählt · Auszahlung ab ${portalMoney(p, p.payout_threshold_cents)}`;
     };
 
     const dashboard = (p: any, a: any, notice = '') => {
       const s = withStats('a.id = ?', a.id)[0];
       const comms = db.all('SELECT created_at, kind, amount_cents, currency, status FROM affiliate_commissions WHERE affiliate_id = ? ORDER BY created_at DESC LIMIT 50', a.id);
       const payouts = db.all('SELECT created_at, amount_cents, currency, status, paid_at, method FROM affiliate_payouts WHERE affiliate_id = ? ORDER BY created_at DESC LIMIT 24', a.id);
-      const pill = (st: string) => `<span class="pill${st === 'paid' || st === 'approved' ? ' ok' : st === 'reversed' ? ' off' : ''}">${escapeHtml(STATUS_DE[st] ?? st)}</span>`;
+      const en = locationEnglish(app, p.location_id);
+      const stat = (key: string) => s.balances.length ? s.balances.map((b: any) => portalMoney(p, b[key], b.currency)).join(' / ') : portalMoney(p, 0);
+      const statusEn: Record<string, string> = { pending: 'pending', approved: 'approved', paid: 'paid', reversed: 'reversed', open: 'open' };
+      const pill = (st: string) => `<span class="pill${st === 'paid' || st === 'approved' ? ' ok' : st === 'reversed' ? ' off' : ''}">${escapeHtml((en ? statusEn : STATUS_DE)[st] ?? st)}</span>`;
       const tile = (label: string, v: string) => `<div class="tile"><span class="muted small">${label}</span><b>${v}</b></div>`;
-      const kind = (k: string) => (k === 'recurring' ? 'Abo-Verlängerung' : k === 'clawback' ? 'Rückbuchung' : k === 'manual' ? 'Gutschrift' : 'Verkauf');
+      const kind = (k: string) => en ? (k === 'recurring' ? 'Renewal' : k === 'clawback' ? 'Clawback' : k === 'manual' ? 'Adjustment' : 'Sale') : (k === 'recurring' ? 'Abo-Verlängerung' : k === 'clawback' ? 'Rückbuchung' : k === 'manual' ? 'Gutschrift' : 'Verkauf');
       return page(p, {
-        title: 'Partnerbereich',
+        title: lang(p, 'Partnerbereich', 'Affiliate dashboard'),
         who: a,
         body: `${notice ? `<div class="notice">${escapeHtml(notice)}</div>` : ''}
-<h1>Hallo${a.name ? ` ${escapeHtml(a.name.split(' ')[0])}` : ''} 👋</h1>
+<h1>${en ? 'Hello' : 'Hallo'}${a.name ? ` ${escapeHtml(a.name.split(' ')[0])}` : ''} 👋</h1>
 <p class="muted">${escapeHtml(terms(p))}</p>
-${a.status === 'pending' ? '<div class="panel"><strong>Deine Anmeldung wird geprüft.</strong> <span class="muted">Sobald sie freigegeben ist, zählen deine Klicks und Verkäufe.</span></div>' : ''}
-<div class="panel"><h2>Dein Link</h2><input class="copy" readonly value="${escapeHtml(s.link)}" aria-label="Dein Partner-Link">
-<p class="muted small" style="margin-bottom:0">Du kannst <code>?ref=${escapeHtml(a.code)}</code> auch an jede andere Seite von uns hängen. Dein Code: <strong>${escapeHtml(a.code)}</strong></p></div>
-<div class="tiles">${tile('Klicks', String(s.clicks))}${tile('Leads', String(s.leads))}${tile('Verkäufe', String(s.sales))}${tile('Provision offen', money(s.pending_cents))}${tile('Freigegeben', money(s.approved_cents))}${tile('Ausgezahlt', money(s.paid_cents))}</div>
-<div class="grid2"><div class="panel scroll"><h2>Provisionen</h2>${comms.length ? `<table><thead><tr><th>Datum</th><th>Art</th><th>Betrag</th><th>Status</th></tr></thead><tbody>${comms.map((c) => `<tr><td>${new Date(c.created_at).toLocaleDateString('de-DE')}</td><td>${kind(c.kind)}</td><td>${money(c.amount_cents, c.currency)}</td><td>${pill(c.status)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Noch keine Provisionen.</p>'}</div>
-<div class="panel scroll"><h2>Auszahlungen</h2>${payouts.length ? `<table><thead><tr><th>Datum</th><th>Betrag</th><th>Status</th></tr></thead><tbody>${payouts.map((o) => `<tr><td>${new Date(o.paid_at || o.created_at).toLocaleDateString('de-DE')}</td><td>${money(o.amount_cents, o.currency)}</td><td>${pill(o.status)}</td></tr>`).join('')}</tbody></table>` : `<p class="muted">Noch keine Auszahlung. Ausgezahlt wird ab ${money(p.payout_threshold_cents)} freigegebener Provision.</p>`}</div></div>
-<div class="panel"><h2>Auszahlungsdaten</h2><form method="post" action="${base(p)}/settings">
-<label>Auszahlung per</label><select name="payout_method"><option value="sepa"${a.payout_method !== 'paypal' ? ' selected' : ''}>Überweisung (SEPA)</option><option value="paypal"${a.payout_method === 'paypal' ? ' selected' : ''}>PayPal</option></select>
+${a.status === 'pending' ? `<div class="panel"><strong>${en ? 'Your application is under review.' : 'Deine Anmeldung wird geprüft.'}</strong> <span class="muted">${en ? 'Clicks and sales count once it is approved.' : 'Sobald sie freigegeben ist, zählen deine Klicks und Verkäufe.'}</span></div>` : ''}
+<div class="panel"><h2>${lang(p, 'Dein Link', 'Your link')}</h2><input class="copy" readonly value="${escapeHtml(s.link)}" aria-label="${en ? 'Your affiliate link' : 'Dein Partner-Link'}">
+<p class="muted small" style="margin-bottom:0">${en ? 'You can also add' : 'Du kannst'} <code>?ref=${escapeHtml(a.code)}</code> ${en ? 'to another page on our site. Your code:' : 'auch an jede andere Seite von uns hängen. Dein Code:'} <strong>${escapeHtml(a.code)}</strong></p></div>
+<div class="tiles">${tile(en ? 'Clicks' : 'Klicks', String(s.clicks))}${tile(en ? 'Leads' : 'Leads', String(s.leads))}${tile(en ? 'Sales' : 'Verkäufe', String(s.sales))}${tile(en ? 'Pending commission' : 'Provision offen', stat('pending_cents'))}${tile(en ? 'Approved' : 'Freigegeben', stat('approved_cents'))}${tile(en ? 'Paid' : 'Ausgezahlt', stat('paid_cents'))}</div>
+<div class="grid2"><div class="panel scroll"><h2>${lang(p, 'Provisionen', 'Commissions')}</h2>${comms.length ? `<table><thead><tr><th>${lang(p, 'Datum', 'Date')}</th><th>${lang(p, 'Art', 'Type')}</th><th>${lang(p, 'Betrag', 'Amount')}</th><th>Status</th></tr></thead><tbody>${comms.map((c) => `<tr><td>${new Date(c.created_at).toLocaleDateString(en ? 'en-US' : 'de-DE')}</td><td>${kind(c.kind)}</td><td>${portalMoney(p, c.amount_cents, c.currency)}</td><td>${pill(c.status)}</td></tr>`).join('')}</tbody></table>` : `<p class="muted">${en ? 'No commissions yet.' : 'Noch keine Provisionen.'}</p>`}</div>
+<div class="panel scroll"><h2>${lang(p, 'Auszahlungen', 'Payouts')}</h2>${payouts.length ? `<table><thead><tr><th>${lang(p, 'Datum', 'Date')}</th><th>${lang(p, 'Betrag', 'Amount')}</th><th>Status</th></tr></thead><tbody>${payouts.map((o) => `<tr><td>${new Date(o.paid_at || o.created_at).toLocaleDateString(en ? 'en-US' : 'de-DE')}</td><td>${portalMoney(p, o.amount_cents, o.currency)}</td><td>${pill(o.status)}</td></tr>`).join('')}</tbody></table>` : `<p class="muted">${en ? 'No payouts yet. The payout threshold is' : 'Noch keine Auszahlung. Ausgezahlt wird ab'} ${portalMoney(p, p.payout_threshold_cents, 'EUR')}${en ? '.' : ' freigegebener Provision.'}</p>`}</div></div>
+<div class="panel"><h2>${lang(p, 'Auszahlungsdaten', 'Payout details')}</h2><form method="post" action="${base(p)}/settings">
+<label>${lang(p, 'Auszahlung per', 'Payout method')}</label><select name="payout_method"><option value="sepa"${a.payout_method !== 'paypal' ? ' selected' : ''}>${lang(p, 'Überweisung (SEPA)', 'Bank transfer (SEPA)')}</option><option value="paypal"${a.payout_method === 'paypal' ? ' selected' : ''}>PayPal</option></select>
 <div class="grid2"><div><label for="iban">IBAN</label><input id="iban" name="iban" value="${escapeHtml(a.iban)}" autocomplete="off"></div><div><label for="bic">BIC (optional)</label><input id="bic" name="bic" value="${escapeHtml(a.bic)}"></div></div>
-<label for="paypal">PayPal-E-Mail</label><input id="paypal" name="paypal_email" type="email" value="${escapeHtml(a.paypal_email)}">
-<p><button class="btn">Speichern</button></p></form></div>`,
+<label for="paypal">${lang(p, 'PayPal-E-Mail', 'PayPal email')}</label><input id="paypal" name="paypal_email" type="email" value="${escapeHtml(a.paypal_email)}">
+<p><button class="btn">${lang(p, 'Speichern', 'Save')}</button></p></form></div>`,
       });
     };
 
@@ -773,30 +795,30 @@ ${a.status === 'pending' ? '<div class="panel"><strong>Deine Anmeldung wird gepr
     });
     const joinPage = (p: any, opts: { error?: string; values?: any; status?: number } = {}) =>
       page(p, {
-        title: 'Partner werden',
+        title: lang(p, 'Partner werden', 'Become an affiliate'),
         status: opts.status,
-        body: `<div class="auth"><div class="panel"><h1>Partner werden</h1><p class="muted">${escapeHtml(terms(p))}</p>
+        body: `<div class="auth"><div class="panel"><h1>${lang(p, 'Partner werden', 'Become an affiliate')}</h1><p class="muted">${escapeHtml(terms(p))}</p>
 <form method="post" action="${base(p)}/join">
 <label for="name">Name</label><input id="name" name="name" required autocomplete="name" value="${escapeHtml(opts.values?.name ?? '')}">
-<label for="email">E-Mail-Adresse</label><input id="email" name="email" type="email" required autocomplete="email" value="${escapeHtml(opts.values?.email ?? '')}">
+<label for="email">${lang(p, 'E-Mail-Adresse', 'Email address')}</label><input id="email" name="email" type="email" required autocomplete="email" value="${escapeHtml(opts.values?.email ?? '')}">
 <input type="text" name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true">
 ${p.terms ? `<p class="muted small" style="white-space:pre-wrap">${escapeHtml(p.terms)}</p>` : ''}
-<label class="check"><input type="checkbox" name="accept" value="1" required> Ich akzeptiere die Bedingungen des Partnerprogramms und die Verarbeitung meiner Daten zur Abrechnung.</label>
-${opts.error ? `<p class="err">${escapeHtml(opts.error)}</p>` : ''}<p><button class="btn wide">Anmelden</button></p></form>
-<p class="muted small">Schon Partner? <a href="${base(p)}">Zum Login</a></p></div></div>`,
+<label class="check"><input type="checkbox" name="accept" value="1" required> ${lang(p, 'Ich akzeptiere die Bedingungen des Partnerprogramms und die Verarbeitung meiner Daten zur Abrechnung.', 'I accept the affiliate program terms and the processing of my data for payment.')}</label>
+${opts.error ? `<p class="err">${escapeHtml(opts.error)}</p>` : ''}<p><button class="btn wide">${lang(p, 'Anmelden', 'Sign up')}</button></p></form>
+<p class="muted small">${lang(p, 'Schon Partner?', 'Already an affiliate?')} <a href="${base(p)}">${lang(p, 'Zum Login', 'Sign in')}</a></p></div></div>`,
       });
     router.post('/affiliate/:program/join', 'public', async (ctx) => {
       const p = bySlug(ctx.params.program);
       if (!p || !p.active || !p.public_signup) return unknown();
       const values = { name: String(ctx.body?.name ?? '').slice(0, 120), email: String(ctx.body?.email ?? '').slice(0, 200) };
-      if (!sameOrigin(ctx)) return joinPage(p, { error: 'Bitte die Seite neu laden und noch einmal versuchen.', values, status: 403 });
-      if (ctx.body?.website) return loginPage(p, { notice: 'Danke! Wir melden uns per E-Mail.' });
-      if (limited(`join:${ctx.ip}`, 5)) return joinPage(p, { error: 'Zu viele Versuche – bitte später noch einmal.', values, status: 429 });
-      if (!ctx.body?.accept) return joinPage(p, { error: 'Bitte die Bedingungen bestätigen.', values, status: 400 });
+      if (!sameOrigin(ctx)) return joinPage(p, { error: lang(p, 'Bitte die Seite neu laden und noch einmal versuchen.', 'Please reload the page and try again.'), values, status: 403 });
+      if (ctx.body?.website) return loginPage(p, { notice: lang(p, 'Danke! Wir melden uns per E-Mail.', 'Thank you. We will contact you by email.') });
+      if (limited(`join:${ctx.ip}`, 5)) return joinPage(p, { error: lang(p, 'Zu viele Versuche – bitte später noch einmal.', 'Too many attempts. Please try again later.'), values, status: 429 });
+      if (!ctx.body?.accept) return joinPage(p, { error: lang(p, 'Bitte die Bedingungen bestätigen.', 'Please accept the terms.'), values, status: 400 });
       try {
         const a = createAffiliate(p, { name: values.name, email: values.email }, 'signup');
         if (a.status === 'active') await sendLoginLink(a).catch((e) => console.error('[affiliates] login mail', e));
-        return loginPage(p, { notice: a.status === 'active' ? 'Willkommen! Dein Login-Link ist per E-Mail unterwegs.' : 'Danke für deine Anmeldung! Wir prüfen sie und melden uns per E-Mail.' });
+        return loginPage(p, { notice: a.status === 'active' ? lang(p, 'Willkommen! Dein Login-Link ist per E-Mail unterwegs.', 'Welcome! Your sign-in link is on its way by email.') : lang(p, 'Danke für deine Anmeldung! Wir prüfen sie und melden uns per E-Mail.', 'Thank you for signing up. We will review your application and email you.') });
       } catch (e) {
         return joinPage(p, { error: (e as Error).message, values, status: 400 });
       }
@@ -804,14 +826,14 @@ ${opts.error ? `<p class="err">${escapeHtml(opts.error)}</p>` : ''}<p><button cl
     router.post('/affiliate/:program/login', 'public', async (ctx) => {
       const p = bySlug(ctx.params.program);
       if (!p || !p.active) return unknown();
-      if (!sameOrigin(ctx)) return loginPage(p, { error: 'Bitte die Seite neu laden und noch einmal versuchen.', status: 403 });
-      if (limited(`login:${ctx.ip}`, 20)) return loginPage(p, { error: 'Zu viele Versuche – bitte in ein paar Minuten noch einmal.', status: 429 });
+      if (!sameOrigin(ctx)) return loginPage(p, { error: lang(p, 'Bitte die Seite neu laden und noch einmal versuchen.', 'Please reload the page and try again.'), status: 403 });
+      if (limited(`login:${ctx.ip}`, 20)) return loginPage(p, { error: lang(p, 'Zu viele Versuche – bitte in ein paar Minuten noch einmal.', 'Too many attempts. Please try again in a few minutes.'), status: 429 });
       const email = normalizeEmail(ctx.body?.email);
-      if (!EMAIL_RE.test(email)) return loginPage(p, { error: 'Bitte eine gültige E-Mail-Adresse eingeben.', status: 400 });
+      if (!EMAIL_RE.test(email)) return loginPage(p, { error: lang(p, 'Bitte eine gültige E-Mail-Adresse eingeben.', 'Please enter a valid email address.'), status: 400 });
       const a = db.get("SELECT * FROM affiliates WHERE program_id = ? AND email = ? AND status != 'blocked'", p.id, email);
       // Same answer either way (no guessing who is a partner); at most 3 links per 15 minutes.
       if (a && !limited(`mail:${a.id}`, 3)) await sendLoginLink(a).catch((e) => console.error('[affiliates] login mail', e));
-      return loginPage(p, { notice: `Wenn ${email} als Partner angemeldet ist, kommt gleich ein Login-Link per E-Mail.` });
+      return loginPage(p, { notice: locationEnglish(app, p.location_id) ? `If ${email} is registered, a sign-in link will arrive by email.` : `Wenn ${email} als Partner angemeldet ist, kommt gleich ein Login-Link per E-Mail.` });
     });
     const tokenRow = (raw: string) => (raw ? db.get('SELECT * FROM affiliate_login_tokens WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?', sha256(raw), now()) : undefined);
     // Opening the link only shows a button, so mail scanners cannot use it up.
@@ -821,8 +843,8 @@ ${opts.error ? `<p class="err">${escapeHtml(opts.error)}</p>` : ''}<p><button cl
       const raw = String(ctx.query.get('token') ?? '');
       const row = tokenRow(raw);
       const a = row && affiliate(row.affiliate_id);
-      if (!a || a.program_id !== p.id) return loginPage(p, { error: 'Dieser Link ist abgelaufen oder wurde schon benutzt.', status: 400 });
-      return page(p, { title: 'Anmelden', body: `<div class="auth"><div class="panel"><h1>Willkommen zurück</h1><p class="muted">Angemeldet wirst du als <strong>${escapeHtml(a.email)}</strong>.</p><form method="post" action="${base(p)}/auth"><input type="hidden" name="token" value="${escapeHtml(raw)}"><button class="btn wide">Jetzt anmelden</button></form></div></div>` });
+      if (!a || a.program_id !== p.id) return loginPage(p, { error: lang(p, 'Dieser Link ist abgelaufen oder wurde schon benutzt.', 'This link has expired or has already been used.'), status: 400 });
+      return page(p, { title: lang(p, 'Anmelden', 'Sign in'), body: `<div class="auth"><div class="panel"><h1>${lang(p, 'Willkommen zurück', 'Welcome back')}</h1><p class="muted">${lang(p, 'Angemeldet wirst du als', 'You will sign in as')} <strong>${escapeHtml(a.email)}</strong>.</p><form method="post" action="${base(p)}/auth"><input type="hidden" name="token" value="${escapeHtml(raw)}"><button class="btn wide">${lang(p, 'Jetzt anmelden', 'Sign up')}</button></form></div></div>` });
     });
     router.post('/affiliate/:program/auth', 'public', (ctx) => {
       const p = bySlug(ctx.params.program);
@@ -831,7 +853,7 @@ ${opts.error ? `<p class="err">${escapeHtml(opts.error)}</p>` : ''}<p><button cl
       const row = tokenRow(raw);
       const a = row && affiliate(row.affiliate_id);
       if (!sameOrigin(ctx) || !a || a.program_id !== p.id || !db.run('UPDATE affiliate_login_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL', now(), row.token_hash).changes)
-        return loginPage(p, { error: 'Dieser Link ist abgelaufen oder wurde schon benutzt.', status: 400 });
+        return loginPage(p, { error: lang(p, 'Dieser Link ist abgelaufen oder wurde schon benutzt.', 'This link has expired or has already been used.'), status: 400 });
       const sid = token(32);
       db.insert('affiliate_sessions', { token_hash: sha256(sid), affiliate_id: a.id, created_at: now(), expires_at: new Date(Date.now() + SESSION_DAYS * 864e5).toISOString() });
       // Clicks from the partner's own connection are not counted (self-referral).
@@ -853,9 +875,9 @@ ${opts.error ? `<p class="err">${escapeHtml(opts.error)}</p>` : ''}<p><button cl
       const a = memberOf(ctx, p);
       if (!a || !sameOrigin(ctx)) return redirect(base(p), 303);
       const iban = cleanIban(ctx.body?.iban);
-      if (iban && !validIban(iban)) return dashboard(p, a, 'Die IBAN ist ungültig – bitte prüfen.');
+      if (iban && !validIban(iban)) return dashboard(p, a, lang(p, 'Die IBAN ist ungültig – bitte prüfen.', 'Please check the IBAN.'));
       db.update('affiliates', a.id, { payout_method: ctx.body?.payout_method === 'paypal' ? 'paypal' : 'sepa', iban, bic: String(ctx.body?.bic ?? '').trim().toUpperCase().slice(0, 11), paypal_email: normalizeEmail(ctx.body?.paypal_email).slice(0, 200), updated_at: now() });
-      return dashboard(p, affiliate(a.id), 'Gespeichert.');
+      return dashboard(p, affiliate(a.id), lang(p, 'Gespeichert.', 'Saved.'));
     });
   },
 };

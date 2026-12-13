@@ -1,3 +1,4 @@
+import { locationEnglish, locationMoney } from './location-money.js';
 import type { App } from '../core/app.js';
 import { HttpError, bad } from '../core/http.js';
 import { formatInTz, ymdInTz } from '../core/time.js';
@@ -194,7 +195,8 @@ export async function resolvePendingLinks(app: App) {
     app.db.run(`UPDATE appointments SET meeting_url = ?, meeting_state = '' WHERE id = ?`, url, a.id);
     if (a.contact_id) {
       const cal = app.db.get<any>('SELECT timezone, name FROM calendars WHERE id = ?', a.calendar_id);
-      track(app, sendToContact(app, a.location_id, { contactId: a.contact_id, channel: 'email', subject: `Dein Video-Link: ${cal?.name ?? 'Termin'}`, body: `Hallo,\n\nhier ist der Link zu deinem Termin am ${formatInTz(a.start_at, cal?.timezone ?? 'Europe/Berlin')}:\n${url}\n\nTermin verwalten: ${app.baseUrl()}/book/manage/${a.manage_token}`, source: 'Terminbestätigung', ignoreDnd: true }).then(() => undefined));
+      const en = locationEnglish(app, a.location_id);
+      track(app, sendToContact(app, a.location_id, { contactId: a.contact_id, channel: 'email', subject: en ? `Your video link: ${cal?.name ?? 'Appointment'}` : `Dein Video-Link: ${cal?.name ?? 'Termin'}`, body: en ? `Hello,\n\nHere is the link to your appointment on ${new Date(a.start_at).toLocaleString('en-US', { timeZone: cal?.timezone ?? 'UTC', dateStyle: 'full', timeStyle: 'short' })}:\n${url}\n\nManage your appointment: ${app.baseUrl()}/book/manage/${a.manage_token}` : `Hallo,\n\nhier ist der Link zu deinem Termin am ${formatInTz(a.start_at, cal?.timezone ?? 'Europe/Berlin')}:\n${url}\n\nTermin verwalten: ${app.baseUrl()}/book/manage/${a.manage_token}`, source: 'Terminbestätigung', ignoreDnd: true }).then(() => undefined));
     }
   }
 }
@@ -264,14 +266,15 @@ function createPaidInvoice(app: App, cal: CalendarRow, cfg: TeamCalConfig, hold:
   const s = app.location(hold.location_id)?.settings.invoices ?? {};
   const rate = cfg.payment.tax_rate ?? (s.small_business ? 0 : Number(s.tax_rate ?? 19));
   const title = cfg.payment.title || cal.name;
-  const when = `${formatInTz(hold.start_at, cal.timezone)} (${cal.timezone})`;
+  const en = locationEnglish(app, hold.location_id);
+  const when = `${en ? new Date(hold.start_at).toLocaleString('en-US', { timeZone: cal.timezone, dateStyle: 'full', timeStyle: 'short' }) : formatInTz(hold.start_at, cal.timezone)} (${cal.timezone})`;
   const inv = createInvoice(app, hold.location_id, {
     kind: 'invoice',
     contact_id: contactId,
     title: hold.mode === 'deposit' ? `Anzahlung: ${title}` : title,
     items: itemsForGross({ name: hold.mode === 'deposit' ? `Anzahlung: ${title}` : title, description: `Termin am ${when}` }, hold.due_cents, rate),
     currency: hold.currency,
-    notes: `Online bezahlt über Stripe.${hold.mode === 'deposit' ? ` Restbetrag ${centsToMoney(hold.amount_cents - hold.due_cents, hold.currency)} vor Ort.` : ''}`,
+    notes: en ? `Paid online through Stripe.${hold.mode === 'deposit' ? ` Remaining balance ${locationMoney(app, hold.location_id, hold.amount_cents - hold.due_cents, hold.currency)} due on site.` : ''}` : `Online bezahlt über Stripe.${hold.mode === 'deposit' ? ` Restbetrag ${centsToMoney(hold.amount_cents - hold.due_cents, hold.currency)} vor Ort.` : ''}`,
   });
   if (hold.session_id) {
     app.db.run(
@@ -354,10 +357,11 @@ export async function cancelAppointment(app: App, appt: any, o: CancelOpts): Pro
   const who = o.by === 'customer' ? 'vom Kontakt' : o.by === 'staff' ? 'vom Team' : 'automatisch';
   track(app, notifyTeam(app, appt.location_id, `Termin abgesagt: ${appt.title}`, `${appt.title} (${formatInTz(appt.start_at, cal.timezone)}) wurde ${who} abgesagt.${refund === 'manual' ? '\nDie Zahlung muss noch erstattet werden (Zahlungen im Stripe-Dashboard).' : refund === 'refunded' ? '\nDie Zahlung wurde erstattet.' : ''}`).catch(() => undefined));
   notifyHostsCancel(app, cal, next);
+  const en = locationEnglish(app, appt.location_id);
   if (appt.contact_id && o.by !== 'customer') {
-    track(app, sendToContact(app, appt.location_id, { contactId: appt.contact_id, channel: 'email', subject: `Termin abgesagt: ${cal.name}`, body: `Hallo,\n\nleider müssen wir deinen Termin am ${formatInTz(appt.start_at, cal.timezone)} (${cal.timezone}) absagen.${o.reason ? `\n${o.reason}` : ''}${refund === 'refunded' ? '\nDeine Zahlung wird erstattet.' : ''}\n\nEinen neuen Termin findest du hier: ${app.baseUrl()}/book/${cal.slug}`, source: 'Terminabsage', ignoreDnd: true }).then(() => undefined));
+    track(app, sendToContact(app, appt.location_id, { contactId: appt.contact_id, channel: 'email', subject: en ? `Appointment canceled: ${cal.name}` : `Termin abgesagt: ${cal.name}`, body: en ? `Hello,\n\nWe must cancel your appointment on ${new Date(appt.start_at).toLocaleString('en-US', { timeZone: cal.timezone, dateStyle: 'full', timeStyle: 'short' })} (${cal.timezone}).${o.reason ? `\n${o.reason}` : ''}${refund === 'refunded' ? '\nYour payment will be refunded.' : ''}\n\nBook a new appointment: ${app.baseUrl()}/book/${cal.slug}` : `Hallo,\n\nleider müssen wir deinen Termin am ${formatInTz(appt.start_at, cal.timezone)} (${cal.timezone}) absagen.${o.reason ? `\n${o.reason}` : ''}${refund === 'refunded' ? '\nDeine Zahlung wird erstattet.' : ''}\n\nEinen neuen Termin findest du hier: ${app.baseUrl()}/book/${cal.slug}`, source: 'Terminabsage', ignoreDnd: true }).then(() => undefined));
   } else if (appt.contact_id) {
-    track(app, sendToContact(app, appt.location_id, { contactId: appt.contact_id, channel: 'email', subject: `Termin abgesagt: ${cal.name}`, body: `Hallo,\n\ndein Termin am ${formatInTz(appt.start_at, cal.timezone)} (${cal.timezone}) ist abgesagt.${refund === 'refunded' ? '\nDeine Zahlung wird erstattet (das dauert bei der Bank ein paar Tage).' : ''}${refund === 'manual' ? '\nÜber eine mögliche Erstattung melden wir uns.' : ''}\n\nNeuen Termin buchen: ${app.baseUrl()}/book/${cal.slug}`, source: 'Terminabsage', ignoreDnd: true }).then(() => undefined));
+    track(app, sendToContact(app, appt.location_id, { contactId: appt.contact_id, channel: 'email', subject: en ? `Appointment canceled: ${cal.name}` : `Termin abgesagt: ${cal.name}`, body: en ? `Hello,\n\nYour appointment on ${new Date(appt.start_at).toLocaleString('en-US', { timeZone: cal.timezone, dateStyle: 'full', timeStyle: 'short' })} (${cal.timezone}) was canceled.${refund === 'refunded' ? '\nYour payment will be refunded.' : ''}${refund === 'manual' ? '\nWe will contact you about a possible refund.' : ''}\n\nBook a new appointment: ${app.baseUrl()}/book/${cal.slug}` : `Hallo,\n\ndein Termin am ${formatInTz(appt.start_at, cal.timezone)} (${cal.timezone}) ist abgesagt.${refund === 'refunded' ? '\nDeine Zahlung wird erstattet (das dauert bei der Bank ein paar Tage).' : ''}${refund === 'manual' ? '\nÜber eine mögliche Erstattung melden wir uns.' : ''}\n\nNeuen Termin buchen: ${app.baseUrl()}/book/${cal.slug}`, source: 'Terminabsage', ignoreDnd: true }).then(() => undefined));
   }
   if (cfg.kind === 'group') void offerNext(app, cal, cfg, appt.start_at).catch(() => undefined);
   return { ok: true, status: 'cancelled', refund };
@@ -403,7 +407,7 @@ export async function rescheduleAppointment(app: App, appt: any, startIso: strin
   app.events.emit(appt.location_id, 'appointment.rescheduled', { contactId: appt.contact_id, appointment: { ...next, ...(app.services.teamcalPayload?.(next) ?? {}) }, previousStart: appt.start_at, calendarId: appt.calendar_id, by: o.by });
   void moveVideo(app, next).catch((e) => console.error('[teamcal] video', (e as Error).message));
   notifyHosts(app, cal, next, 'moved');
-  if (appt.contact_id) track(app, sendToContact(app, appt.location_id, { contactId: appt.contact_id, channel: 'email', subject: `Termin verschoben: ${cal.name}`, body: `Hallo,\n\ndein Termin findet jetzt am ${formatInTz(next.start_at, cal.timezone)} (${cal.timezone}) statt.${next.meeting_url ? `\nLink: ${next.meeting_url}` : ''}\n\nTermin verwalten: ${app.baseUrl()}/book/manage/${next.manage_token}`, source: 'Terminbestätigung', ignoreDnd: true }).then(() => undefined));
+  if (appt.contact_id) track(app, sendToContact(app, appt.location_id, { contactId: appt.contact_id, channel: 'email', subject: locationEnglish(app, appt.location_id) ? `Appointment rescheduled: ${cal.name}` : `Termin verschoben: ${cal.name}`, body: locationEnglish(app, appt.location_id) ? `Hello,\n\nYour appointment is now on ${new Date(next.start_at).toLocaleString('en-US', { timeZone: cal.timezone, dateStyle: 'full', timeStyle: 'short' })} (${cal.timezone}).${next.meeting_url ? `\nLink: ${next.meeting_url}` : ''}\n\nManage your appointment: ${app.baseUrl()}/book/manage/${next.manage_token}` : `Hallo,\n\ndein Termin findet jetzt am ${formatInTz(next.start_at, cal.timezone)} (${cal.timezone}) statt.${next.meeting_url ? `\nLink: ${next.meeting_url}` : ''}\n\nTermin verwalten: ${app.baseUrl()}/book/manage/${next.manage_token}`, source: 'Terminbestätigung', ignoreDnd: true }).then(() => undefined));
   if (cfg.kind === 'group') void offerNext(app, cal, cfg, appt.start_at).catch(() => undefined);
   return next;
 }

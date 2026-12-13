@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import type { Module } from '../core/app.js';
 import { notFound, type Ctx, type RawResult } from '../core/http.js';
 import { now, sha256 } from '../core/util.js';
+import { englishRequest } from '../services/status-page.js';
+import { locationEnglish } from '../services/location-money.js';
 import { renderSvg, esc } from '../services/canvas-render.js';
 import { resolveCards, areaAllowed } from '../services/canvas-cards.js';
 import { type BoardRow, accessOf, boardElements } from '../services/canvas-store.js';
@@ -21,6 +23,7 @@ const TOKEN_RE = /^[A-Za-z0-9_-]{20,64}$/;
 /** Pan/zoom + auto-refresh of the public page (inline, allowed by its hash in the CSP). */
 const VIEWER_JS = `(function(){
 var wrap=document.getElementById('wrap'),stage=document.getElementById('stage'),tok=document.body.getAttribute('data-token'),seq=Number(document.body.getAttribute('data-seq'));
+var en=document.documentElement.lang==='en';
 var s=1,x=0,y=0,drag=null,pts={};
 function svg(){return stage.querySelector('svg');}
 function apply(){stage.style.transform='translate('+x+'px,'+y+'px) scale('+s+')';}
@@ -35,12 +38,12 @@ document.getElementById('zin').onclick=function(){zoom(1.25,wrap.clientWidth/2,w
 document.getElementById('zout').onclick=function(){zoom(0.8,wrap.clientWidth/2,wrap.clientHeight/2);};
 document.getElementById('zfit').onclick=fit;
 window.addEventListener('resize',fit);fit();
-setInterval(function(){if(document.hidden)return;fetch('/api/public/canvas/'+tok+'?seq='+seq).then(function(r){return r.ok?r.json():null;}).then(function(d){if(!d){document.getElementById('state').textContent='Link nicht mehr gültig';return;}if(d.unchanged)return;seq=d.seq;stage.innerHTML=d.svg;document.getElementById('state').textContent='aktualisiert';}).catch(function(){});},15000);
+setInterval(function(){if(document.hidden)return;fetch('/api/public/canvas/'+tok+'?seq='+seq).then(function(r){return r.ok?r.json():null;}).then(function(d){if(!d){document.getElementById('state').textContent=en?'Link is no longer valid':'Link nicht mehr gültig';return;}if(d.unchanged)return;seq=d.seq;stage.innerHTML=d.svg;document.getElementById('state').textContent=en?'updated':'aktualisiert';}).catch(function(){});},15000);
 })();`;
 const VIEWER_HASH = `sha256-${createHash('sha256').update(VIEWER_JS).digest('base64')}`;
 
-function page(title: string, body: string, opts: { token?: string; seq?: number; brand: string }): RawResult {
-  const html = `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+function page(title: string, body: string, opts: { token?: string; seq?: number; brand: string; en?: boolean }): RawResult {
+  const html = `<!doctype html><html lang="${opts.en ? 'en' : 'de'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>${esc(title)} – ${esc(opts.brand)}</title>
 <style>
 :root{--bg:#f4f6fa;--panel:#fff;--text:#111827;--muted:#6b7280;--line:#e5e7eb}
@@ -87,19 +90,20 @@ export const canvasPublicModule: Module = {
 
     router.get('/canvas/s/:token', 'public', (ctx) => {
       const hit = shared(ctx.params.token);
-      if (!hit) return page('Link ungültig', `<div class="msg"><h1>Link ungültig</h1><p>Dieser Link ist abgelaufen oder wurde widerrufen.</p></div>`, { brand: brand() });
+      if (!hit) { const en = englishRequest(ctx.req.headers['accept-language']); return page(en ? 'Invalid link' : 'Link ungültig', en ? '<div class="msg"><h1>Invalid link</h1><p>This link has expired or was revoked.</p></div>' : '<div class="msg"><h1>Link ungültig</h1><p>Dieser Link ist abgelaufen oder wurde widerrufen.</p></div>', { brand: brand(), en }); }
       db.run('UPDATE canvas_shares SET views = views + 1, last_used_at = ? WHERE id = ?', now(), hit.share.id);
       const b = hit.board;
+      const en = locationEnglish(app, b.location_id);
       return page(
         b.name,
-        `<header><h1>${esc(b.name)}</h1><span class="badge">Nur ansehen</span><span class="badge" id="state">live</span></header><div id="wrap"><div id="stage">${publicSvg(b)}</div><div class="tools"><button id="zout" aria-label="Verkleinern">−</button><button id="zfit" aria-label="Einpassen">⤢</button><button id="zin" aria-label="Vergrößern">+</button></div></div>`,
-        { token: ctx.params.token, seq: b.seq, brand: brand() },
+        `<header><h1>${esc(b.name)}</h1><span class="badge">${en ? 'View only' : 'Nur ansehen'}</span><span class="badge" id="state">live</span></header><div id="wrap"><div id="stage">${publicSvg(b)}</div><div class="tools"><button id="zout" aria-label="${en ? 'Zoom out' : 'Verkleinern'}">−</button><button id="zfit" aria-label="${en ? 'Fit to screen' : 'Einpassen'}">⤢</button><button id="zin" aria-label="${en ? 'Zoom in' : 'Vergrößern'}">+</button></div></div>`,
+        { token: ctx.params.token, seq: b.seq, brand: brand(), en },
       );
     });
 
     router.get('/api/public/canvas/:token', 'public', (ctx) => {
       const hit = shared(ctx.params.token);
-      if (!hit) throw notFound('Link ungültig oder widerrufen');
+      if (!hit) throw notFound(englishRequest(ctx.req.headers['accept-language']) ? 'Link invalid or revoked' : 'Link ungültig oder widerrufen');
       const b = hit.board;
       if (String(b.seq) === ctx.query.get('seq')) return { name: b.name, seq: b.seq, unchanged: true };
       return { name: b.name, seq: b.seq, updated_at: b.updated_at, svg: publicSvg(b) };

@@ -156,7 +156,7 @@ export function maxPick(t: Pick<TicketTypeRow, 'max_per_order'>, left: number | 
 export const SALE_LABEL: Record<SaleState, string> = { on_sale: 'Im Verkauf', not_yet: 'Verkauf noch nicht gestartet', ended: 'Verkauf beendet', sold_out: 'Ausverkauft', inactive: 'Nicht im Verkauf' };
 
 /** `{type_id: qty}` or `[{type_id, qty}]` from a request (a form sends `qty_<type id>` fields) → clean pairs, at least one ticket. */
-export function cleanPicks(b: Record<string, any>): { type_id: string; qty: number }[] {
+export function cleanPicks(b: Record<string, any>, english = false): { type_id: string; qty: number }[] {
   const raw: { type_id: string; qty: unknown }[] = [];
   if (Array.isArray(b.items)) for (const it of b.items) raw.push({ type_id: String(it?.type_id ?? ''), qty: it?.qty });
   for (const [k, v] of Object.entries(b)) if (k.startsWith('qty_')) raw.push({ type_id: k.slice(4), qty: v });
@@ -164,13 +164,13 @@ export function cleanPicks(b: Record<string, any>): { type_id: string; qty: numb
   for (const r of raw) {
     if (!r.type_id) continue;
     const q = r.qty === '' || r.qty === undefined ? 0 : Number(r.qty);
-    if (!Number.isInteger(q) || q < 0 || q > MAX_PER_ORDER) throw bad('Anzahl: ganze Zahl');
+    if (!Number.isInteger(q) || q < 0 || q > MAX_PER_ORDER) throw bad(english ? 'Quantity must be a whole number' : 'Anzahl: ganze Zahl');
     if (q) by.set(r.type_id, (by.get(r.type_id) ?? 0) + q);
   }
   const out = [...by].map(([type_id, qty]) => ({ type_id, qty }));
   const total = out.reduce((n, x) => n + x.qty, 0);
-  if (!total) throw bad('Bitte mindestens ein Ticket wählen');
-  if (total > MAX_PER_ORDER) throw bad(`Höchstens ${MAX_PER_ORDER} Tickets je Bestellung`);
+  if (!total) throw bad(english ? 'Select at least one ticket' : 'Bitte mindestens ein Ticket wählen');
+  if (total > MAX_PER_ORDER) throw bad(english ? `Maximum ${MAX_PER_ORDER} tickets per order` : `Höchstens ${MAX_PER_ORDER} Tickets je Bestellung`);
   return out;
 }
 

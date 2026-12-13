@@ -1,3 +1,4 @@
+import { locationEnglish } from '../services/location-money.js';
 import type { App, Module } from '../core/app.js';
 import { HttpError, bad, html, notFound, str } from '../core/http.js';
 import { jsonForScript, messagePage, publicPage } from '../core/page.js';
@@ -55,14 +56,15 @@ function publicUrl(app: App, c: any) {
 
 function auditHtml(app: App, c: any) {
   const loc = app.location(c.location_id)!;
-  const when = (v: string) => (v ? formatInTz(v, loc.timezone, { weekday: undefined }) + ' Uhr' : '');
+  const en = locationEnglish(app, c.location_id);
+  const when = (v: string) => (v ? en ? new Intl.DateTimeFormat('en-US', { dateStyle: 'short', timeStyle: 'short', timeZone: loc.timezone || 'UTC' }).format(new Date(v)) : formatInTz(v, loc.timezone, { weekday: undefined }) + ' Uhr' : '');
   const rows = [
-    ['Gesendet', when(c.sent_at)],
-    ['Geöffnet', when(c.viewed_at)],
-    [c.status === 'declined' ? 'Abgelehnt' : 'Unterschrieben', when(c.signed_at)],
-    ['Unterzeichner', c.signer_name ? `${c.signer_name}${c.signer_email ? ` (${c.signer_email})` : ''}` : ''],
-    ['IP-Adresse', c.signer_ip],
-    ['Dokument-Prüfsumme (SHA-256)', c.content_hash],
+    [en ? 'Sent' : 'Gesendet', when(c.sent_at)],
+    [en ? 'Viewed' : 'Geöffnet', when(c.viewed_at)],
+    [c.status === 'declined' ? (en ? 'Declined' : 'Abgelehnt') : (en ? 'Signed' : 'Unterschrieben'), when(c.signed_at)],
+    [en ? 'Signer' : 'Unterzeichner', c.signer_name ? `${c.signer_name}${c.signer_email ? ` (${c.signer_email})` : ''}` : ''],
+    [en ? 'IP address' : 'IP-Adresse', c.signer_ip],
+    [en ? 'Document checksum (SHA-256)' : 'Dokument-Prüfsumme (SHA-256)', c.content_hash],
   ].filter(([, v]) => v);
   return `<table style="width:100%;font-size:13px;border-collapse:collapse">${rows.map(([k, v]) => `<tr><td style="padding:4px 8px 4px 0;color:#6b7280;white-space:nowrap">${k}</td><td style="padding:4px 0;overflow-wrap:anywhere">${escapeHtml(v)}</td></tr>`).join('')}</table>`;
 }
@@ -70,6 +72,7 @@ function auditHtml(app: App, c: any) {
 function signPage(app: App, c: any) {
   const loc = app.location(c.location_id)!;
   const signed = c.status === 'signed';
+  const en = locationEnglish(app, c.location_id);
   const contact = c.contact_id ? getContact(app, c.location_id, c.contact_id) : undefined;
   const body = `<div class="wrap" style="max-width:820px"><div class="card contract">
   <div class="row" style="align-items:center;justify-content:space-between">
@@ -81,23 +84,23 @@ function signPage(app: App, c: any) {
   ${
     signed
       ? `<div style="margin-top:28px;border-top:1px solid var(--line);padding-top:16px">
-    <p><strong>Unterschrift</strong></p>
-    <img src="${escapeHtml(c.signature)}" alt="Unterschrift" style="max-width:320px;max-height:120px;border-bottom:1px solid #111">
+    <p><strong>${en ? 'Signature' : 'Unterschrift'}</strong></p>
+    <img src="${escapeHtml(c.signature)}" alt="${en ? 'Signature' : 'Unterschrift'}" style="max-width:320px;max-height:120px;border-bottom:1px solid #111">
     <p style="margin:4px 0 16px">${escapeHtml(c.signer_name)}</p>
     ${auditHtml(app, c)}
-    <p class="noprint" style="margin-top:18px"><button onclick="print()">Als PDF speichern / drucken</button></p>
+    <p class="noprint" style="margin-top:18px"><button onclick="print()">${en ? 'Save as PDF / print' : 'Als PDF speichern / drucken'}</button></p>
   </div>`
       : c.status === 'declined'
-        ? `<p class="error" style="margin-top:24px">Dieser Vertrag wurde abgelehnt.</p>`
+        ? `<p class="error" style="margin-top:24px">${en ? 'This contract was declined.' : 'Dieser Vertrag wurde abgelehnt.'}</p>`
         : c.status === 'void'
-          ? `<p class="error" style="margin-top:24px">Dieser Vertrag ist nicht mehr gültig.</p>`
+          ? `<p class="error" style="margin-top:24px">${en ? 'This contract is no longer valid.' : 'Dieser Vertrag ist nicht mehr gültig.'}</p>`
           : `<form id="sign" style="margin-top:28px;border-top:1px solid var(--line);padding-top:16px">
-    <label for="n">Vollständiger Name</label><input id="n" name="name" required value="${escapeHtml(contact ? [contact.first_name, contact.last_name].filter(Boolean).join(' ') : '')}" autocomplete="name">
-    <label style="margin-top:14px">Unterschrift <span class="muted" style="font-weight:400">(mit Maus oder Finger zeichnen)</span></label>
+    <label for="n">${en ? 'Full name' : 'Vollständiger Name'}</label><input id="n" name="name" required value="${escapeHtml(contact ? [contact.first_name, contact.last_name].filter(Boolean).join(' ') : '')}" autocomplete="name">
+    <label style="margin-top:14px">${en ? 'Signature' : 'Unterschrift'} <span class="muted" style="font-weight:400">${en ? '(draw with your mouse or finger)' : '(mit Maus oder Finger zeichnen)'}</span></label>
     <canvas id="pad" width="600" height="180" style="width:100%;max-width:600px;height:180px;border:1px dashed #9ca3af;border-radius:9px;background:#fff;touch-action:none;display:block"></canvas>
-    <p style="margin:6px 0"><button type="button" class="btn secondary" id="clear" style="padding:6px 12px">Löschen</button></p>
-    <label class="check" style="margin-top:12px"><input type="checkbox" name="agree" required> Ich habe den Vertrag gelesen und stimme ihm mit meiner elektronischen Unterschrift zu.</label>
-    <div class="row" style="margin-top:16px"><button type="submit">Verbindlich unterschreiben</button><button type="button" class="btn secondary" id="decline">Ablehnen</button></div>
+    <p style="margin:6px 0"><button type="button" class="btn secondary" id="clear" style="padding:6px 12px">${en ? 'Clear' : 'Löschen'}</button></p>
+    <label class="check" style="margin-top:12px"><input type="checkbox" name="agree" required> ${en ? 'I have read the contract and agree to it with my electronic signature.' : 'Ich habe den Vertrag gelesen und stimme ihm mit meiner elektronischen Unterschrift zu.'}</label>
+    <div class="row" style="margin-top:16px"><button type="submit">${en ? 'Sign contract' : 'Verbindlich unterschreiben'}</button><button type="button" class="btn secondary" id="decline">${en ? 'Decline' : 'Ablehnen'}</button></div>
     <div class="error" id="err"></div>
   </form>
   <script>
@@ -111,9 +114,9 @@ function signPage(app: App, c: any) {
     document.getElementById('clear').onclick=function(){x.clearRect(0,0,cv.width,cv.height);ink=false};
     var f=document.getElementById('sign'),err=document.getElementById('err');
     async function post(path,data){var r=await fetch('/api/public/contracts/'+T+'/'+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)});var j=await r.json();if(!r.ok)throw new Error(j.error||'Fehler');location.reload()}
-    f.onsubmit=async function(e){e.preventDefault();err.textContent='';if(!ink){err.textContent='Bitte unterschreiben.';return}
+    f.onsubmit=async function(e){e.preventDefault();err.textContent='';if(!ink){err.textContent=${jsonForScript(en ? 'Please sign.' : 'Bitte unterschreiben.')};return}
       try{await post('sign',{name:f.name.value,agree:f.agree.checked,signature:cv.toDataURL('image/png')})}catch(x){err.textContent=x.message}};
-    document.getElementById('decline').onclick=async function(){var why=prompt('Ablehnen – möchtest du uns einen Grund nennen? (optional)');if(why===null)return;try{await post('decline',{reason:why})}catch(x){err.textContent=x.message}};
+    document.getElementById('decline').onclick=async function(){var why=prompt(${jsonForScript(en ? 'Decline – would you like to give a reason? (optional)' : 'Ablehnen – möchtest du uns einen Grund nennen? (optional)')});if(why===null)return;try{await post('decline',{reason:why})}catch(x){err.textContent=x.message}};
   })();
   </script>`
   }
@@ -262,8 +265,8 @@ export const contractsModule: Module = {
       const msg = await sendToContact(app, ctx.locationId, {
         contactId: contact.id,
         channel,
-        subject: render(str(ctx.body.subject, 'Betreff', { max: 300 }) || 'Bitte unterschreiben: {{contract.title}}', vars),
-        body: render(str(ctx.body.body, 'Nachricht', { max: 20_000 }) || 'Hallo {{contact.first_name|}},\n\nhier ist der Vertrag „{{contract.title}}“ zum Lesen und Unterschreiben:\n{{contract.url}}\n\nViele Grüße\n{{location.name}}', vars),
+        subject: render(str(ctx.body.subject, 'Betreff', { max: 300 }) || (locationEnglish(app, ctx.locationId) ? 'Please sign: {{contract.title}}' : 'Bitte unterschreiben: {{contract.title}}'), vars),
+        body: render(str(ctx.body.body, 'Nachricht', { max: 20_000 }) || (locationEnglish(app, ctx.locationId) ? 'Hello {{contact.first_name|}},\n\nPlease review and sign “{{contract.title}}”:\n{{contract.url}}\n\nBest,\n{{location.name}}' : 'Hallo {{contact.first_name|}},\n\nhier ist der Vertrag „{{contract.title}}“ zum Lesen und Unterschreiben:\n{{contract.url}}\n\nViele Grüße\n{{location.name}}'), vars),
         userId: ctx.user?.id,
         source: 'Vertrag',
       });
@@ -307,8 +310,8 @@ export const contractsModule: Module = {
         void sendToContact(app, c.location_id, {
           contactId: contact.id,
           channel: 'email',
-          subject: `Deine Kopie: ${c.title}`,
-          body: `Hallo ${name},\n\ndanke für deine Unterschrift. Hier kannst du den unterschriebenen Vertrag jederzeit ansehen und als PDF speichern:\n${publicUrl(app, c)}`,
+          subject: locationEnglish(app, c.location_id) ? `Your copy: ${c.title}` : `Deine Kopie: ${c.title}`,
+          body: locationEnglish(app, c.location_id) ? `Hello ${name},\n\nThank you for signing. You can view the signed contract and save it as a PDF here:\n${publicUrl(app, c)}` : `Hallo ${name},\n\ndanke für deine Unterschrift. Hier kannst du den unterschriebenen Vertrag jederzeit ansehen und als PDF speichern:\n${publicUrl(app, c)}`,
           source: 'Vertrag',
           ignoreDnd: true,
         });

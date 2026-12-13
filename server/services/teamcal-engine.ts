@@ -1,3 +1,4 @@
+import { locationCurrency } from './location-money.js';
 import type { App } from '../core/app.js';
 import { HttpError, bad } from '../core/http.js';
 import { addDaysYmd, ymdInTz, zonedToUtc } from '../core/time.js';
@@ -30,7 +31,11 @@ export interface Member {
 
 export function getConfig(app: App, calendarId: string): TeamCalConfig {
   const row = app.db.get<{ data: string }>('SELECT data FROM teamcal_config WHERE calendar_id = ?', calendarId);
-  return withDefaults(row ? parse(row.data, {}) : {});
+  const stored = row ? parse<Record<string, any>>(row.data, {}) : {};
+  const location = app.db.get<{ location_id: string }>('SELECT location_id FROM calendars WHERE id = ?', calendarId);
+  const config = withDefaults(stored);
+  if (!stored.payment?.currency && location) config.payment.currency = locationCurrency(app, location.location_id);
+  return config;
 }
 export const hasConfig = (app: App, calendarId: string) => !!app.db.get('SELECT 1 FROM teamcal_config WHERE calendar_id = ?', calendarId);
 

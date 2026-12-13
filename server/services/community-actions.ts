@@ -1,3 +1,4 @@
+import { locationEnglish } from './location-money.js';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { App, LocationRow } from '../core/app.js';
@@ -164,7 +165,7 @@ export function checkLevel(app: App, g: any, contactId: string) {
     const name = s.levels[l - 1]?.name ?? `Level ${l}`;
     logActivity(app, g.location_id, contactId, 'community.level', `Community „${g.name}“: ${name} erreicht`);
     app.events.emit(g.location_id, 'community.level_reached', { contactId, groupId: g.id, level: l, level_name: name, group: { id: g.id, name: g.name } });
-    notify(app, g, [contactId], { kind: 'level', text: `Glückwunsch! Du hast ${name} erreicht.` });
+    notify(app, g, [contactId], { kind: 'level', text: locationEnglish(app, g.location_id) ? `Congratulations! You reached ${name}.` : `Glückwunsch! Du hast ${name} erreicht.` });
     for (const u of s.level_unlocks.filter((x) => x.level === l)) {
       try {
         grantAccess(app, g.location_id, u.course_id, contactId, 'community', g.id);
@@ -280,7 +281,7 @@ export function createPost(app: App, g: any, channel: any, author: Author, input
   }
   const short = title.length > 60 ? `${title.slice(0, 60)}…` : title;
   const tagged = mentioned(app, g, `${title}\n${body}`).filter((c) => c !== post.contact_id);
-  notify(app, g, tagged, { kind: 'mention', postId: post.id, actor: name, text: `${name} hat dich in „${short}“ erwähnt` });
+  notify(app, g, tagged, { kind: 'mention', postId: post.id, actor: name, text: locationEnglish(app, g.location_id) ? `${name} mentioned you in “${short}”` : `${name} hat dich in „${short}“ erwähnt` });
   if (opts.notifyAll && !member) {
     const all = app.db.all<{ contact_id: string }>('SELECT contact_id FROM community_members WHERE group_id = ? AND banned_at IS NULL', g.id).map((r) => r.contact_id);
     notify(app, g, stillMembers(app, g, all).filter((c) => !tagged.includes(c)), { kind: 'announcement', postId: post.id, actor: name, text: `${name}: „${short}“` });
@@ -340,13 +341,13 @@ export function addComment(app: App, g: any, post: any, author: Author, input: {
   const me = member ? author.contact.id : '';
   const short = post.title.length > 50 ? `${post.title.slice(0, 50)}…` : post.title;
   const tagged = new Set(mentioned(app, g, body).filter((x) => x !== me));
-  notify(app, g, tagged, { kind: 'mention', postId: post.id, commentId: c.id, actor: name, text: `${name} hat dich in einem Kommentar zu „${short}“ erwähnt` });
+  notify(app, g, tagged, { kind: 'mention', postId: post.id, commentId: c.id, actor: name, text: locationEnglish(app, g.location_id) ? `${name} mentioned you in a comment on “${short}”` : `${name} hat dich in einem Kommentar zu „${short}“ erwähnt` });
   // The author of the comment that was answered (before flattening) hears about the reply.
   const replyTo = direct?.contact_id && direct.contact_id !== me && !tagged.has(direct.contact_id) ? stillMembers(app, g, [direct.contact_id]) : [];
-  notify(app, g, replyTo, { kind: 'reply', postId: post.id, commentId: c.id, actor: name, text: `${name} hat auf deinen Kommentar zu „${short}“ geantwortet` });
+  notify(app, g, replyTo, { kind: 'reply', postId: post.id, commentId: c.id, actor: name, text: locationEnglish(app, g.location_id) ? `${name} replied to your comment on “${short}”` : `${name} hat auf deinen Kommentar zu „${short}“ geantwortet` });
   const followers = app.db.all<{ contact_id: string }>('SELECT contact_id FROM community_follows WHERE post_id = ?', post.id).map((r) => r.contact_id);
   const rest = followers.filter((x) => x !== me && !tagged.has(x) && !replyTo.includes(x));
-  notify(app, g, stillMembers(app, g, rest), { kind: 'comment', postId: post.id, commentId: c.id, actor: name, text: `${name} hat „${short}“ kommentiert` });
+  notify(app, g, stillMembers(app, g, rest), { kind: 'comment', postId: post.id, commentId: c.id, actor: name, text: locationEnglish(app, g.location_id) ? `${name} commented on “${short}”` : `${name} hat „${short}“ kommentiert` });
   return c;
 }
 
@@ -368,7 +369,7 @@ export function toggleLike(app: App, g: any, kind: 'post' | 'comment', target: a
       const name = ensureProfile(app, g.location_id, contact).display_name;
       const post = kind === 'post' ? target : app.db.get('SELECT id, title FROM community_posts WHERE id = ?', target.post_id);
       const short = post.title.length > 50 ? `${post.title.slice(0, 50)}…` : post.title;
-      notify(app, g, stillMembers(app, g, [target.contact_id]), { kind: 'like', postId: post.id, commentId: kind === 'comment' ? target.id : undefined, actor: name, text: kind === 'post' ? `${name} gefällt dein Beitrag „${short}“` : `${name} gefällt dein Kommentar zu „${short}“` });
+      notify(app, g, stillMembers(app, g, [target.contact_id]), { kind: 'like', postId: post.id, commentId: kind === 'comment' ? target.id : undefined, actor: name, text: kind === 'post' ? (locationEnglish(app, g.location_id) ? `${name} liked your post “${short}”` : `${name} gefällt dein Beitrag „${short}“`) : (locationEnglish(app, g.location_id) ? `${name} liked your comment on “${short}”` : `${name} gefällt dein Kommentar zu „${short}“`) });
     }
   }
   const count = app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_likes WHERE target_id = ?', target.id)!.n;

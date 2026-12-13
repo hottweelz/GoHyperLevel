@@ -1,3 +1,4 @@
+import { locationEnglish, locationMoney, locationCurrency } from '../services/location-money.js';
 import type { App, Module } from '../core/app.js';
 import { HttpError, bad, html, notFound, num, str, type Ctx } from '../core/http.js';
 import { messagePage } from '../core/page.js';
@@ -129,6 +130,7 @@ function throttled(ip: string, max = 15, windowMs = 10 * 60_000): boolean {
 }
 
 /** Confirmation and reminder texts of a new item (editable in the calendar's settings). */
+const RENTAL_SETTINGS_EN = { confirmation_subject: 'Booking confirmed: {{calendar.name}}', confirmation_body: 'Hello {{contact.first_name|there}},\n\nYour booking for {{calendar.name}} is confirmed:\n{{appointment.rental_text}}\nPickup / check-in: {{appointment.start_text}}\n{{appointment.rental_price}}\n{{calendar.meeting_location}}\n\nView or cancel your booking: {{appointment.manage_url}}\n\nSee you soon!\n{{location.name}}', reminder_subject: 'Reminder: {{calendar.name}} on {{appointment.start_text}}', reminder_body: 'Hello {{contact.first_name|there}},\n\nA reminder about your booking for {{calendar.name}}:\n{{appointment.rental_text}}\nPickup / check-in: {{appointment.start_text}}\n{{calendar.meeting_location}}\n\nView or cancel your booking: {{appointment.manage_url}}' };
 const RENTAL_SETTINGS = {
   confirmation_subject: 'Buchung bestätigt: {{calendar.name}}',
   confirmation_body:
@@ -284,10 +286,10 @@ export const rentalsModule: Module = {
         timezone: tz,
         color: /^#[0-9a-f]{6}$/i.test(b.color ?? '') ? b.color : '#0d9488',
         active: b.active === false ? 0 : 1,
-        settings: normalizeBookingSettings({ ...DEFAULT_SETTINGS, ...RENTAL_SETTINGS, rental: true }, {}, todayOf({ timezone: tz })),
+        settings: normalizeBookingSettings({ ...DEFAULT_SETTINGS, ...(locationEnglish(app, ctx.locationId) ? RENTAL_SETTINGS_EN : RENTAL_SETTINGS), rental: true }, {}, todayOf({ timezone: tz })),
         created_at: t,
       };
-      const row = { id: id(), location_id: ctx.locationId, calendar_id: cal.id, quantity: 1, unit: 'day' as Unit, price_cents: 0, deposit_cents: 0, currency: 'EUR', min_units: 1, max_units: 0, checkin_time: '', checkout_time: '', hold_minutes: 30, ...fields, created_at: t, updated_at: t };
+      const row = { id: id(), location_id: ctx.locationId, calendar_id: cal.id, quantity: 1, unit: 'day' as Unit, price_cents: 0, deposit_cents: 0, currency: locationCurrency(app, ctx.locationId), min_units: 1, max_units: 0, checkin_time: '', checkout_time: '', hold_minutes: 30, ...fields, created_at: t, updated_at: t };
       db.tx(() => {
         db.insert('calendars', cal);
         db.insert('rentals', row);
@@ -377,8 +379,8 @@ export const rentalsModule: Module = {
     router.post('/api/public/rentals/:slug/book', 'public', (ctx) => {
       const { r, cal } = publicOf(ctx.params.slug);
       const b = ctx.body ?? {};
-      if (String(b.website ?? '').trim()) throw bad('Das hat nicht geklappt – bitte noch einmal versuchen');
-      if (throttled(ctx.ip)) throw new HttpError(429, 'Zu viele Buchungsversuche – bitte in ein paar Minuten noch einmal');
+      if (String(b.website ?? '').trim()) throw bad(locationEnglish(app, r.location_id) ? 'Please try again.' : 'Das hat nicht geklappt – bitte noch einmal versuchen');
+      if (throttled(ctx.ip)) throw new HttpError(429, locationEnglish(app, r.location_id) ? 'Too many booking attempts. Please try again in a few minutes.' : 'Zu viele Buchungsversuche – bitte in ein paar Minuten noch einmal');
       const res = bookRental(app, r, cal, { from: b.from, to: b.to, days: b.days, qty: b.qty, first_name: b.first_name, last_name: b.last_name, email: b.email, phone: b.phone, notes: b.notes, consent: b.consent === true });
       if (res.status === 'confirmed') app.services.attribution?.capture(ctx, cal.location_id, res.appointment.contact_id, 'booking', { attr: b._attr, page: b._page, params: b });
       return res.status === 'confirmed' ? { status: res.status, booking: res.booking, manage_url: res.manage_url, ics_url: res.ics_url } : { status: res.status, booking: res.booking, checkout_url: res.checkout_url, expires_at: res.expires_at, due_cents: res.due_cents, currency: res.currency };
@@ -418,13 +420,14 @@ export const rentalsModule: Module = {
       const r = rentalOfCalendar(app, a.calendar_id);
       if (!r) return prevCancel?.(a, ctx);
       if (a.status === 'cancelled') return { ok: true };
-      if (Date.parse(a.start_at) <= Date.now()) throw new HttpError(409, 'Die Mietzeit hat schon begonnen – bitte direkt melden');
+      if (Date.parse(a.start_at) <= Date.now()) throw new HttpError(409, locationEnglish(app, a.location_id) ? 'The rental has started. Please contact the team directly.' : 'Die Mietzeit hat schon begonnen – bitte direkt melden');
       db.run(`UPDATE appointments SET status = 'cancelled' WHERE id = ?`, a.id);
       const b = bookingOfAppointment(app, a.id);
       if (a.contact_id) logActivity(app, a.location_id, a.contact_id, 'appointment.status_changed', 'Buchung vom Kontakt abgesagt');
       app.events.emit(a.location_id, 'appointment.status_changed', { contactId: a.contact_id, appointment: { ...a, status: 'cancelled' }, status: 'cancelled', calendarId: a.calendar_id });
-      const paid = b?.paid_at ? `\nBezahlt: ${centsToMoney(b.total_cents, b.currency)} – bitte die Erstattung veranlassen.` : '';
-      void notifyTeam(app, a.location_id, `Buchung abgesagt: ${a.title}`, `${a.title} wurde vom Kontakt abgesagt.${b ? `\n${rangeText(r.unit, { from: b.from_date, to: b.to_date, units: b.units })}` : ''}${paid}`);
+      const en = locationEnglish(app, a.location_id);
+      const paid = b?.paid_at ? (en ? `\nPaid: ${locationMoney(app, a.location_id, b.total_cents, b.currency)} – please arrange a refund.` : `\nBezahlt: ${centsToMoney(b.total_cents, b.currency)} – bitte die Erstattung veranlassen.`) : '';
+      void notifyTeam(app, a.location_id, en ? `Booking canceled: ${a.title}` : `Buchung abgesagt: ${a.title}`, `${a.title}${en ? ' was canceled by the customer.' : ' wurde vom Kontakt abgesagt.'}${b ? `\n${rangeText(r.unit, { from: b.from_date, to: b.to_date, units: b.units }, en)}` : ''}${paid}`);
       return { ok: true };
     };
     /** {{appointment.rental_text}}, {{appointment.rental_qty}}, {{appointment.rental_price}} in the calendar's texts. */
@@ -434,9 +437,10 @@ export const rentalsModule: Module = {
       const b = a?.id ? bookingOfAppointment(app, a.id) : undefined;
       const r = b && db.get<RentalRow>('SELECT unit FROM rentals WHERE id = ?', b.rental_id);
       if (!b || !r) return base;
-      const range = rangeText(r.unit, { from: b.from_date, to: b.to_date, units: b.units });
-      const price = b.total_cents ? `Betrag: ${centsToMoney(b.total_cents, b.currency)}${b.deposit_cents ? ` (davon Kaution ${centsToMoney(b.deposit_cents, b.currency)})` : ''}${b.paid_at ? ' – bezahlt' : ''}` : '';
-      return { ...base, rental_text: `${range}${b.qty > 1 ? ` · ${b.qty} Stück` : ''}`, rental_qty: b.qty, rental_price: price, rental_from: b.from_date, rental_to: b.to_date };
+      const en = locationEnglish(app, b.location_id);
+      const range = rangeText(r.unit, { from: b.from_date, to: b.to_date, units: b.units }, en);
+      const price = en ? (b.total_cents ? `Amount: ${locationMoney(app, b.location_id, b.total_cents, b.currency)}${b.deposit_cents ? ` (includes deposit ${locationMoney(app, b.location_id, b.deposit_cents, b.currency)})` : ''}${b.paid_at ? ' – paid' : ''}` : '') : b.total_cents ? `Betrag: ${centsToMoney(b.total_cents, b.currency)}${b.deposit_cents ? ` (davon Kaution ${centsToMoney(b.deposit_cents, b.currency)})` : ''}${b.paid_at ? ' – bezahlt' : ''}` : '';
+      return { ...base, rental_text: `${range}${b.qty > 1 ? ` · ${b.qty} ${en ? 'items' : 'Stück'}` : ''}`, rental_qty: b.qty, rental_price: price, rental_from: b.from_date, rental_to: b.to_date };
     };
 
     // --- payment, holds, privacy ------------------------------------------------------------------------------------------------

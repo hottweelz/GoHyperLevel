@@ -44,27 +44,28 @@ export interface Range {
  * The range a request means: `from` plus `to` (night: check-out day; day: last day, inclusive) or `days` (the number of days or
  * nights). Throws a German message.
  */
-export function rangeOf(unit: Unit, input: { from?: unknown; to?: unknown; days?: unknown }): Range {
+export function rangeOf(unit: Unit, input: { from?: unknown; to?: unknown; days?: unknown }, english = false): Range {
+  const tr = (de: string, en: string) => english ? en : de;
   const from = input.from;
-  if (!validYmd(from)) throw new Error(unit === 'night' ? 'Bitte das Anreisedatum angeben (JJJJ-MM-TT)' : 'Bitte den ersten Tag angeben (JJJJ-MM-TT)');
+  if (!validYmd(from)) throw new Error(unit === 'night' ? tr('Bitte das Anreisedatum angeben (JJJJ-MM-TT)', 'Enter the check-in date (YYYY-MM-DD)') : tr('Bitte den ersten Tag angeben (JJJJ-MM-TT)', 'Enter the first day (YYYY-MM-DD)'));
   let units: number;
   if (input.to !== undefined && input.to !== null && input.to !== '') {
-    if (!validYmd(input.to)) throw new Error(unit === 'night' ? 'Ungültiges Abreisedatum' : 'Ungültiger letzter Tag');
+    if (!validYmd(input.to)) throw new Error(unit === 'night' ? tr('Ungültiges Abreisedatum', 'Invalid check-out date') : tr('Ungültiger letzter Tag', 'Invalid last day'));
     units = diffDays(from, input.to) + (unit === 'day' ? 1 : 0);
-    if (units < 1) throw new Error(unit === 'night' ? 'Die Abreise muss nach der Anreise liegen' : 'Der letzte Tag darf nicht vor dem ersten liegen');
+    if (units < 1) throw new Error(unit === 'night' ? tr('Die Abreise muss nach der Anreise liegen', 'Check-out must be after check-in') : tr('Der letzte Tag darf nicht vor dem ersten liegen', 'The last day must not precede the first day'));
   } else {
     units = Number(input.days);
-    if (!Number.isInteger(units) || units < 1) throw new Error(unit === 'night' ? 'Bitte die Anzahl der Nächte angeben' : 'Bitte die Anzahl der Tage angeben');
+    if (!Number.isInteger(units) || units < 1) throw new Error(unit === 'night' ? tr('Bitte die Anzahl der Nächte angeben', 'Enter the number of nights') : tr('Bitte die Anzahl der Tage angeben', 'Enter the number of days'));
   }
-  if (units > MAX_UNITS) throw new Error(`Höchstens ${MAX_UNITS} ${unit === 'night' ? 'Nächte' : 'Tage'} am Stück`);
+  if (units > MAX_UNITS) throw new Error(english ? `At most ${MAX_UNITS} ${unit === 'night' ? 'nights' : 'days'} at a time` : `Höchstens ${MAX_UNITS} ${unit === 'night' ? 'Nächte' : 'Tage'} am Stück`);
   return { from, to: addDaysYmd(from, units), units };
 }
 
 /** Is the length within the item's minimum and maximum? German reason or null. */
-export function unitsProblem(r: Pick<RentalRules, 'unit' | 'min_units' | 'max_units'>, units: number): string | null {
+export function unitsProblem(r: Pick<RentalRules, 'unit' | 'min_units' | 'max_units'>, units: number, english = false): string | null {
   const word = (n: number) => (r.unit === 'night' ? (n === 1 ? 'Nacht' : 'Nächte') : n === 1 ? 'Tag' : 'Tage');
-  if (units < r.min_units) return `Mindestens ${r.min_units} ${word(r.min_units)}`;
-  if (r.max_units && units > r.max_units) return `Höchstens ${r.max_units} ${word(r.max_units)}`;
+  if (units < r.min_units) return english ? `Minimum ${r.min_units} ${r.unit === 'night' ? (r.min_units === 1 ? 'night' : 'nights') : (r.min_units === 1 ? 'day' : 'days')}` : `Mindestens ${r.min_units} ${word(r.min_units)}`;
+  if (r.max_units && units > r.max_units) return english ? `Maximum ${r.max_units} ${r.unit === 'night' ? (r.max_units === 1 ? 'night' : 'nights') : (r.max_units === 1 ? 'day' : 'days')}` : `Höchstens ${r.max_units} ${word(r.max_units)}`;
   return null;
 }
 
@@ -124,9 +125,11 @@ export function stayTimes(r: Pick<RentalRules, 'unit' | 'checkin_time' | 'checko
 }
 
 /** "12.06.2027 – 15.06.2027 · 3 Nächte" */
-export function rangeText(unit: Unit, range: Pick<Range, 'from' | 'to' | 'units'>): string {
+export function rangeText(unit: Unit, range: Pick<Range, 'from' | 'to' | 'units'>, english = false): string {
   const de = (ymd: string) => ymd.split('-').reverse().join('.');
   const last = unit === 'night' ? range.to : addDaysYmd(range.to, -1);
   const word = unit === 'night' ? (range.units === 1 ? 'Nacht' : 'Nächte') : range.units === 1 ? 'Tag' : 'Tage';
-  return `${de(range.from)}${last !== range.from ? ` – ${de(last)}` : ''} · ${range.units} ${word}`;
+  const date = (ymd: string) => english ? new Date(`${ymd}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC' }) : de(ymd);
+  const label = english ? (unit === 'night' ? (range.units === 1 ? 'night' : 'nights') : (range.units === 1 ? 'day' : 'days')) : word;
+  return `${date(range.from)}${last !== range.from ? ` – ${date(last)}` : ''} · ${range.units} ${label}`;
 }

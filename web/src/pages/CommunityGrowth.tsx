@@ -1,3 +1,4 @@
+import { money } from '../api';
 import { useState } from 'react';
 import { api, dt } from '../api';
 import { Badge, Check, Empty, Field, Input, Link, Select, Spinner, Textarea, act, confirmAsk, useLoad } from '../ui';
@@ -254,7 +255,7 @@ function Partner({ group, onChange }: { group: any; onChange: () => void }) {
         {r.data.programs.length ? (
           <>
             <Field label={tx('Partner-Programm')}>
-              <Select value={cur} onChange={setPid} placeholder={tx('Keins (Partner-Seite aus)')} options={r.data.programs.filter((p: any) => p.active).map((p: any) => [p.id, `${p.name} – ${p.commission_type === 'fixed' ? `${(p.commission_value / 100).toFixed(2).replace('.', ',')} €` : `${p.commission_value} %`}`])} />
+              <Select value={cur} onChange={setPid} placeholder={tx('Keins (Partner-Seite aus)')} options={r.data.programs.filter((p: any) => p.active).map((p: any) => [p.id, `${p.name} – ${p.commission_type === 'fixed' ? money(p.commission_value, p.currency) : `${p.commission_value} %`}`])} />
             </Field>
             <Check checked={point} onChange={setPoint} label={<>{tx('Die Links des Programms zeigen auf die öffentliche Seite')} <span className="muted">({r.data.landing_url})</span></>} />
             <div className="cma-actions">

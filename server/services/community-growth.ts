@@ -1,3 +1,4 @@
+import { locationCurrency, locationEnglish } from './location-money.js';
 import type { App } from '../core/app.js';
 import { bad, str } from '../core/http.js';
 import { addDaysYmd, ymdInTz, zonedToUtc } from '../core/time.js';
@@ -154,7 +155,7 @@ export function analytics(app: App, g: { id: string; location_id: string; name: 
   // Money: monthly recurring revenue (net) of paying memberships; trials are listed apart.
   const tiers = new Map<string, Tier>(tiersOf(app, g.id).map((t) => [t.id, t]));
   const live = db.all<{ tier_id: string | null; status: string; billing: string; joined_at: string | null }>(`SELECT tier_id, status, billing, joined_at FROM community_memberships WHERE group_id = ? AND status IN ('active','trialing','past_due')`, g.id);
-  let currency = 'EUR';
+  let currency = locationCurrency(app, g.location_id);
   let mrr = 0;
   let trialMrr = 0;
   let oneTime = 0;
@@ -348,7 +349,7 @@ export async function sendBroadcast(app: App, g: any, input: ReturnType<typeof c
   let campaignId = '';
   if (input.channels.includes('email')) {
     campaignId = id();
-    const html = `${renderMarkdown(input.body)}<hr><p style="color:#6b7280;font-size:13px">Du bekommst diese Nachricht, weil du Mitglied von „${g.name.replace(/[<>&"]/g, '')}“ bist. <a href="${url}">Zur Community</a></p>`;
+    const html = `${renderMarkdown(input.body)}<hr><p style="color:#6b7280;font-size:13px">${locationEnglish(app, g.location_id) ? `You received this message because you are a member of ${g.name.replace(/[<>&"]/g, '')}.` : `Du bekommst diese Nachricht, weil du Mitglied von „${g.name.replace(/[<>&"]/g, '')}“ bist.`} <a href="${url}">${locationEnglish(app, g.location_id) ? 'Go to community' : 'Zur Community'}</a></p>`;
     db.insert('campaigns', { id: campaignId, location_id: g.location_id, name: `Community: ${input.subject}`.slice(0, 200), channel: 'email', subject: input.subject, body: html, is_html: 1, filter: { community_group: g.id, community_segment: input.segment }, status: 'scheduled', scheduled_at: input.scheduled_at ?? now(), created_at: now(), updated_at: now() });
     res.email = { campaign_id: campaignId, reachable: people.filter((p) => p.email && !p.dnd).length };
   }

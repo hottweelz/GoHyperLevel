@@ -1,3 +1,4 @@
+import { locationCurrency, locationEnglish } from '../services/location-money.js';
 import type { App, Module } from '../core/app.js';
 import { parseJson } from '../core/db.js';
 import { HttpError, bad, notFound, str, type User } from '../core/http.js';
@@ -218,8 +219,18 @@ const STATUS_LABEL: Record<SubStatus, string> = { trialing: 'Testphase', active:
 const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin' }) : '');
 
 /** The banner a sub-account shows for its billing state (or null). */
-export function bannerFor(sub: Subscription, plan: Plan): { tone: 'info' | 'warn' | 'error'; text: string; action?: 'portal' | 'undo_cancel' } | null {
+export function bannerFor(sub: Subscription, plan: Plan, en = false, timezone = 'America/New_York'): { tone: 'info' | 'warn' | 'error'; text: string; action?: 'portal' | 'undo_cancel' } | null {
   const portal = sub.billing === 'stripe' && !!sub.stripe_customer;
+  if (en) {
+    const date = (iso: string | null) => iso ? new Date(iso).toLocaleDateString('en-US', { timeZone: timezone }) : '';
+    if (sub.status === 'past_due') return { tone: 'warn', text: `Payment failed. Please update your payment method${sub.grace_until ? ` by ${date(sub.grace_until)}` : ''} or your account will be paused.`, action: portal ? 'portal' : undefined };
+    if (sub.status === 'paused' && sub.billing === 'manual' && sub.trial_end) return { tone: 'error', text: 'Your trial has ended. Your account remains readable, but changes are locked until you choose a plan under Settings → Subscription & billing.' };
+    if (sub.status === 'paused') return { tone: 'error', text: 'Your account is paused because a payment is outstanding. Your account remains readable, but changes are locked until payment is received.', action: portal ? 'portal' : undefined };
+    if (sub.status === 'canceled') return { tone: 'error', text: 'Your subscription has ended. Your account is read-only.' };
+    if (sub.cancel_at_period_end) return { tone: 'info', text: `Your ${plan.name} subscription ends ${date(sub.current_period_end) || 'at the end of the period'}.`, action: portal ? 'undo_cancel' : undefined };
+    if (sub.status === 'trialing' && sub.trial_end && new Date(sub.trial_end).getTime() - Date.now() < 7 * 864e5) return { tone: 'info', text: sub.billing === 'manual' ? `Your trial ends ${date(sub.trial_end)}. Choose a plan under Settings → Subscription & billing before then to keep editing.` : `Your trial ends ${date(sub.trial_end)}. Your ${plan.name} plan will continue automatically.`, action: portal ? 'portal' : undefined };
+    return null;
+  }
   if (sub.status === 'past_due')
     return { tone: 'warn', text: `Zahlung fehlgeschlagen. Bitte aktualisiere deine Zahlungsmethode${sub.grace_until ? ` bis ${fmtDate(sub.grace_until)}` : ''} – sonst wird dein Konto pausiert.`, action: portal ? 'portal' : undefined };
   // A trial that ran out without payment data: nothing is overdue, a plan has to be chosen.
@@ -469,7 +480,7 @@ export const saasModule: Module = {
     router.post('/api/saas/plans', 'admin', async (ctx) => {
       let clean;
       try {
-        clean = cleanPlan(ctx.body ?? {});
+        clean = cleanPlan({ ...(ctx.body ?? {}), currency: ctx.body?.currency ?? locationCurrency(app, ctx.locationId) });
       } catch (e) {
         throw bad((e as Error).message);
       }
@@ -655,7 +666,7 @@ export const saasModule: Module = {
         disabled_areas: off.map((k) => ({ key: k, label: PERMISSIONS[k] })),
         // Agency admins are never restricted; customers don't see what their plan leaves out.
         blocked: isCustomer(user) ? off : [],
-        banner: bannerFor(sub, plan),
+        banner: bannerFor(sub, plan, locationEnglish(app, locationId), app.location(locationId)?.timezone || 'America/New_York'),
         portal: sub.billing === 'stripe' && !!sub.stripe_customer,
         support_email: brand.support_email,
       };

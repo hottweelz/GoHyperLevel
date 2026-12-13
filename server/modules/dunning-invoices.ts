@@ -1,3 +1,4 @@
+import { locationEnglish, locationMoney } from '../services/location-money.js';
 import type { Module } from '../core/app.js';
 import { HttpError, bad, clampLimit, notFound, type Ctx, type RawResult } from '../core/http.js';
 import { render } from '../core/template.js';
@@ -92,31 +93,47 @@ export const dunningInvoicesModule: Module = {
     /** Days overdue are calendar days of the sub-account's zone (services/invoice-model.ts daysOverdue). */
     const tzOf = (loc: string) => app.location(loc)?.timezone || 'Europe/Berlin';
 
+    // Only translate built-in notices when no settings have been saved for this location.
+    const displayLevel = (loc: string, level: InvSettings['levels'][number]) => {
+      if (!locationEnglish(app, loc) || db.get('SELECT 1 FROM dunning_settings WHERE location_id = ?', loc)) return level;
+      const tail = '\n\nView and pay invoice: {{invoice.url}}\nNotice PDF: {{notice.pdf_url}}\n\nIf payment crossed this notice, please disregard it.\n\nBest,\n{{location.name}}';
+      const notices: Record<string, { label: string; subject: string; body: string }> = {
+        reminder: { label: 'Payment reminder', subject: 'Payment reminder for invoice {{invoice.number}}', body: `Hello {{contact.first_name|}},\n\nWe have not received payment for invoice {{invoice.number}} dated {{invoice.date}} for {{invoice.total}}. Please pay the outstanding amount by {{notice.deadline}}.${tail}` },
+        dunning1: { label: 'First payment notice', subject: 'First payment notice for invoice {{invoice.number}}', body: `Hello {{contact.first_name|}},\n\nInvoice {{invoice.number}} for {{invoice.total}}, due {{invoice.due}}, remains unpaid. Please pay {{notice.total}}, including the notice fee of {{notice.fee}}, by {{notice.deadline}}.${tail}` },
+        dunning2: { label: 'Second payment notice', subject: 'Second payment notice for invoice {{invoice.number}}', body: `Hello {{contact.first_name|}},\n\nWe have not received payment for invoice {{invoice.number}}. Please pay {{notice.total}}, including fees and interest, by {{notice.deadline}}. We reserve the right to take further action.${tail}` },
+      };
+      return notices[level.key] ? { ...level, ...notices[level.key] } : level;
+    };
+
     // --- one notice: amounts, text, PDF ----------------------------------------------------------------------------------
     /** Fees of the notices of earlier levels that went out – still owed, so a later notice claims them again (setting `carry_fees`). */
     const priorFees = (invoiceId: string, level: number) =>
       Number(db.get<{ n: number }>(`SELECT COALESCE(SUM(fee_cents), 0) AS n FROM dunning_notices WHERE invoice_id = ? AND status = 'sent' AND level < ?`, invoiceId, level)?.n ?? 0);
     function compose(inv: any, contact: any, s: InvSettings, index: number, at = new Date()) {
-      const level = s.levels[index];
+      const level = displayLevel(inv.location_id, s.levels[index]);
       const a = noticeAmounts(s, index, { principal_cents: openCents(inv), due_at: inv.due_at ?? inv.issued_at, at, company: contact?.company, tz: tzOf(inv.location_id), prior_fee_cents: priorFees(inv.id, index + 1) });
       const deadline = deadlineOf(level, at);
       return { level, a, deadline };
     }
     function renderText(n: Pick<Notice, 'token' | 'currency' | 'deadline_at' | 'principal_cents' | 'prior_fee_cents' | 'fee_cents' | 'interest_cents' | 'flat_fee_cents' | 'total_cents'>, level: { subject: string; body: string; label: string }, inv: any, contact: any, loc: string) {
       const tz = app.location(loc)?.timezone ?? 'Europe/Berlin';
+      const en = locationEnglish(app, loc);
+      const fmt = (c: number, currency: string) => locationMoney(app, loc, c, currency);
+      const date = (d: string | null) => d && en ? new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(d)) : deDate(d, tz);
+      const due = invoiceDueYmd(inv.due_at, tz);
       const vars = {
         contact: contactVars(contact),
         location: app.location(loc),
-        invoice: { number: inv.number, total: money(inv.total_cents, inv.currency), date: deDate(inv.issued_at, tz), due: deYmd(invoiceDueYmd(inv.due_at, tz)), url: `${app.baseUrl()}/i/${inv.public_token}`, title: inv.title },
+        invoice: { number: inv.number, total: fmt(inv.total_cents, inv.currency), date: date(inv.issued_at), due: en ? due.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$2/$3/$1') : deYmd(due), url: `${app.baseUrl()}/i/${inv.public_token}`, title: inv.title },
         notice: {
           label: level.label,
-          fee: money(n.fee_cents, n.currency),
-          prior_fees: money(n.prior_fee_cents ?? 0, n.currency),
-          fees: money((n.prior_fee_cents ?? 0) + n.fee_cents, n.currency),
-          interest: money(n.interest_cents, n.currency),
-          flat_fee: money(n.flat_fee_cents, n.currency),
-          total: money(n.total_cents, n.currency),
-          deadline: deDate(n.deadline_at, tz),
+          fee: fmt(n.fee_cents, n.currency),
+          prior_fees: fmt(n.prior_fee_cents ?? 0, n.currency),
+          fees: fmt((n.prior_fee_cents ?? 0) + n.fee_cents, n.currency),
+          interest: fmt(n.interest_cents, n.currency),
+          flat_fee: fmt(n.flat_fee_cents, n.currency),
+          total: fmt(n.total_cents, n.currency),
+          deadline: date(n.deadline_at),
           pdf_url: `${app.baseUrl()}/mahnung/${n.token}/pdf`,
         },
       };
@@ -130,10 +147,10 @@ export const dunningInvoicesModule: Module = {
       const inf = loc.settings.invoices ?? {};
       const brand = loc.settings.branding ?? {};
       const s = settings(n.location_id).inv;
-      const level = s.levels.find((l) => l.key === n.level_key) ?? s.levels[n.level - 1] ?? s.levels[0];
+      const level = displayLevel(n.location_id, s.levels.find((l) => l.key === n.level_key) ?? s.levels[n.level - 1] ?? s.levels[0]);
       const body = renderText(n, { ...level, subject: '', body: level.body }, inv, contact, n.location_id)
         .body.split('\n')
-        .filter((l) => !/^(Rechnung ansehen und bezahlen|Schreiben als PDF):/.test(l))
+        .filter((l) => !/^(Rechnung ansehen und bezahlen|Schreiben als PDF|View and pay invoice|Notice PDF):/.test(l))
         .join('\n')
         .replace(/\n{3,}/g, '\n\n')
         .trim();
@@ -147,10 +164,11 @@ export const dunningInvoicesModule: Module = {
         currency: n.currency,
         amounts: { principal_cents: n.principal_cents, prior_fee_cents: n.prior_fee_cents ?? 0, fee_cents: n.fee_cents, interest_cents: n.interest_cents, flat_fee_cents: n.flat_fee_cents, total_cents: n.total_cents, rate: n.interest_rate, days: n.days_overdue },
         levelLabel: n.label,
-        deadline: deDate(n.deadline_at, loc.timezone),
+        deadline: n.deadline_at && locationEnglish(app, n.location_id) ? new Intl.DateTimeFormat('en-US', { timeZone: loc.timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(n.deadline_at)) : deDate(n.deadline_at, loc.timezone),
         body,
         invoiceUrl: `${app.baseUrl()}/i/${inv.public_token}`,
         smallBusiness: !!inf.small_business,
+        english: locationEnglish(app, n.location_id),
       });
     }
 
@@ -214,7 +232,7 @@ export const dunningInvoicesModule: Module = {
         if (!ok) error = String(m.error ?? '');
       }
       if (s.sms && contact.phone) {
-        const m = await sendToContact(app, n.location_id, { contactId: contact.id, channel: 'sms', body: `${level.label} zu Rechnung ${inv.number}: ${money(a.total_cents, inv.currency)} bis ${deDate(deadline, app.location(n.location_id)?.timezone)}. ${app.baseUrl()}/i/${inv.public_token}`, source: level.label, ignoreDnd: true });
+        const m = await sendToContact(app, n.location_id, { contactId: contact.id, channel: 'sms', body: locationEnglish(app, n.location_id) ? `Payment notice for invoice ${inv.number}: ${locationMoney(app, n.location_id, a.total_cents, inv.currency)} due ${new Intl.DateTimeFormat('en-US', { timeZone: tzOf(n.location_id), year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(deadline))}. ${app.baseUrl()}/i/${inv.public_token}` : `${level.label} zu Rechnung ${inv.number}: ${money(a.total_cents, inv.currency)} bis ${deDate(deadline, app.location(n.location_id)?.timezone)}. ${app.baseUrl()}/i/${inv.public_token}`, source: level.label, ignoreDnd: true });
         channels.push('sms');
         ok = ok || m.status !== 'failed';
       }

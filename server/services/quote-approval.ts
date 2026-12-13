@@ -1,3 +1,4 @@
+import { locationEnglish, locationMoney } from './location-money.js';
 import type { App } from '../core/app.js';
 import { HttpError, bad, notFound, str } from '../core/http.js';
 import { id as newId, now, sha256 } from '../core/util.js';
@@ -73,11 +74,11 @@ const eur = (c: number) => `${(c / 100).toLocaleString('de-DE', { minimumFractio
 const pct = (n: number) => `${String(r1(n)).replace('.', ',')} %`;
 
 /** Why a quote needs approval under a rule (empty: it does not). */
-export function approvalReasons(rule: ApprovalRule, f: { max_net_cents: number; max_discount_percent: number }): string[] {
+export function approvalReasons(rule: ApprovalRule, f: { max_net_cents: number; max_discount_percent: number }, format: (c: number) => string = eur, en = false): string[] {
   if (!rule.enabled) return [];
   const out: string[] = [];
-  if (rule.min_net_cents !== null && f.max_net_cents > rule.min_net_cents) out.push(`Netto-Summe ${eur(f.max_net_cents)} über ${eur(rule.min_net_cents)}`);
-  if (rule.max_discount_percent !== null && f.max_discount_percent > rule.max_discount_percent) out.push(`Rabatt ${pct(f.max_discount_percent)} über ${pct(rule.max_discount_percent)}`);
+  if (rule.min_net_cents !== null && f.max_net_cents > rule.min_net_cents) out.push(`${en ? 'Net total' : 'Netto-Summe'} ${format(f.max_net_cents)} ${en ? 'exceeds' : 'über'} ${format(rule.min_net_cents)}`);
+  if (rule.max_discount_percent !== null && f.max_discount_percent > rule.max_discount_percent) out.push(`${en ? 'Discount' : 'Rabatt'} ${en ? `${r1(f.max_discount_percent)} %` : pct(f.max_discount_percent)} ${en ? 'exceeds' : 'über'} ${en ? `${r1(rule.max_discount_percent)} %` : pct(rule.max_discount_percent)}`);
   return out;
 }
 
@@ -191,7 +192,7 @@ export function approvalOut(app: App, a: ApprovalRow, q?: QuoteRow) {
 export function approvalState(app: App, loc: string, q: QuoteRow, viewer?: Person | null) {
   const rule = ruleOf(app, loc);
   const figures = quoteFigures(q.doc, q.tax_mode);
-  const reasons = approvalReasons(rule, figures);
+  const reasons = approvalReasons(rule, figures, (c) => !locationEnglish(app, loc) && q.currency === 'EUR' ? eur(c) : locationMoney(app, loc, c, q.currency), locationEnglish(app, loc));
   const cur = latest(app, loc, q.id);
   const out = cur ? approvalOut(app, cur, q) : null;
   const approved = !!out && out.status === 'approved' && !out.stale;
@@ -217,7 +218,7 @@ export function approvalState(app: App, loc: string, q: QuoteRow, viewer?: Perso
 export function assertSendable(app: App, loc: string, q: QuoteRow): void {
   if (q.status !== 'draft') return;
   const rule = ruleOf(app, loc);
-  const reasons = approvalReasons(rule, quoteFigures(q.doc, q.tax_mode));
+  const reasons = approvalReasons(rule, quoteFigures(q.doc, q.tax_mode), (c) => !locationEnglish(app, loc) && q.currency === 'EUR' ? eur(c) : locationMoney(app, loc, c, q.currency), locationEnglish(app, loc));
   if (!reasons.length) return;
   const cur = latest(app, loc, q.id);
   if (cur && cur.status === 'approved' && cur.fingerprint === fingerprint(q)) return;
@@ -240,7 +241,7 @@ export function requestApproval(app: App, loc: string, q: QuoteRow, comment: str
   if (q.status !== 'draft') throw new HttpError(409, 'Nur Entwürfe brauchen eine Genehmigung');
   const rule = ruleOf(app, loc);
   const figures = quoteFigures(q.doc, q.tax_mode);
-  const reasons = approvalReasons(rule, figures);
+  const reasons = approvalReasons(rule, figures, (c) => !locationEnglish(app, loc) && q.currency === 'EUR' ? eur(c) : locationMoney(app, loc, c, q.currency), locationEnglish(app, loc));
   if (!reasons.length) throw bad('Dieses Angebot braucht keine Genehmigung');
   const fp = fingerprint(q);
   const cur = latest(app, loc, q.id);

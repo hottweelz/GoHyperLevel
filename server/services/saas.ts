@@ -183,14 +183,20 @@ export const limitOf = (plan: Pick<Plan, 'limits'> | undefined, k: LimitKey): nu
 const fmt = (n: number) => n.toLocaleString('de-DE');
 
 /** "Limit erreicht" with what is included and where to upgrade. */
-export function limitMessage(k: LimitKey, limit: number, planName: string): string {
+export function limitMessage(k: LimitKey, limit: number, planName: string, en = false): string {
+  if (en) {
+    const units: Record<LimitKey, string> = { contacts: 'contacts', users: 'users', funnels: 'funnels/websites', courses: 'courses', emails: 'emails', sms: 'SMS', ai: 'AI calls' };
+    return `Limit reached: Your ${planName} plan includes ${limit.toLocaleString('en-US')} ${units[k]}${USAGE_KEYS.includes(k as UsageKey) ? ' per month' : ''}. To increase your limit, choose a higher plan under Settings → Subscription & billing.`;
+  }
   const what = USAGE_KEYS.includes(k as UsageKey) ? `${fmt(limit)} ${UNIT[k]} pro Monat` : `${fmt(limit)} ${UNIT[k]}`;
   return `Limit erreicht: Dein Tarif „${planName}“ enthält ${what}. Für mehr bitte auf einen größeren Tarif wechseln (Einstellungen → Abo & Rechnung).`;
 }
-export function featureMessage(area: Permission, planName: string): string {
+export function featureMessage(area: Permission, planName: string, en = false): string {
+  if (en) return `This feature is not included in your ${planName} plan. Choose a higher plan under Settings → Subscription & billing.`;
   return `„${PERMISSIONS[area]}“ ist in deinem Tarif „${planName}“ nicht enthalten. Für diesen Bereich bitte auf einen größeren Tarif wechseln (Einstellungen → Abo & Rechnung).`;
 }
-export function readOnlyMessage(status: SubStatus): string {
+export function readOnlyMessage(status: SubStatus, en = false): string {
+  if (en) return status === 'canceled' ? 'Your subscription has ended and your account is read-only. Please contact your agency for a new subscription.' : 'Your account is paused because a payment is outstanding. You can view data, but changes are locked. Please pay under Settings → Subscription & billing.';
   return status === 'canceled'
     ? 'Dein Abo ist beendet – das Konto ist nur noch lesbar. Für ein neues Abo melde dich bitte bei deiner Agentur.'
     : 'Dein Konto ist pausiert, weil eine Zahlung offen ist – alles ist lesbar, Änderungen sind gesperrt. Bitte unter Einstellungen → Abo & Rechnung die Zahlung erledigen.';

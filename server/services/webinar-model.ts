@@ -141,8 +141,8 @@ export const DEFAULT_REMINDERS: ReminderDef[] = [
 
 export const DEFAULT_OFFER: OfferDef = { enabled: false, at_s: 0, title: '', text: '', button_text: 'Zum Angebot', target: { type: 'url', url: '' }, countdown_s: 0, show_in_replay: true };
 
-export function defaultSettings(): WebinarSettings {
-  return {
+export function defaultSettings(en = false): WebinarSettings {
+  const defaults: WebinarSettings = {
     registration: {
       headline: '',
       button_text: 'Kostenlos anmelden',
@@ -172,6 +172,16 @@ export function defaultSettings(): WebinarSettings {
     replay: { enabled: true, hours: 48 },
     tags: { attended: ['webinar-teilgenommen'], missed: ['webinar-verpasst'], cta: ['webinar-angebot-geklickt'], purchased: ['webinar-gekauft'], replay: ['webinar-replay'] },
   };
+  if (en) {
+    Object.assign(defaults.registration, { button_text: 'Register for free', consent_text: 'I agree that my information may be processed for webinar registration and that I may receive email reminders. I can withdraw this consent at any time.', sms_consent_text: 'I would also like to receive SMS reminders.', thanks_text: 'Thank you for registering! Your confirmation and webinar link are on the way.' });
+    Object.assign(defaults.room, { label: 'Automated webinar', replay_label: 'Replay', waiting_text: 'The automated webinar starts soon. The video plays at the scheduled time for registered attendees.', ended_text: 'The webinar has ended. Thank you for watching!' });
+    defaults.offer.button_text = 'View offer';
+    defaults.reminders.confirmation_subject = 'You are registered: {{webinar.title}}';
+    defaults.reminders.confirmation_body = 'Hello {{contact.first_name|}},\n\nYou are registered for {{webinar.title}}.\n\nTime: {{session.start_text}}\nJoin: {{join_url}}\nAdd to calendar: {{ics_url}}\nCancel: {{cancel_url}}\n\nThis is an automated webinar. The video plays at the scheduled time. Our team will answer questions by email afterward.\n\n{{location.name}}';
+    const labels = ['Tomorrow', 'In one hour', 'In 15 minutes', 'Starting now'];
+    defaults.reminders.items = defaults.reminders.items.map((r, i) => ({ ...r, subject: `${labels[i]}: {{webinar.title}}`, body: `Hello {{contact.first_name|}},\n\n${labels[i]}: {{webinar.title}} ({{session.start_text}}).\nJoin: {{join_url}}\n\n{{location.name}}`, sms_text: `${labels[i]}: {{webinar.title}}. Join: {{join_url}}` }));
+  }
+  return defaults;
 }
 
 // --- validation helpers ---------------------------------------------------------------------------

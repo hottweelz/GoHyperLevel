@@ -6,6 +6,7 @@ import { publicPage } from '../core/page.js';
 import { escapeHtml as esc } from '../core/template.js';
 import { isValidTz } from '../core/time.js';
 import { normalizeEmail } from '../core/util.js';
+import { locationEnglish } from '../services/location-money.js';
 import { bookable, cancelRegistration, icsOf, nowOf, registerContact, resendConfirmation } from '../services/webinar-register.js';
 import { readJoinToken, readPreviewToken } from '../services/webinar-model.js';
 import { noticePage, registrationPage, roomConfig, roomPage } from '../services/webinar-pages.js';
@@ -106,8 +107,9 @@ export const webinarPublicModule: Module = {
         const at = nowOf(app);
         const win = replayWindow(w, reg, at);
         if (!win.available) {
-          const why = win.reason === 'expired' ? 'Die Aufzeichnung ist leider nicht mehr verfügbar.' : win.reason === 'not_yet' ? 'Die Aufzeichnung steht nach dem Webinar bereit.' : 'Zu diesem Webinar gibt es keine Aufzeichnung.';
-          return noticePage(app, w.title, why, win.reason === 'expired' ? 410 : 200, win.reason === 'not_yet' ? { href: linksOf(app, w, reg.id).join_url, label: 'Zum Webinar-Raum' } : undefined);
+          const en = locationEnglish(app, w.location_id);
+          const why = win.reason === 'expired' ? (en ? 'The replay is no longer available.' : 'Die Aufzeichnung ist leider nicht mehr verfügbar.') : win.reason === 'not_yet' ? (en ? 'The replay will be available after the webinar.' : 'Die Aufzeichnung steht nach dem Webinar bereit.') : (en ? 'There is no replay for this webinar.' : 'Zu diesem Webinar gibt es keine Aufzeichnung.');
+          return noticePage(app, w.title, why, win.reason === 'expired' ? 410 : 200, win.reason === 'not_yet' ? { href: linksOf(app, w, reg.id).join_url, label: en ? 'Go to webinar' : 'Zum Webinar-Raum' } : undefined);
         }
         return roomPage(app, w, roomConfig(app, w, reg, 'replay', at, { token: t }), existsSync(hlsFile()));
       })(),
@@ -124,8 +126,9 @@ export const webinarPublicModule: Module = {
         const { w, reg } = viewer(ctx.params.slug, ctx.query.get('t'));
         const r = ctaClick(app, w, reg, nowOf(app));
         if (r.url) return redirect(r.url);
-        if (r.expired) return noticePage(app, 'Das Angebot ist beendet', 'Die Frist für dieses Angebot ist abgelaufen.', 410);
-        return noticePage(app, 'Kein Angebot', 'Zu diesem Webinar gibt es gerade kein Angebot.', 404);
+        const en = locationEnglish(app, w.location_id);
+        if (r.expired) return noticePage(app, en ? 'Offer ended' : 'Das Angebot ist beendet', en ? 'The deadline for this offer has passed.' : 'Die Frist für dieses Angebot ist abgelaufen.', 410);
+        return noticePage(app, en ? 'No offer' : 'Kein Angebot', en ? 'There is no offer for this webinar right now.' : 'Zu diesem Webinar gibt es gerade kein Angebot.', 404);
       })(),
     );
 
@@ -134,15 +137,17 @@ export const webinarPublicModule: Module = {
       asPage(() => {
         const t = String(ctx.query.get('t') ?? '');
         const { w } = viewer(ctx.params.slug, t);
-        const body = `<div class="wrap"><div class="card"><h1>Anmeldung absagen?</h1><p class="muted">Du bekommst dann keine Erinnerungen mehr für „${esc(w.title)}“.</p><form method="post" action="${esc(pageUrl(app, w))}/cancel?t=${encodeURIComponent(t)}"><button type="submit">Ja, absagen</button> <a class="btn secondary" href="${esc(pageUrl(app, w))}/watch?t=${encodeURIComponent(t)}">Nein, zurück</a></form></div></div>`;
-        return { __raw: true, status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'` }, body: publicPage({ title: 'Anmeldung absagen', body }) };
+        const en = locationEnglish(app, w.location_id);
+        const body = `<div class="wrap"><div class="card"><h1>${en ? 'Cancel registration?' : 'Anmeldung absagen?'}</h1><p class="muted">${en ? 'You will no longer receive reminders for' : 'Du bekommst dann keine Erinnerungen mehr für'} „${esc(w.title)}“.</p><form method="post" action="${esc(pageUrl(app, w))}/cancel?t=${encodeURIComponent(t)}"><button type="submit">${en ? 'Yes, cancel' : 'Ja, absagen'}</button> <a class="btn secondary" href="${esc(pageUrl(app, w))}/watch?t=${encodeURIComponent(t)}">${en ? 'No, go back' : 'Nein, zurück'}</a></form></div></div>`;
+        return { __raw: true, status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'` }, body: publicPage({ title: en ? 'Cancel registration' : 'Anmeldung absagen', body }) };
       })(),
     );
     router.post('/w/:slug/cancel', 'public', (ctx) =>
       asPage(() => {
         const { w, reg } = viewer(ctx.params.slug, ctx.query.get('t'));
         cancelRegistration(app, w, reg, 'über den Link');
-        return noticePage(app, 'Anmeldung abgesagt', 'Deine Anmeldung ist abgesagt. Du kannst dich jederzeit neu anmelden.', 200, { href: pageUrl(app, w), label: 'Neu anmelden' });
+        const en = locationEnglish(app, w.location_id);
+        return noticePage(app, en ? 'Registration canceled' : 'Anmeldung abgesagt', en ? 'Your registration is canceled. You can register again at any time.' : 'Deine Anmeldung ist abgesagt. Du kannst dich jederzeit neu anmelden.', 200, { href: pageUrl(app, w), label: en ? 'Register again' : 'Neu anmelden' });
       })(),
     );
 
@@ -216,9 +221,9 @@ export const webinarPublicModule: Module = {
       // Hidden field only bots fill in: a polite "yes" and nothing stored.
       if (b._hp) return { ok: true, spam: true };
       const s = w.settings.registration;
-      if (b.consent !== true) throw bad('Bitte stimme der Verarbeitung deiner Angaben zu, um dich anzumelden');
+      if (b.consent !== true) throw bad(locationEnglish(app, w.location_id) ? 'Please consent to processing your details to register.' : 'Bitte stimme der Verarbeitung deiner Angaben zu, um dich anzumelden');
       const phone = str(b.phone, 'Telefon', { max: 40 });
-      if (s.phone_required && !phone) throw bad('Bitte gib deine Telefonnummer an');
+      if (s.phone_required && !phone) throw bad(locationEnglish(app, w.location_id) ? 'Enter your phone number.' : 'Bitte gib deine Telefonnummer an');
       const email = normalizeEmail(b.email);
       const r = registerContact(app, w, {
         email,

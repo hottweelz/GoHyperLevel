@@ -6,6 +6,7 @@ import { HttpError, bad, clampLimit, notFound, num, str, type Ctx } from '../cor
 import { id as newId, now, normalizeEmail } from '../core/util.js';
 import { getContact } from '../services/contacts.js';
 import { cancelRegistration, bookable, nowOf, registerContact, sendDueReminders } from '../services/webinar-register.js';
+import { locationEnglish } from '../services/location-money.js';
 import { cleanWebinar, previewToken, publishProblems, uniqueSlug, defaultSettings, type WebinarInput } from '../services/webinar-model.js';
 import { DEFAULT_SCHEDULE } from '../services/webinar-schedule.js';
 import { webinarStats } from '../services/webinar-stats.js';
@@ -181,7 +182,7 @@ export const webinarsModule: Module = {
 
     router.post('/api/webinars', 'location', (ctx) => {
       const b = ctx.body ?? {};
-      const input = cleanWebinar({ ...b, status: undefined }, { title: '', description: '', presenter_name: '', presenter_photo: '', video: NO_VIDEO, duration_s: 0, status: 'draft', schedule: DEFAULT_SCHEDULE, settings: defaultSettings() });
+      const input = cleanWebinar({ ...b, status: undefined }, { title: '', description: '', presenter_name: '', presenter_photo: '', video: NO_VIDEO, duration_s: 0, status: 'draft', schedule: DEFAULT_SCHEDULE, settings: defaultSettings(locationEnglish(app, ctx.locationId)) });
       if (b.status === 'published') throw bad('Ein neues Webinar startet als Entwurf – veröffentlichen kannst du es, sobald Video, Dauer und Termine eingerichtet sind');
       if (Number(db.get<{ n: number }>('SELECT COUNT(*) n FROM webinars WHERE location_id = ?', ctx.locationId)?.n ?? 0) >= 200) throw new HttpError(429, 'Höchstens 200 Webinare je Sub-Account');
       checkRefs(ctx.locationId, undefined, input);

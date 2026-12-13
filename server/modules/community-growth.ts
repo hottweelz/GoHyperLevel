@@ -1,3 +1,4 @@
+import { locationEnglish } from '../services/location-money.js';
 import type { Module } from '../core/app.js';
 import { HttpError, bad, notFound, redirect } from '../core/http.js';
 import { escapeHtml } from '../core/template.js';
@@ -67,6 +68,7 @@ export const communityGrowthModule: Module = {
   ],
   register(app) {
     const { db, router } = app;
+    const tr = (p: { locationId: string }, de: string, en: string) => locationEnglish(app, p.locationId) ? en : de;
     const ui = communityUi(app);
     ui.head.push(() => CSS);
     const mustGroup = (loc: string, gid: string) => {
@@ -174,13 +176,13 @@ export const communityGrowthModule: Module = {
       const parts: string[] = [];
       const sp = ext.start_here.post_id ? db.get<{ id: string; title: string; status: string }>('SELECT id, title, status FROM community_posts WHERE id = ? AND group_id = ?', ext.start_here.post_id, g.id) : undefined;
       if (sp && sp.status === 'visible' && !db.get('SELECT 1 FROM community_reads WHERE post_id = ? AND contact_id = ?', sp.id, m.contact.id)) {
-        parts.push(`<div class="cm-box cm-start"><span style="font-size:30px" aria-hidden="true">📌</span><div class="grow"><strong>${escapeHtml(ext.start_here.label)}</strong><div class="muted small">${escapeHtml(sp.title)}</div></div><a class="btn" href="${k.postHref(p, g, sp.id)}">Los geht’s</a></div>`);
+        parts.push(`<div class="cm-box cm-start"><span style="font-size:30px" aria-hidden="true">📌</span><div class="grow"><strong>${escapeHtml(ext.start_here.label)}</strong><div class="muted small">${escapeHtml(sp.title)}</div></div><a class="btn" href="${k.postHref(p, g, sp.id)}">${tr(p, 'Los geht’s', 'Get started')}</a></div>`);
       }
       const cl = checklistOf(app, g, m.contact.id, { profile: `${k.cbase(p)}/profile`, compose: `${gh}#schreiben`, start: sp ? k.postHref(p, g, sp.id) : gh, challenges: `${gh}/challenges`, feed: gh });
       if (cl && cl.window_open && !cl.dismissed && cl.done < cl.total) {
         const csrf = k.tokenInput(m);
-        parts.push(`<div class="cm-box cm-onb"><div class="cm-row"><h3 class="grow">So startest du <span class="muted small">· ${cl.done} von ${cl.total}</span></h3><form method="post" action="${gh}/checklist/dismiss">${csrf}<button class="x" title="Checkliste ausblenden" aria-label="Checkliste ausblenden">Ausblenden</button></form></div><div class="bar"><i style="width:${Math.round((cl.done / cl.total) * 100)}%"></i></div><ul>${cl.items
-          .map((it) => `<li class="${it.done ? 'done' : ''}"><span class="ck" aria-hidden="true">${it.done ? '✓' : ''}</span>${it.kind === 'custom' ? (it.done ? `<span class="t">${escapeHtml(it.label)}</span>` : `<form method="post" action="${gh}/checklist/${encodeURIComponent(it.id)}/done" style="flex:1">${csrf}<button class="cm-link" style="background:none;border:0;padding:8px 0;font:inherit;text-align:left;cursor:pointer;min-height:44px;font-weight:500;color:inherit">${escapeHtml(it.label)} – erledigt</button></form>`) : it.done ? `<span class="t">${escapeHtml(it.label)}</span>` : `<a href="${escapeHtml(it.href)}">${escapeHtml(it.label)}</a>`}</li>`)
+        parts.push(`<div class="cm-box cm-onb"><div class="cm-row"><h3 class="grow">${tr(p, 'So startest du', 'Getting started')} <span class="muted small">· ${cl.done} ${tr(p, 'von', 'of')} ${cl.total}</span></h3><form method="post" action="${gh}/checklist/dismiss">${csrf}<button class="x" title="${tr(p, 'Checkliste ausblenden', 'Hide checklist')}" aria-label="${tr(p, 'Checkliste ausblenden', 'Hide checklist')}">${tr(p, 'Ausblenden', 'Hide')}</button></form></div><div class="bar"><i style="width:${Math.round((cl.done / cl.total) * 100)}%"></i></div><ul>${cl.items
+          .map((it) => `<li class="${it.done ? 'done' : ''}"><span class="ck" aria-hidden="true">${it.done ? '✓' : ''}</span>${it.kind === 'custom' ? (it.done ? `<span class="t">${escapeHtml(it.label)}</span>` : `<form method="post" action="${gh}/checklist/${encodeURIComponent(it.id)}/done" style="flex:1">${csrf}<button class="cm-link" style="background:none;border:0;padding:8px 0;font:inherit;text-align:left;cursor:pointer;min-height:44px;font-weight:500;color:inherit">${escapeHtml(it.label)} – ${tr(p, 'erledigt', 'done')}</button></form>`) : it.done ? `<span class="t">${escapeHtml(it.label)}</span>` : `<a href="${escapeHtml(it.href)}">${escapeHtml(it.label)}</a>`}</li>`)
           .join('')}</ul></div>`);
       }
       return parts.join('');

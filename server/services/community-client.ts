@@ -4,6 +4,7 @@
  */
 
 const VIDEO = `
+var en=document.documentElement.lang==='en';
 document.querySelectorAll('[data-video-pick]').forEach(function(lab){
   var form=lab.closest('form');if(!form)return;
   var input=lab.querySelector('input[type=file]'),hid=form.querySelector('input[name=video_upload]'),st=form.querySelector('[data-video-state]'),link=form.querySelector('input[name=video_url]');
@@ -14,20 +15,20 @@ document.querySelectorAll('[data-video-pick]').forEach(function(lab){
   function busy(on){form.querySelectorAll('button.btn').forEach(function(b){b.disabled=on})}
   input.addEventListener('change',function(){
     var f=input.files&&input.files[0];input.value='';if(!f)return;
-    busy(true);say('Upload startet …');hid.value='';
+    busy(true);say(en?'Starting upload …':'Upload startet …');hid.value='';
     fetch(base,{method:'POST',headers:{'content-type':'application/json','x-community-csrf':token},body:JSON.stringify({name:f.name,size:f.size})})
-    .then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||'Upload nicht möglich');return j})})
+    .then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||(en?'Upload unavailable':'Upload nicht möglich'));return j})})
     .then(function(j){
       var size=f.size,chunk=j.chunk_size,id=j.id;
       function next(off){
         if(off>=size)return Promise.resolve();
         return fetch(base+'/'+id+'?offset='+off,{method:'PUT',headers:{'x-community-csrf':token,'content-type':'application/octet-stream'},body:f.slice(off,Math.min(off+chunk,size))})
-        .then(function(r){return r.json().then(function(x){if(!r.ok)throw new Error(x.error||'Upload abgebrochen');return x})})
-        .then(function(x){say('Lädt hoch … '+Math.round(x.received/size*100)+' %');return x.complete?x:next(x.received)});
+        .then(function(r){return r.json().then(function(x){if(!r.ok)throw new Error(x.error||(en?'Upload stopped':'Upload abgebrochen'));return x})})
+        .then(function(x){say((en?'Uploading … ':'Lädt hoch … ')+Math.round(x.received/size*100)+' %');return x.complete?x:next(x.received)});
       }
-      return next(0).then(function(){hid.value=id;if(link)link.value='';say('✓ '+f.name+' ist hochgeladen und wird mit dem Beitrag veröffentlicht.');busy(false)});
+      return next(0).then(function(){hid.value=id;if(link)link.value='';say('✓ '+f.name+(en?' uploaded and will be published with the post.':' ist hochgeladen und wird mit dem Beitrag veröffentlicht.'));busy(false)});
     })
-    .catch(function(e){say(e&&e.message?e.message:'Upload fehlgeschlagen');busy(false)});
+    .catch(function(e){say(e&&e.message?e.message:(en?'Upload failed':'Upload fehlgeschlagen'));busy(false)});
   });
 });
 `;

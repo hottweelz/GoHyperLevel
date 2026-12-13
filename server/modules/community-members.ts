@@ -1,3 +1,4 @@
+import { locationEnglish } from '../services/location-money.js';
 import type { Module } from '../core/app.js';
 import { HttpError, bad, redirect } from '../core/http.js';
 import { escapeHtml } from '../core/template.js';
@@ -39,6 +40,7 @@ export const communityMembersModule: Module = {
   name: 'community-members',
   register(app) {
     const { db, router } = app;
+    const tr = (p: { locationId: string }, de: string, en: string) => locationEnglish(app, p.locationId) ? en : de;
     const ui = communityUi(app);
     ui.head.push(() => CSS);
 
@@ -59,12 +61,12 @@ export const communityMembersModule: Module = {
       const pp = pushPrefs(app, p.locationId, m.contact.id);
       const links = [...e.links, ...Array.from({ length: 5 }, () => ({ label: '', url: '' }))].slice(0, 5);
       const box = (name: string, on: boolean, label: string) => `<label class="cm-check"><input type="hidden" name="${name}" value="0"><input type="checkbox" name="${name}" value="1"${on ? ' checked' : ''}> ${label}</label>`;
-      return `<label for="hl">Kurzbeschreibung</label><input id="hl" type="text" name="headline" maxlength="80" placeholder="z. B. Coach für Selbstständige" value="${escapeHtml(e.headline)}">
-<div class="cm-row"><div class="grow"><label for="ci">Stadt</label><input id="ci" type="text" name="city" maxlength="80" value="${escapeHtml(e.city)}" autocomplete="address-level2"></div><div class="grow"><label for="co">Land</label><input id="co" type="text" name="country" maxlength="60" value="${escapeHtml(e.country)}" autocomplete="country-name"></div></div>
-${anyMap(m, p.locationId) ? box('show_on_map', e.show_on_map, 'Mich auf der Mitglieder-Karte zeigen (nur die Stadt, nie die genaue Adresse)') : ''}
-<fieldset class="cm-fieldset"><legend>Links auf deinem Profil</legend>${links.map((l, i) => `<div class="cm-row" style="margin-bottom:6px"><input type="text" name="link_label" maxlength="40" placeholder="Name (z. B. Website)" value="${escapeHtml(l.label)}" style="max-width:200px" aria-label="Link ${i + 1}: Name"><input type="text" name="link_url" maxlength="300" placeholder="https://…" value="${escapeHtml(l.url)}" class="grow" aria-label="Link ${i + 1}: Adresse"></div>`).join('')}</fieldset>
-<fieldset class="cm-fieldset"><legend>Was andere sehen</legend>${box('show_online', e.show_online, 'Zeigen, wenn ich gerade online bin')}${box('show_activity', e.show_activity, 'Meine Aktivität (Kalender) auf dem Profil zeigen')}</fieldset>
-<fieldset class="cm-fieldset"><legend>Benachrichtigungen aufs Gerät</legend><p class="cm-hint" style="margin:0 0 6px">Pushmitteilungen kommen nur auf Geräten an, auf denen du sie erlaubt hast.</p><div data-push-box></div>${box('push_dms', pp.dms, 'Neue Nachrichten')}${box('push_mentions', pp.mentions, 'Wenn mich jemand erwähnt')}${box('push_replies', pp.replies, 'Antworten auf meine Kommentare')}${box('push_announcements', pp.announcements, 'Ankündigungen des Teams')}${box('push_posts', pp.posts, 'Alle neuen Beiträge')}</fieldset>`;
+      return `<label for="hl">${tr(p, 'Kurzbeschreibung', 'Headline')}</label><input id="hl" type="text" name="headline" maxlength="80" placeholder="${tr(p, 'z. B. Coach für Selbstständige', 'e.g. business coach')}" value="${escapeHtml(e.headline)}">
+<div class="cm-row"><div class="grow"><label for="ci">${tr(p, 'Stadt', 'City')}</label><input id="ci" type="text" name="city" maxlength="80" value="${escapeHtml(e.city)}" autocomplete="address-level2"></div><div class="grow"><label for="co">${tr(p, 'Land', 'Country')}</label><input id="co" type="text" name="country" maxlength="60" value="${escapeHtml(e.country)}" autocomplete="country-name"></div></div>
+${anyMap(m, p.locationId) ? box('show_on_map', e.show_on_map, tr(p, 'Mich auf der Mitglieder-Karte zeigen (nur die Stadt, nie die genaue Adresse)', 'Show me on the member map (city only, never my street address)')) : ''}
+<fieldset class="cm-fieldset"><legend>${tr(p, 'Links auf deinem Profil', 'Links on your profile')}</legend>${links.map((l, i) => `<div class="cm-row" style="margin-bottom:6px"><input type="text" name="link_label" maxlength="40" placeholder="${tr(p, 'Name (z. B. Website)', 'Name (e.g. website)')}" value="${escapeHtml(l.label)}" style="max-width:200px" aria-label="Link ${i + 1}: Name"><input type="text" name="link_url" maxlength="300" placeholder="https://…" value="${escapeHtml(l.url)}" class="grow" aria-label="Link ${i + 1}: ${tr(p, 'Adresse', 'address')}"></div>`).join('')}</fieldset>
+<fieldset class="cm-fieldset"><legend>${tr(p, 'Was andere sehen', 'What others see')}</legend>${box('show_online', e.show_online, tr(p, 'Zeigen, wenn ich gerade online bin', 'Show when I am online'))}${box('show_activity', e.show_activity, tr(p, 'Meine Aktivität (Kalender) auf dem Profil zeigen', 'Show my activity calendar on my profile'))}</fieldset>
+<fieldset class="cm-fieldset"><legend>${tr(p, 'Benachrichtigungen aufs Gerät', 'Device notifications')}</legend><p class="cm-hint" style="margin:0 0 6px">${tr(p, 'Pushmitteilungen kommen nur auf Geräten an, auf denen du sie erlaubt hast.', 'Push notifications arrive only on devices where you allow them.')}</p><div data-push-box></div>${box('push_dms', pp.dms, tr(p, 'Neue Nachrichten', 'New messages'))}${box('push_mentions', pp.mentions, tr(p, 'Wenn mich jemand erwähnt', 'When someone mentions me'))}${box('push_replies', pp.replies, tr(p, 'Antworten auf meine Kommentare', 'Replies to my comments'))}${box('push_announcements', pp.announcements, tr(p, 'Ankündigungen des Teams', 'Team announcements'))}${box('push_posts', pp.posts, tr(p, 'Alle neuen Beiträge', 'All new posts'))}</fieldset>`;
     });
     ui.profileSave.push((p, m, b, forms) => {
       const flag = (name: string) => forms(name).includes('1');
@@ -93,7 +95,7 @@ ${anyMap(m, p.locationId) ? box('show_on_map', e.show_on_map, 'Mich auf der Mitg
       const total = [...map.values()].reduce((a, b) => a + b, 0);
       const today = ymdInTz(new Date(), tz);
       const streak = currentStreak(map, today);
-      return `<div class="cm-box" style="margin:0 0 18px"><div class="cm-row" style="margin-bottom:6px"><strong class="grow">Aktivität</strong><span class="muted small">${total} ${total === 1 ? 'Beitrag' : 'Beiträge'} in den letzten 12 Monaten${streak > 1 ? ` · ${streak} Tage am Stück` : ''}</span></div>${heatmapSvg(map, today)}${self && !e.show_activity ? '<p class="cm-hint" style="margin:6px 0 0">Nur du siehst das, du hast es im Profil ausgeblendet.</p>' : ''}</div>`;
+      return `<div class="cm-box" style="margin:0 0 18px"><div class="cm-row" style="margin-bottom:6px"><strong class="grow">${tr(p, 'Aktivität', 'Activity')}</strong><span class="muted small">${total} ${total === 1 ? tr(p, 'Beitrag', 'post') : tr(p, 'Beiträge', 'posts')} ${tr(p, 'in den letzten 12 Monaten', 'in the last 12 months')}${streak > 1 ? ` · ${streak} ${tr(p, 'Tage am Stück', 'days in a row')}` : ''}</span></div>${heatmapSvg(map, today)}${self && !e.show_activity ? `<p class="cm-hint" style="margin:6px 0 0">${tr(p, 'Nur du siehst das, du hast es im Profil ausgeblendet.', 'Only you can see this. It is hidden on your profile.')}</p>` : ''}</div>`;
     });
 
     // --- "online now" in the side column ----------------------------------------------------------------------------------------------------
@@ -105,7 +107,7 @@ ${anyMap(m, p.locationId) ? box('show_on_map', e.show_on_map, 'Mich auf der Mitg
       const on = [...onlineIds(app, p.locationId, ids)];
       const shown = on.filter((c) => c !== m.contact.id).slice(0, 8);
       const others = on.length - (on.includes(m.contact.id) ? 1 : 0);
-      return `<div class="cm-box"><h3><span class="dot on"></span> Online jetzt (${on.length})</h3>${shown.length ? `<div class="cm-online">${shown.map((cid) => { const pr = kit.profile(p, cid); return pr ? `<a href="${kit.cbase(p)}/u/${encodeURIComponent(pr.handle)}" title="${escapeHtml(pr.display_name)}">${kit.avatar(p, pr.display_name, pr, 's')}</a>` : ''; }).join('')}</div>${others > shown.length ? `<p class="muted small" style="margin:8px 0 0">und ${others - shown.length} weitere</p>` : ''}` : '<p class="muted small" style="margin:0">Gerade bist nur du hier.</p>'}</div>`;
+      return `<div class="cm-box"><h3><span class="dot on"></span> ${tr(p, 'Online jetzt', 'Online now')} (${on.length})</h3>${shown.length ? `<div class="cm-online">${shown.map((cid) => { const pr = kit.profile(p, cid); return pr ? `<a href="${kit.cbase(p)}/u/${encodeURIComponent(pr.handle)}" title="${escapeHtml(pr.display_name)}">${kit.avatar(p, pr.display_name, pr, 's')}</a>` : ''; }).join('')}</div>${others > shown.length ? `<p class="muted small" style="margin:8px 0 0">${tr(p, 'und', 'and')} ${others - shown.length} ${tr(p, 'weitere', 'more')}</p>` : ''}` : `<p class="muted small" style="margin:0">${tr(p, 'Gerade bist nur du hier.', 'You are the only one here now.')}</p>`}</div>`;
     });
 
     // --- moderation by members with a role -----------------------------------------------------------------------------------------------------
@@ -244,7 +246,7 @@ ${CAN.admin(role) ? `<h2>Beitrittsanfragen (${joins.length})</h2>${joinHtml || '
             if (row.status !== 'pending') throw bad('Diese Anfrage ist nicht mehr offen');
             rejectMembership(app, g as any, row, by);
             const c = getContact(app, p.locationId, row.contact_id);
-            if (c?.email) await communityMail(app, p.locationId, c.email, `Dein Beitritt zu „${g.name}“`, [`Leider können wir deine Anfrage für „${g.name}“ im Moment nicht annehmen.`]);
+            if (c?.email) await communityMail(app, p.locationId, c.email, locationEnglish(app, p.locationId) ? `Your request to join ${g.name}` : `Dein Beitritt zu „${g.name}“`, [locationEnglish(app, p.locationId) ? `We cannot accept your request to join ${g.name} at this time.` : `Leider können wir deine Anfrage für „${g.name}“ im Moment nicht annehmen.`]);
           } else throw bad('Unbekannte Aktion');
         } catch (e) {
           if (e instanceof HttpError) return kit.errorPage(p, m, e.message, e.status);

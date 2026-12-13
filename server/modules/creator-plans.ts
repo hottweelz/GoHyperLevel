@@ -1,3 +1,4 @@
+import { locationCurrency, locationEnglish, locationMoney } from '../services/location-money.js';
 import type { Module } from '../core/app.js';
 import { HttpError, bad, clampLimit, notFound, type Ctx } from '../core/http.js';
 import { escapeHtml } from '../core/template.js';
@@ -181,7 +182,8 @@ export const creatorPlansModule: Module = {
 
     const sb = () => app.services.stripeBuy as { grossOf(p: any): { tax: number; gross: number }; secretKey(l: string): string } | undefined;
     const taxOf = (p: any) => sb()!.grossOf(p).tax;
-    const planOut = (r: any, currency = 'EUR') => {
+    const planOut = (r: any, currency?: string) => {
+      const code = currency || locationCurrency(app, r.location_id);
       const stats = db.get<any>(
         `SELECT COUNT(*) AS purchases, SUM(status = 'active') AS active, SUM(status = 'completed') AS completed, SUM(status IN ('defaulted','canceled')) AS defaulted FROM plan_subscriptions WHERE plan_id = ?`,
         r.id,
@@ -189,7 +191,7 @@ export const creatorPlansModule: Module = {
       return {
         ...r,
         active: !!r.active,
-        label: planLabel(r, currency),
+        label: planLabel(r, code, locationEnglish(app, r.location_id)),
         every: intervalLabel(r),
         total_cents: totalCents(r),
         currency,
@@ -214,7 +216,7 @@ export const creatorPlansModule: Module = {
     router.post('/api/payment-plans', 'location', (ctx) => {
       const p = mustProduct(ctx.locationId, ctx.body?.product_id);
       if (p.recurring) throw bad('Ratenzahlung gibt es nur für Einmal-Produkte (kein Abo)');
-      const f = cleanPlan(ctx.body);
+      const f = cleanPlan(ctx.body, undefined, locationEnglish(app, ctx.locationId), p.currency || locationCurrency(app, ctx.locationId));
       if (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM payment_plans WHERE product_id = ?', p.id)!.n >= 6) throw bad('Höchstens 6 Pläne je Produkt');
       const row = { id: id(), location_id: ctx.locationId, product_id: p.id, ...f, active: ctx.body?.active === false ? 0 : 1, position: db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM payment_plans WHERE product_id = ?', p.id)!.n, created_at: now(), updated_at: now() };
       db.insert('payment_plans', row);
@@ -223,7 +225,8 @@ export const creatorPlansModule: Module = {
     router.patch('/api/payment-plans/:id', 'location', (ctx) => {
       const cur = db.get<any>('SELECT * FROM payment_plans WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
       if (!cur) throw notFound('Plan nicht gefunden');
-      const f = cleanPlan(ctx.body, cur);
+      const product = mustProduct(ctx.locationId, cur.product_id);
+      const f = cleanPlan(ctx.body, cur, locationEnglish(app, ctx.locationId), product.currency || locationCurrency(app, ctx.locationId));
       db.update('payment_plans', cur.id, { ...f, active: ctx.body?.active === undefined ? cur.active : ctx.body.active ? 1 : 0, updated_at: now() }, ctx.locationId);
       const p = db.get<any>('SELECT currency FROM products WHERE id = ?', cur.product_id);
       return planOut(db.get('SELECT * FROM payment_plans WHERE id = ?', cur.id)!, p?.currency);
@@ -236,7 +239,7 @@ export const creatorPlansModule: Module = {
 
     const subOut = (s: PlanSub, names?: Map<string, string>) => ({
       ...s,
-      label: planLabel(s, s.currency),
+      label: planLabel(s, s.currency, locationEnglish(app, s.location_id)),
       total_cents: totalCents(s),
       open_cents: Math.max(0, totalCents(s) - s.paid_cents),
       product_name: names?.get(s.product_id) ?? db.get<any>('SELECT name FROM products WHERE id = ?', s.product_id)?.name ?? '',
@@ -298,9 +301,10 @@ export const creatorPlansModule: Module = {
         const radio = (value: string, title: string, sub: string, checked: boolean) =>
           `<label class="check plan-opt" style="border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:0 0 8px;align-items:center"><input type="radio" name="plan" value="${escapeHtml(value)}"${checked ? ' checked' : ''}> <span><strong>${escapeHtml(title)}</strong>${sub ? `<br><span class="muted" style="font-size:13px;font-weight:400">${escapeHtml(sub)}</span>` : ''}</span></label>`;
         const hit = plans.find((x) => x.id === want);
-        return `<fieldset style="border:0;padding:0;margin:16px 0 0" data-plan-choice><legend style="font-weight:600;font-size:14px;margin:0 0 8px">Zahlungsweise</legend>
-${radio('', lumpLabel(gross, p.currency), '', !hit)}
-${plans.map((x) => radio(x.id, x.name || planLabel(x, p.currency), `${x.name ? `${planLabel(x, p.currency)} · ` : ''}insgesamt ${money(totalCents(x), p.currency)}`, hit?.id === x.id)).join('\n')}
+        const en = locationEnglish(app, p.location_id);
+        return `<fieldset style="border:0;padding:0;margin:16px 0 0" data-plan-choice><legend style="font-weight:600;font-size:14px;margin:0 0 8px">${en ? 'Payment option' : 'Zahlungsweise'}</legend>
+${radio('', lumpLabel(gross, p.currency, en), '', !hit)}
+${plans.map((x) => radio(x.id, x.name || planLabel(x, p.currency, en), `${x.name ? `${planLabel(x, p.currency, en)} · ` : ''}${en ? 'total' : 'insgesamt'} ${locationMoney(app, p.location_id, totalCents(x), p.currency)}`, hit?.id === x.id)).join('\n')}
 </fieldset>`;
       },
     ];

@@ -1,3 +1,4 @@
+import { locationEnglish } from '../services/location-money.js';
 import type { App, Module } from '../core/app.js';
 import { HttpError, type Auth, type Ctx } from '../core/http.js';
 import { requiredPermission, type Permission } from '../core/permissions.js';
@@ -37,7 +38,7 @@ function checkStock(app: App, locationId: string, k: StockKey, ctx: Ctx) {
     if (email && app.db.get('SELECT id FROM contacts WHERE location_id = ? AND email = ?', locationId, email)) return;
     if (phone && app.db.get('SELECT id FROM contacts WHERE location_id = ? AND phone = ?', locationId, phone)) return;
   }
-  throw limitError(limitMessage(k, limit, acc.plan.name));
+  throw limitError(limitMessage(k, limit, acc.plan.name, locationEnglish(app, locationId)));
 }
 
 /** Member logins are what the "users" limit counts; admins never count. */
@@ -52,7 +53,7 @@ function checkUsers(app: App, ctx: Ctx) {
     if (before.includes(loc)) continue;
     const acc = accountOf(app, loc);
     const limit = limitOf(acc?.plan, 'users');
-    if (acc && limit !== null && stockCount(app, loc, 'users') >= limit) throw limitError(limitMessage('users', limit, acc.plan.name));
+    if (acc && limit !== null && stockCount(app, loc, 'users') >= limit) throw limitError(limitMessage('users', limit, acc.plan.name, locationEnglish(app, loc)));
   }
 }
 
@@ -69,9 +70,9 @@ export const saasGateModule: Module = {
       const customer = !ctx.user || ctx.user.role !== 'admin';
       if (customer) {
         // Fixing the payment ("Abo & Rechnung") must stay possible while paused.
-        if (isReadOnly(acc.sub.status) && ctx.method !== 'GET' && !ctx.path.startsWith('/api/saas/account')) throw new HttpError(403, readOnlyMessage(acc.sub.status));
+        if (isReadOnly(acc.sub.status) && ctx.method !== 'GET' && !ctx.path.startsWith('/api/saas/account')) throw new HttpError(403, readOnlyMessage(acc.sub.status, locationEnglish(app, ctx.locationId)));
         const area = requiredPermission(ctx.method, ctx.path);
-        if (area && disabledAreas(acc.plan).includes(area)) throw new HttpError(403, featureMessage(area, acc.plan.name));
+        if (area && disabledAreas(acc.plan).includes(area)) throw new HttpError(403, featureMessage(area, acc.plan.name, locationEnglish(app, ctx.locationId)));
       }
       if (ctx.method !== 'POST') return;
       for (const [re, k] of CREATES) {
@@ -93,11 +94,11 @@ export const saasGateModule: Module = {
       const month = monthKey();
       const acc = accountOf(app, locationId);
       if (acc) {
-        if (isReadOnly(acc.sub.status)) return readOnlyMessage(acc.sub.status);
+        if (isReadOnly(acc.sub.status)) return readOnlyMessage(acc.sub.status, locationEnglish(app, locationId));
         const limit = limitOf(acc.plan, metric);
         if (limit !== null && acc.plan.overage?.[metric] !== 'bill') {
           const used = Number(db.get<{ count: number }>('SELECT count FROM saas_usage WHERE location_id = ? AND month = ? AND metric = ?', locationId, month, metric)?.count ?? 0);
-          if (used >= limit) return limitMessage(metric, limit, acc.plan.name);
+          if (used >= limit) return limitMessage(metric, limit, acc.plan.name, locationEnglish(app, locationId));
         }
       }
       db.run(

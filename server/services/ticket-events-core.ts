@@ -1,3 +1,4 @@
+import { locationEnglish, locationMoney } from './location-money.js';
 import type { App } from '../core/app.js';
 import { HttpError, bad, notFound } from '../core/http.js';
 import { formatInTz } from '../core/time.js';
@@ -68,11 +69,11 @@ export interface Buyer {
   email: string;
 }
 
-export function cleanBuyer(b: Record<string, any>): Buyer {
+export function cleanBuyer(b: Record<string, any>, english = false): Buyer {
   const name = String(b.name ?? '').trim().slice(0, 200);
   const email = normalizeEmail(b.email);
-  if (!name) throw bad('Bitte deinen Namen angeben');
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 200) throw bad('Bitte eine gültige E-Mail-Adresse angeben');
+  if (!name) throw bad(english ? 'Enter your name' : 'Bitte deinen Namen angeben');
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 200) throw bad(english ? 'Enter a valid email address' : 'Bitte eine gültige E-Mail-Adresse angeben');
   return { name, email };
 }
 
@@ -106,22 +107,23 @@ export const ticketUrl = (app: App, tok: string) => `${app.baseUrl()}/book/event
  * sold out or over its per-order limit. Free orders are valid at once; paid ones are held until the payment arrives.
  */
 export function placeOrder(app: App, ev: TicketEventRow, body: Record<string, any>, buyer: Buyer): OrderRow {
-  if (!ev.active) throw new HttpError(409, 'Für dieses Event gibt es keine Tickets mehr');
-  const picks = cleanPicks(body);
+  const en = locationEnglish(app, ev.location_id);
+  if (!ev.active) throw new HttpError(409, (en ? 'Tickets are no longer available for this event' : 'Für dieses Event gibt es keine Tickets mehr'));
+  const picks = cleanPicks(body, en);
   return app.db.tx(() => {
     const at = new Date();
     const types = new Map(typesWithState(app, ev, at).map((t) => [t.id, t]));
     let total = 0;
     for (const p of picks) {
       const t = types.get(p.type_id);
-      if (!t) throw bad('Unbekannte Ticketart');
-      if (t.state !== 'on_sale') throw new HttpError(409, `„${t.name}“: ${t.state_label}`);
-      if (t.left !== null && p.qty > t.left) throw new HttpError(409, `„${t.name}“: nur noch ${t.left} verfügbar`);
-      if (p.qty > t.max_pick) throw new HttpError(409, `„${t.name}“: höchstens ${t.max_pick} je Bestellung`);
+      if (!t) throw bad((en ? 'Unknown ticket type' : 'Unbekannte Ticketart'));
+      if (t.state !== 'on_sale') throw new HttpError(409, `${en ? `“${t.name}”` : `„${t.name}“`}: ${en ? ({not_yet: 'Sales have not started', ended: 'Sales ended', sold_out: 'Sold out', inactive: 'Not on sale'} as Record<string,string>)[t.state] : t.state_label}`);
+      if (t.left !== null && p.qty > t.left) throw new HttpError(409, en ? `“${t.name}”: only ${t.left} available` : `„${t.name}“: nur noch ${t.left} verfügbar`);
+      if (p.qty > t.max_pick) throw new HttpError(409, en ? `“${t.name}”: maximum ${t.max_pick} per order` : `„${t.name}“: höchstens ${t.max_pick} je Bestellung`);
       total += p.qty * t.price_cents;
     }
-    if (total > 0 && total < MIN_CENTS) throw bad('Der Betrag ist zu klein für eine Online-Zahlung');
-    if (total > 0 && !(app.services.payRegistry?.ready(ev.location_id)?.length > 0)) throw new HttpError(409, 'Die Online-Zahlung ist für dieses Event noch nicht eingerichtet (Einstellungen → Stripe & Zahlungen)');
+    if (total > 0 && total < MIN_CENTS) throw bad((en ? 'The amount is too small for online payment' : 'Der Betrag ist zu klein für eine Online-Zahlung'));
+    if (total > 0 && !(app.services.payRegistry?.ready(ev.location_id)?.length > 0)) throw new HttpError(409, (en ? 'Online payment is not set up for this event' : 'Die Online-Zahlung ist für dieses Event noch nicht eingerichtet (Einstellungen → Stripe & Zahlungen)'));
     const [first, ...rest] = buyer.name.split(/\s+/);
     const contact = upsertContact(app, ev.location_id, { first_name: first, last_name: rest.join(' '), email: buyer.email }, { source: `Event-Tickets: ${ev.name}`, publicInput: true }).contact;
     const t0 = now();
@@ -219,9 +221,10 @@ export async function settleOrder(app: App, s: PaySession, received: number) {
   if (!o || o.status === 'paid' || o.status === 'refunded') return;
   const ev = eventOf(app, o.location_id, o.event_id);
   if (!ev) return;
-  const money = (c: number) => centsToMoney(c, o.currency);
+  const en = locationEnglish(app, o.location_id);
+  const money = (c: number) => locationMoney(app, o.location_id, c, o.currency);
   if (received + s.gift_cents < o.total_cents) {
-    void notifyTeam(app, o.location_id, `Tickets „${ev.name}“: Betrag passt nicht`, `Für die Bestellung von ${o.name} <${o.email}> kamen ${money(received + s.gift_cents)} statt ${money(o.total_cents)} an. Bitte prüfen.`).catch(() => undefined);
+    void notifyTeam(app, o.location_id, en ? `Tickets “${ev.name}”: amount mismatch` : `Tickets „${ev.name}“: Betrag passt nicht`, en ? `Order from ${o.name} <${o.email}> received ${money(received + s.gift_cents)} instead of ${money(o.total_cents)}. Please check.` : `Für die Bestellung von ${o.name} <${o.email}> kamen ${money(received + s.gift_cents)} statt ${money(o.total_cents)} an. Bitte prüfen.`).catch(() => undefined);
     return;
   }
   const ok = app.db.tx(() => {
@@ -240,11 +243,11 @@ export async function settleOrder(app: App, s: PaySession, received: number) {
   });
   if (!ok) {
     app.db.run(`UPDATE tix_orders SET status = 'refunded', pay_session_id = ?, updated_at = ? WHERE id = ?`, s.id, now(), o.id);
-    let how = 'automatisch erstattet';
+    let how = en ? 'refunded automatically' : 'automatisch erstattet';
     await Promise.resolve(app.services.payRegistry?.refundAll(s.id)).catch((e: Error) => {
-      how = `NICHT automatisch erstattet (${e.message}) – bitte von Hand erstatten`;
+      how = en ? `NOT refunded automatically (${e.message}) – please refund manually` : `NICHT automatisch erstattet (${e.message}) – bitte von Hand erstatten`;
     });
-    void notifyTeam(app, o.location_id, `Tickets „${ev.name}“: Zahlung nach Ablauf`, `${o.name} <${o.email}> hat nach Ablauf der Reservierung bezahlt (${money(o.total_cents)}), die Tickets waren inzwischen vergeben. Der Betrag wurde ${how}.`).catch(() => undefined);
+    void notifyTeam(app, o.location_id, en ? `Tickets “${ev.name}”: late payment` : `Tickets „${ev.name}“: Zahlung nach Ablauf`, en ? `${o.name} <${o.email}> paid ${money(o.total_cents)} after the reservation expired and the tickets were no longer available. The payment was ${how}.` : `${o.name} <${o.email}> hat nach Ablauf der Reservierung bezahlt (${money(o.total_cents)}), die Tickets waren inzwischen vergeben. Der Betrag wurde ${how}.`).catch(() => undefined);
     return;
   }
   const via = app.services.payRegistry?.label(s.provider) ?? s.provider;
@@ -255,7 +258,7 @@ export async function settleOrder(app: App, s: PaySession, received: number) {
     app.db.run('UPDATE tix_orders SET invoice_id = ? WHERE id = ?', inv, o.id);
   } catch (e) {
     console.error('[tickets] invoice', (e as Error).message);
-    void notifyTeam(app, o.location_id, `Tickets „${ev.name}“: Rechnung nicht erstellt`, `Die Bestellung von ${o.name} ist bezahlt, die Rechnung konnte nicht erstellt werden: ${(e as Error).message}`).catch(() => undefined);
+    void notifyTeam(app, o.location_id, en ? `Tickets “${ev.name}”: invoice not created` : `Tickets „${ev.name}“: Rechnung nicht erstellt`, en ? `The order from ${o.name} is paid, but the invoice could not be created: ${(e as Error).message}` : `Die Bestellung von ${o.name} ist bezahlt, die Rechnung konnte nicht erstellt werden: ${(e as Error).message}`).catch(() => undefined);
   }
   afterConfirmed(app, ev, { ...o, status: 'paid' });
 }
@@ -264,9 +267,10 @@ function paidInvoice(app: App, ev: TicketEventRow, o: OrderRow, via: string): st
   const s = app.location(o.location_id)?.settings.invoices ?? {};
   const rate = ev.tax_rate ?? (s.small_business ? 0 : Number(s.tax_rate ?? 19));
   const tz = app.location(o.location_id)?.timezone || 'Europe/Berlin';
-  const when = formatInTz(ev.starts_at, tz);
-  const items = linesOf(app, o).flatMap((l) => itemsForGross({ name: `Ticket ${l.name} – ${ev.name}`, description: `${l.qty} × ${centsToMoney(l.unit, o.currency)} · Event am ${when}` }, l.qty * l.unit, rate));
-  return createInvoice(app, o.location_id, { kind: 'invoice', contact_id: o.contact_id, title: `Tickets: ${ev.name}`, items, currency: o.currency, notes: `Online bezahlt über ${via}. Deine Tickets: ${orderUrl(app, o)}` }).id;
+  const en = locationEnglish(app, o.location_id);
+  const when = en ? new Intl.DateTimeFormat('en-US', { timeZone: tz, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(ev.starts_at)) : formatInTz(ev.starts_at, tz);
+  const items = linesOf(app, o).flatMap((l) => itemsForGross({ name: `Ticket ${l.name} – ${ev.name}`, description: `${l.qty} × ${locationMoney(app, o.location_id, l.unit, o.currency)} · ${en ? 'Event on' : 'Event am'} ${when}` }, l.qty * l.unit, rate));
+  return createInvoice(app, o.location_id, { kind: 'invoice', contact_id: o.contact_id, title: `Tickets: ${ev.name}`, items, currency: o.currency, notes: en ? `Paid online via ${via}. Your tickets: ${orderUrl(app, o)}` : `Online bezahlt über ${via}. Deine Tickets: ${orderUrl(app, o)}` }).id;
 }
 
 /** Confirmation: activity on the contact and an e-mail with the link to the tickets (each with its own QR code). */
@@ -277,8 +281,10 @@ export function afterConfirmed(app: App, ev: TicketEventRow, o: OrderRow) {
   app.events.emit(o.location_id, 'tickets.ordered', { contactId: o.contact_id ?? undefined, eventId: ev.id, orderId: o.id, count: tickets.length, amount_cents: o.total_cents, currency: o.currency });
   if (!o.contact_id) return;
   const list = tickets.map((t) => `- ${t.type_name}: ${ticketUrl(app, t.token)} (Code ${t.code})`).join('\n');
-  const body = `Hallo ${o.name.split(/\s+/)[0]},\n\ndeine Tickets für „${ev.name}“ am ${formatInTz(ev.starts_at, tz)} Uhr${ev.venue ? ` (${ev.venue})` : ''}:\n\n${list}\n\nAlle Tickets mit QR-Code: ${orderUrl(app, o)}\nZeig beim Einlass den QR-Code oder den Code.\n\nViele Grüße\n${app.location(o.location_id)?.name ?? ''}`;
-  void sendToContact(app, o.location_id, { contactId: o.contact_id, channel: 'email', subject: `Deine Tickets: ${ev.name}`, body, source: 'Event-Tickets', purpose: 'transactional', ignoreDnd: true }).catch((e) => console.error('[tickets] mail', (e as Error).message));
+  const en = locationEnglish(app, o.location_id);
+  const when = en ? new Intl.DateTimeFormat('en-US', { timeZone: tz, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(ev.starts_at)) : `${formatInTz(ev.starts_at, tz)} Uhr`;
+  const body = en ? `Hello ${o.name.split(/\s+/)[0]},\n\nYour tickets for “${ev.name}” on ${when}${ev.venue ? ` (${ev.venue})` : ''}:\n\n${list}\n\nAll tickets with QR codes: ${orderUrl(app, o)}\nShow the QR code or code at entry.\n\nBest regards,\n${app.location(o.location_id)?.name ?? ''}` : `Hallo ${o.name.split(/\s+/)[0]},\n\ndeine Tickets für „${ev.name}“ am ${formatInTz(ev.starts_at, tz)} Uhr${ev.venue ? ` (${ev.venue})` : ''}:\n\n${list}\n\nAlle Tickets mit QR-Code: ${orderUrl(app, o)}\nZeig beim Einlass den QR-Code oder den Code.\n\nViele Grüße\n${app.location(o.location_id)?.name ?? ''}`;
+  void sendToContact(app, o.location_id, { contactId: o.contact_id, channel: 'email', subject: `${en ? 'Your tickets' : 'Deine Tickets'}: ${ev.name}`, body, source: 'Event-Tickets', purpose: 'transactional', ignoreDnd: true }).catch((e) => console.error('[tickets] mail', (e as Error).message));
 }
 
 /** Code (10 characters), full token or ticket link → the ticket of this sub-account. */

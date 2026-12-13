@@ -167,24 +167,26 @@ export function quoteContractText(q: {
   selection: Selection;
   totals: SalesTotals;
   deposit?: { label: string; total_cents: number } | null;
+  english?: boolean;
 }): string {
-  const money = (c: number) => centsToMoney(c, q.currency);
+  const en = !!q.english;
+  const money = (c: number) => en ? new Intl.NumberFormat('en-US', { style: 'currency', currency: q.currency }).format(c / 100) : centsToMoney(c, q.currency);
   const option = q.doc.options.find((o) => o.id === q.selection.option_id);
   const lines = selectedItems(q.doc, q.selection).map((l) => {
     const a = lineAmounts(l);
-    const qty = String(l.qty).replace('.', ',');
-    const off = a.discount_cents ? `, Rabatt ${money(a.discount_cents)}` : '';
+    const qty = en ? String(l.qty) : String(l.qty).replace('.', ',');
+    const off = a.discount_cents ? `, ${en ? 'discount' : 'Rabatt'} ${money(a.discount_cents)}` : '';
     return `- ${l.name}: ${qty} × ${money(l.price_cents)}${off} = ${money(a.net_cents)}`;
   });
-  const out = [`# Angebot ${q.number}`, '', `**${q.title || 'Angebot'}**`, `Für: ${q.customer}`, `Von: ${q.seller}`];
-  if (q.valid_until) out.push(`Gültig bis: ${deYmd(q.valid_until)}`);
+  const out = [`# ${en ? 'Quote' : 'Angebot'} ${q.number}`, '', `**${q.title || (en ? 'Quote' : 'Angebot')}**`, `${en ? 'For' : 'Für'}: ${q.customer}`, `${en ? 'From' : 'Von'}: ${q.seller}`];
+  if (q.valid_until) out.push(`${en ? 'Valid through' : 'Gültig bis'}: ${en ? `${q.valid_until.slice(5, 7)}/${q.valid_until.slice(8, 10)}/${q.valid_until.slice(0, 4)}` : deYmd(q.valid_until)}`);
   if (q.intro.trim()) out.push('', q.intro.trim());
-  if (option) out.push('', `## Gewählte Variante: ${option.name}`, ...(option.description ? [option.description] : []));
-  out.push('', '## Positionen', ...lines, '', `Summe netto: ${money(q.totals.subtotal_cents)}`);
-  for (const g of q.totals.groups) if (g.rate > 0) out.push(`Umsatzsteuer ${String(g.rate).replace('.', ',')} %: ${money(g.tax_cents)}`);
-  out.push(`**Gesamtbetrag: ${money(q.totals.total_cents)}**`);
-  if (q.deposit) out.push('', `Bei Annahme fällig: ${q.deposit.label} – ${money(q.deposit.total_cents)}`);
-  if (q.terms.trim()) out.push('', '## Bedingungen', q.terms.trim());
-  out.push('', 'Mit meiner elektronischen Unterschrift nehme ich dieses Angebot verbindlich an.');
+  if (option) out.push('', `## ${en ? 'Selected option' : 'Gewählte Variante'}: ${option.name}`, ...(option.description ? [option.description] : []));
+  out.push('', en ? '## Items' : '## Positionen', ...lines, '', `${en ? 'Subtotal' : 'Summe netto'}: ${money(q.totals.subtotal_cents)}`);
+  for (const g of q.totals.groups) if (g.rate > 0) out.push(`${en ? 'Sales tax' : 'Umsatzsteuer'} ${en ? String(g.rate) : String(g.rate).replace('.', ',')} %: ${money(g.tax_cents)}`);
+  out.push(`**${en ? 'Total' : 'Gesamtbetrag'}: ${money(q.totals.total_cents)}**`);
+  if (q.deposit) out.push('', `${en ? 'Due upon acceptance' : 'Bei Annahme fällig'}: ${q.deposit.label} – ${money(q.deposit.total_cents)}`);
+  if (q.terms.trim()) out.push('', en ? '## Terms' : '## Bedingungen', q.terms.trim());
+  out.push('', en ? 'I accept this quote with my electronic signature.' : 'Mit meiner elektronischen Unterschrift nehme ich dieses Angebot verbindlich an.');
   return out.join('\n');
 }

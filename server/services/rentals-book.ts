@@ -1,3 +1,4 @@
+import { locationEnglish, locationMoney } from './location-money.js';
 import type { App } from '../core/app.js';
 import { HttpError, bad } from '../core/http.js';
 import { addDaysYmd, ymdInTz } from '../core/time.js';
@@ -110,23 +111,24 @@ export interface Quote extends Price {
 
 /** Range, length rules, horizon, free units and price of a request – without writing anything. */
 export function quote(app: App, r: RentalRow, cal: CalendarRow, input: { from?: unknown; to?: unknown; days?: unknown; qty?: unknown }, except = ''): Quote {
+  const en = locationEnglish(app, r.location_id);
   let range: Range;
   try {
-    range = rangeOf(r.unit, input);
+    range = rangeOf(r.unit, input, en);
   } catch (e) {
     throw bad((e as Error).message);
   }
   const qty = input.qty === undefined || input.qty === '' ? 1 : Number(input.qty);
-  if (!Number.isInteger(qty) || qty < 1) throw bad('Ungültige Anzahl');
+  if (!Number.isInteger(qty) || qty < 1) throw bad((en ? 'Invalid quantity' : 'Ungültige Anzahl'));
   const w = bookableWindow(cal);
   const free = freeOver(r.quantity, takenIn(app, r, cal, range.from, range.to, except), range.from, range.to);
-  let problem = unitsProblem(r, range.units);
-  if (!problem && range.from < w.today) problem = 'Dieser Zeitraum liegt in der Vergangenheit';
-  if (!problem && range.from > w.last) problem = 'So weit im Voraus kann man noch nicht buchen';
-  if (!problem && qty > r.quantity) problem = `Es gibt nur ${r.quantity} Stück`;
-  if (!problem && free < qty) problem = free ? `In diesem Zeitraum ${free === 1 ? 'ist nur noch 1 frei' : `sind nur noch ${free} frei`}` : 'In diesem Zeitraum ist nichts mehr frei';
+  let problem = unitsProblem(r, range.units, en);
+  if (!problem && range.from < w.today) problem = (en ? 'These dates are in the past' : 'Dieser Zeitraum liegt in der Vergangenheit');
+  if (!problem && range.from > w.last) problem = (en ? 'These dates are too far in advance' : 'So weit im Voraus kann man noch nicht buchen');
+  if (!problem && qty > r.quantity) problem = en ? `Only ${r.quantity} available` : `Es gibt nur ${r.quantity} Stück`;
+  if (!problem && free < qty) problem = en ? (free ? `Only ${free} available for these dates` : 'None available for these dates') : free ? `In diesem Zeitraum ${free === 1 ? 'ist nur noch 1 frei' : `sind nur noch ${free} frei`}` : 'In diesem Zeitraum ist nichts mehr frei';
   const times = stayTimes(r, range, cal.timezone);
-  return { ok: !problem, ...(problem ? { problem } : {}), from: range.from, to: range.to, until: r.unit === 'night' ? range.to : addDaysYmd(range.to, -1), free, text: rangeText(r.unit, range), currency: r.currency, ...times, ...priceOf(r, range.units, qty) };
+  return { ok: !problem, ...(problem ? { problem } : {}), from: range.from, to: range.to, until: r.unit === 'night' ? range.to : addDaysYmd(range.to, -1), free, text: rangeText(r.unit, range, en), currency: r.currency, ...times, ...priceOf(r, range.units, qty) };
 }
 
 export interface RentalForm {
@@ -157,7 +159,7 @@ export type RentalResult =
   | { status: 'payment_required'; booking: BookingOut; checkout_url: string; expires_at: string; due_cents: number; currency: string };
 
 export type BookingOut = ReturnType<typeof bookingOut>;
-export const bookingOut = (b: BookingRow, r: Pick<RentalRow, 'unit'>) => ({
+export const bookingOut = (b: BookingRow, r: Pick<RentalRow, 'unit'>, english = false) => ({
   id: b.id,
   rental_id: b.rental_id,
   appointment_id: b.appointment_id,
@@ -168,7 +170,7 @@ export const bookingOut = (b: BookingRow, r: Pick<RentalRow, 'unit'>) => ({
   to_date: b.to_date,
   units: b.units,
   qty: b.qty,
-  text: rangeText(r.unit as Unit, { from: b.from_date, to: b.to_date, units: b.units }),
+  text: rangeText(r.unit as Unit, { from: b.from_date, to: b.to_date, units: b.units }, english),
   rent_cents: b.rent_cents,
   deposit_cents: b.deposit_cents,
   total_cents: b.total_cents,
@@ -181,17 +183,18 @@ export const bookingOut = (b: BookingRow, r: Pick<RentalRow, 'unit'>) => ({
 });
 
 function cleanContact(app: App, locationId: string, f: RentalForm, o: RentalOpts) {
+  const en = locationEnglish(app, locationId);
   if (o.staff && f.contact_id) {
     const c = getContact(app, locationId, String(f.contact_id));
-    if (!c) throw bad('Kontakt nicht gefunden');
-    if (!c.email) throw bad('Der Kontakt hat keine E-Mail-Adresse');
+    if (!c) throw bad((en ? 'Contact not found' : 'Kontakt nicht gefunden'));
+    if (!c.email) throw bad((en ? 'The contact has no email address' : 'Der Kontakt hat keine E-Mail-Adresse'));
     return { id: c.id, first_name: c.first_name ?? '', last_name: c.last_name ?? '', email: c.email, phone: c.phone ?? '' };
   }
   const email = normalizeEmail(f.email);
-  if (!email || !EMAIL.test(email)) throw bad('Bitte eine gültige E-Mail-Adresse angeben');
+  if (!email || !EMAIL.test(email)) throw bad((en ? 'Enter a valid email address' : 'Bitte eine gültige E-Mail-Adresse angeben'));
   const first = String(f.first_name ?? '').trim().slice(0, 100);
-  if (!first && !o.staff) throw bad('Bitte den Vornamen angeben');
-  if (!o.staff && f.consent !== true) throw bad('Bitte der Speicherung deiner Angaben zustimmen');
+  if (!first && !o.staff) throw bad((en ? 'Enter your first name' : 'Bitte den Vornamen angeben'));
+  if (!o.staff && f.consent !== true) throw bad((en ? 'Agree to the storage of your details' : 'Bitte der Speicherung deiner Angaben zustimmen'));
   return { first_name: first, last_name: String(f.last_name ?? '').trim().slice(0, 100), email, phone: String(f.phone ?? '').trim().slice(0, 40) };
 }
 
@@ -216,7 +219,8 @@ function writeAppointment(app: App, r: RentalRow, cal: CalendarRow, b: Pick<Book
 
 /** The one entry for booking an item: checks, holds for payment when needed, otherwise confirms right away. */
 export function bookRental(app: App, r: RentalRow, cal: CalendarRow, f: RentalForm, o: RentalOpts = {}): RentalResult {
-  if (!cal.active) throw new HttpError(409, 'Dieses Angebot ist gerade nicht buchbar');
+  const en = locationEnglish(app, r.location_id);
+  if (!cal.active) throw new HttpError(409, (en ? 'This rental is not available to book' : 'Dieses Angebot ist gerade nicht buchbar'));
   const contact = cleanContact(app, r.location_id, f, o);
   const notes = String(f.notes ?? '').trim().slice(0, 3000);
   const source = o.source ?? (o.staff ? 'manuell' : 'Buchungsseite');
@@ -227,8 +231,8 @@ export function bookRental(app: App, r: RentalRow, cal: CalendarRow, f: RentalFo
     if (!q.ok) throw new HttpError(409, q.problem!);
     const needsPay = q.total_cents > 0 && o.payment !== 'waive';
     if (needsPay) {
-      if (!registry || !registry.ready(r.location_id).length) throw new HttpError(409, 'Die Online-Zahlung ist noch nicht eingerichtet (Einstellungen → Stripe & Zahlungen)');
-      if (q.total_cents < 50) throw new HttpError(409, 'Der Betrag ist zu klein für eine Online-Zahlung');
+      if (!registry || !registry.ready(r.location_id).length) throw new HttpError(409, (en ? 'Online payment is not set up' : 'Die Online-Zahlung ist noch nicht eingerichtet (Einstellungen → Stripe & Zahlungen)'));
+      if (q.total_cents < 50) throw new HttpError(409, (en ? 'The amount is too small for online payment' : 'Der Betrag ist zu klein für eine Online-Zahlung'));
     }
     const row: BookingRow = {
       id: id(),
@@ -263,12 +267,12 @@ export function bookRental(app: App, r: RentalRow, cal: CalendarRow, f: RentalFo
   });
   if (out.begun) {
     const appt = out.begun.finish();
-    return { status: 'confirmed', booking: bookingOut(getBooking(app, out.row.id)!, r), appointment: appt, manage_url: `${app.baseUrl()}/book/manage/${appt.manage_token}`, ics_url: `/book/ics/${appt.manage_token}` };
+    return { status: 'confirmed', booking: bookingOut(getBooking(app, out.row.id)!, r, locationEnglish(app, r.location_id)), appointment: appt, manage_url: `${app.baseUrl()}/book/manage/${appt.manage_token}`, ics_url: `/book/ics/${appt.manage_token}` };
   }
   // Paid first: the pay page of the registry (Stripe, PayPal, Mollie, gift card – whatever the sub-account has set up).
   const b = out.row;
   const label = `${cal.name}${b.qty > 1 ? ` ×${b.qty}` : ''}`;
-  const lines = [{ name: label.slice(0, 250), qty: 1, unit_cents: b.rent_cents }, ...(b.deposit_cents ? [{ name: 'Kaution', qty: 1, unit_cents: b.deposit_cents }] : [])].filter((l) => l.unit_cents > 0);
+  const lines = [{ name: label.slice(0, 250), qty: 1, unit_cents: b.rent_cents }, ...(b.deposit_cents ? [{ name: en ? 'Deposit' : 'Kaution', qty: 1, unit_cents: b.deposit_cents }] : [])].filter((l) => l.unit_cents > 0);
   try {
     const s = registry.start({
       locationId: r.location_id,
@@ -276,7 +280,7 @@ export function bookRental(app: App, r: RentalRow, cal: CalendarRow, f: RentalFo
       refId: b.id,
       amountCents: b.total_cents,
       currency: b.currency,
-      description: `${label} · ${rangeText(r.unit, { from: b.from_date, to: b.to_date, units: b.units })}`.slice(0, 200),
+      description: `${label} · ${rangeText(r.unit, { from: b.from_date, to: b.to_date, units: b.units }, en)}`.slice(0, 200),
       email: contact.email,
       name: [contact.first_name, contact.last_name].filter(Boolean).join(' '),
       lines,
@@ -284,7 +288,7 @@ export function bookRental(app: App, r: RentalRow, cal: CalendarRow, f: RentalFo
       cancelUrl: `${app.baseUrl()}/book/r/paid/${b.token}?cancelled=1`,
     });
     app.db.run('UPDATE rental_bookings SET pay_session_id = ? WHERE id = ?', s.id, b.id);
-    return { status: 'payment_required', booking: bookingOut(getBooking(app, b.id)!, r), checkout_url: registry.pageUrl(s), expires_at: b.expires_at!, due_cents: b.total_cents, currency: b.currency };
+    return { status: 'payment_required', booking: bookingOut(getBooking(app, b.id)!, r, locationEnglish(app, r.location_id)), checkout_url: registry.pageUrl(s), expires_at: b.expires_at!, due_cents: b.total_cents, currency: b.currency };
   } catch (e) {
     app.db.run(`UPDATE rental_bookings SET status = 'cancelled' WHERE id = ?`, b.id);
     throw e;
@@ -318,7 +322,9 @@ export async function settleRental(app: App, bookingId: string): Promise<Booking
   if (res.refund) {
     if (b0.pay_session_id) await app.services.payRegistry?.refundAll(b0.pay_session_id).catch((e: Error) => console.error('[rentals] refund', e.message));
     const c = JSON.parse(b0.contact || '{}');
-    track(app, notifyTeam(app, r.location_id, `Zahlung ohne freien Zeitraum erstattet: ${cal.name}`, `${c.email ?? ''} hat nach Ablauf der Reservierung bezahlt, ${rangeText(r.unit, { from: b0.from_date, to: b0.to_date, units: b0.units })} war inzwischen vergeben. Die Zahlung wurde erstattet – bitte bei der Zahlungsart prüfen.`).then(() => undefined));
+    const en = locationEnglish(app, r.location_id);
+    const dates = rangeText(r.unit, { from: b0.from_date, to: b0.to_date, units: b0.units }, en);
+    track(app, notifyTeam(app, r.location_id, en ? `Payment refunded because dates were unavailable: ${cal.name}` : `Zahlung ohne freien Zeitraum erstattet: ${cal.name}`, en ? `${c.email ?? ''} paid after the reservation expired; ${dates} was no longer available. The payment was refunded; please check the payment provider.` : `${c.email ?? ''} hat nach Ablauf der Reservierung bezahlt, ${dates} war inzwischen vergeben. Die Zahlung wurde erstattet – bitte bei der Zahlungsart prüfen.`).then(() => undefined));
   }
   res.begun?.finish();
   return getBooking(app, bookingId);
@@ -329,12 +335,13 @@ function paidInvoice(app: App, r: RentalRow, cal: CalendarRow, b: BookingRow, co
   try {
     const s = app.location(r.location_id)?.settings.invoices ?? {};
     const rate = s.small_business ? 0 : Number(s.tax_rate ?? 19);
-    const when = rangeText(r.unit, { from: b.from_date, to: b.to_date, units: b.units });
+    const en = locationEnglish(app, r.location_id);
+    const when = rangeText(r.unit, { from: b.from_date, to: b.to_date, units: b.units }, en);
     const items = [
       ...(b.rent_cents > 0 ? itemsForGross({ name: `${cal.name}${b.qty > 1 ? ` ×${b.qty}` : ''}`, description: when }, b.rent_cents, rate) : []),
-      ...(b.deposit_cents > 0 ? [{ name: 'Kaution', description: 'Wird nach der Rückgabe erstattet', qty: 1, price_cents: b.deposit_cents, tax_rate: 0 }] : []),
+      ...(b.deposit_cents > 0 ? [{ name: en ? 'Deposit' : 'Kaution', description: en ? 'Refunded after return' : 'Wird nach der Rückgabe erstattet', qty: 1, price_cents: b.deposit_cents, tax_rate: 0 }] : []),
     ];
-    const inv = createInvoice(app, r.location_id, { kind: 'invoice', contact_id: contactId, title: `Vermietung: ${cal.name}`, items, currency: b.currency, notes: `Online bezahlt.${b.deposit_cents ? ` Darin enthalten: Kaution ${centsToMoney(b.deposit_cents, b.currency)}.` : ''}` });
+    const inv = createInvoice(app, r.location_id, { kind: 'invoice', contact_id: contactId, title: `${en ? 'Rental' : 'Vermietung'}: ${cal.name}`, items, currency: b.currency, notes: en ? `Paid online.${b.deposit_cents ? ` Includes deposit ${locationMoney(app, r.location_id, b.deposit_cents, b.currency)}.` : ''}` : `Online bezahlt.${b.deposit_cents ? ` Darin enthalten: Kaution ${centsToMoney(b.deposit_cents, b.currency)}.` : ''}` });
     markInvoicePaid(app, r.location_id, inv.id, 'Online (Vermietung)');
     return inv;
   } catch (e) {

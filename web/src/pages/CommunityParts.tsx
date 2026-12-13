@@ -138,4 +138,4 @@ export const toLocalInput = (iso?: string | null) => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 export const fromLocalInput = (v: string) => (v ? new Date(v).toISOString() : '');
-export const euro = (cents: number, cur = 'EUR') => fmtMoney(cents, cur);
+export const euro = (cents: number, cur?: string) => fmtMoney(cents, cur);

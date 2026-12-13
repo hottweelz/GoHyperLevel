@@ -1,3 +1,4 @@
+import { locationEnglish } from '../services/location-money.js';
 import type { App, Module } from '../core/app.js';
 import { parseJson } from '../core/db.js';
 import { HttpError, bad, notFound, str, type Ctx } from '../core/http.js';
@@ -66,11 +67,13 @@ function calOf(app: App, locationId: string, calendarId: unknown): CalendarRow {
 /** The contact's e-mail when staff moved an appointment by hand (the reschedule logic sends the same one itself). */
 async function tellMoved(app: App, a: any, cal: CalendarRow) {
   if (!a.contact_id) return false;
+  const en = locationEnglish(app, a.location_id);
+  const when = en ? new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: cal.timezone }).format(new Date(a.start_at)) : formatInTz(a.start_at, cal.timezone);
   const r = await sendToContact(app, a.location_id, {
     contactId: a.contact_id,
     channel: 'email',
-    subject: `Termin verschoben: ${cal.name}`,
-    body: `Hallo,\n\ndein Termin findet jetzt am ${formatInTz(a.start_at, cal.timezone)} (${cal.timezone}) statt.${a.meeting_url ? `\nLink: ${a.meeting_url}` : ''}\n\nTermin verwalten: ${app.baseUrl()}/book/manage/${a.manage_token}`,
+    subject: en ? `Appointment rescheduled: ${cal.name}` : `Termin verschoben: ${cal.name}`,
+    body: en ? `Hello,\n\nYour appointment is now scheduled for ${when} (${cal.timezone}).${a.meeting_url ? `\nLink: ${a.meeting_url}` : ''}\n\nManage your appointment: ${app.baseUrl()}/book/manage/${a.manage_token}` : `Hallo,\n\ndein Termin findet jetzt am ${when} (${cal.timezone}) statt.${a.meeting_url ? `\nLink: ${a.meeting_url}` : ''}\n\nTermin verwalten: ${app.baseUrl()}/book/manage/${a.manage_token}`,
     source: 'Terminbestätigung',
     ignoreDnd: true,
   }).catch(() => null);

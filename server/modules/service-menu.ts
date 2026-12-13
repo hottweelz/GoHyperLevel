@@ -1,3 +1,4 @@
+import { locationCurrency, locationEnglish } from '../services/location-money.js';
 import type { App, Module } from '../core/app.js';
 import { HttpError, bad, html, notFound, num, str } from '../core/http.js';
 import { jsonForScript, messagePage, noscriptNotice, publicPage } from '../core/page.js';
@@ -289,28 +290,29 @@ export const serviceMenuModule: Module = {
 </div></div>
 <script>
 (function(){
-  var SLUG=${jsonForScript(m.slug)},S={},data=null,el=document.getElementById('steps'),err=document.getElementById('err');
+  var LOCALE=${jsonForScript(locationEnglish(app, m.location_id) ? 'en-US' : 'de-DE')}, CURRENCY=${jsonForScript(locationCurrency(app, m.location_id))}, SLUG=${jsonForScript(m.slug)},S={},data=null,el=document.getElementById('steps'),err=document.getElementById('err');
+  function t(de,en){return LOCALE==='en-US'?en:de}
   function h(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
-  function money(c,cur){return (c/100).toLocaleString('de-DE',{style:'currency',currency:cur||'EUR'})}
+  function money(c,cur){return (c/100).toLocaleString(LOCALE,{style:'currency',currency:cur||CURRENCY})}
   function api(p,o){return fetch('/api/public/service-menus/'+SLUG+p,o).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||'Fehler');return j})})}
-  function back(to){return '<p><button type="button" class="btn secondary" data-back="'+to+'">← Zurück</button></p>'}
+  function back(to){return '<p><button type="button" class="btn secondary" data-back="'+to+'">'+t('← Zurück','← Back')+'</button></p>'}
   function wire(){el.querySelectorAll('[data-back]').forEach(function(b){b.onclick=function(){render(b.getAttribute('data-back'))}})}
-  function fmtT(iso,tz){return new Date(iso).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit',timeZone:tz})}
-  function fmtD(ymd){var p=ymd.split('-');return new Date(Date.UTC(+p[0],+p[1]-1,+p[2],12)).toLocaleDateString('de-DE',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'})}
+  function fmtT(iso,tz){return new Date(iso).toLocaleTimeString(LOCALE,{hour:'2-digit',minute:'2-digit',timeZone:tz})}
+  function fmtD(ymd){var p=ymd.split('-');return new Date(Date.UTC(+p[0],+p[1]-1,+p[2],12)).toLocaleDateString(LOCALE,{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'})}
   function render(step){err.textContent='';
     if(step==='service'){var out='';data.categories.forEach(function(c){out+='<h2>'+h(c.name)+'</h2>';c.services.forEach(function(s){
       out+='<button type="button" class="svc" data-svc="'+h(s.id)+'" style="display:block;width:100%;text-align:left;margin:8px 0;padding:12px;border:1px solid var(--line);border-radius:10px;background:transparent;color:inherit;cursor:pointer"><strong>'+h(s.name)+'</strong><span style="float:right">'+(s.price_cents?money(s.price_cents,s.currency):'')+'</span><br><span class="muted">'+s.duration+' Min.'+(s.description?' · '+h(s.description):'')+'</span></button>'})});
-      el.innerHTML=out||'<p class="muted">Gerade sind keine Leistungen buchbar.</p>';
+      el.innerHTML=out||'<p class="muted">'+t('Gerade sind keine Leistungen buchbar.','No services are available to book.')+'</p>';
       el.querySelectorAll('[data-svc]').forEach(function(b){b.onclick=function(){data.categories.forEach(function(c){c.services.forEach(function(s){if(s.id===b.getAttribute('data-svc'))S.svc=s})});S.host='';render(S.svc.team.length>1?'staff':'slot')}});return}
-    if(step==='staff'){var o='<h2>'+h(S.svc.name)+': Wer soll es sein?</h2><fieldset style="border:0;padding:0"><legend class="muted">Person wählen</legend><label class="check"><input type="radio" name="host" value="" checked> Egal – nächste freie Person</label>';
+    if(step==='staff'){var o='<h2>'+h(S.svc.name)+': '+t('Wer soll es sein?','Choose a provider')+'</h2><fieldset style="border:0;padding:0"><legend class="muted">'+t('Person wählen','Choose a person')+'</legend><label class="check"><input type="radio" name="host" value="" checked> '+t('Egal – nächste freie Person','Any available person')+'</label>';
       S.svc.team.forEach(function(p){o+='<label class="check"><input type="radio" name="host" value="'+h(p.id)+'"> '+h(p.name)+'</label>'});
-      el.innerHTML=o+'</fieldset><p><button type="button" id="next">Weiter</button></p>'+back('service');wire();
+      el.innerHTML=o+'</fieldset><p><button type="button" id="next">'+t('Weiter','Continue')+'</button></p>'+back('service');wire();
       document.getElementById('next').onclick=function(){var c=el.querySelector('input[name=host]:checked');S.host=c?c.value:'';render('slot')};return}
-    if(step==='slot'){el.innerHTML='<h2>'+h(S.svc.name)+': Termin wählen</h2><p class="muted">Lädt…</p>'+back(S.svc.team.length>1?'staff':'service');wire();
-      api('/slots?calendar_id='+encodeURIComponent(S.svc.id)+'&host_id='+encodeURIComponent(S.host)+'&days=14').then(function(r){var o='<h2>'+h(S.svc.name)+': Termin wählen</h2>',any=false;
+    if(step==='slot'){el.innerHTML='<h2>'+h(S.svc.name)+': '+t('Termin wählen','Choose a time')+'</h2><p class="muted">'+t('Lädt…','Loading…')+'</p>'+back(S.svc.team.length>1?'staff':'service');wire();
+      api('/slots?calendar_id='+encodeURIComponent(S.svc.id)+'&host_id='+encodeURIComponent(S.host)+'&days=14').then(function(r){var o='<h2>'+h(S.svc.name)+': '+t('Termin wählen','Choose a time')+'</h2>',any=false;
         var chips='',panels='';r.days.forEach(function(d,i){if(!d.slots.length)return;var first=!any;any=true;chips+='<button type="button" class="btn secondary" data-day="'+i+'" aria-pressed="'+first+'" style="flex:0 0 auto">'+h(fmtD(d.date))+'</button>';panels+='<div class="row" data-panel="'+i+'" role="group" aria-label="'+h(fmtD(d.date))+'" style="flex-wrap:wrap;gap:6px;margin-top:12px;display:'+(first?'flex':'none')+'">';d.slots.forEach(function(t){panels+='<button type="button" class="btn secondary" data-t="'+h(t)+'" style="flex:0 0 auto">'+h(fmtT(t,r.timezone))+'</button>'});panels+='</div>'});
         o+='<div class="row" role="group" aria-label="Tage" style="flex-wrap:wrap;gap:6px">'+chips+'</div>'+panels;
-        el.innerHTML=o+(any?'':'<p class="muted">In den nächsten zwei Wochen ist nichts frei.</p>')+back(S.svc.team.length>1?'staff':'service');wire();
+        el.innerHTML=o+(any?'':'<p class="muted">'+t('In den nächsten zwei Wochen ist nichts frei.','No times are available in the next two weeks.')+'</p>')+back(S.svc.team.length>1?'staff':'service');wire();
         el.querySelectorAll('[data-day]').forEach(function(b){b.onclick=function(){el.querySelectorAll('[data-day]').forEach(function(x){x.setAttribute('aria-pressed',String(x===b));x.style.outline=x===b?'2px solid currentColor':''});el.querySelectorAll('[data-panel]').forEach(function(p){p.style.display=p.getAttribute('data-panel')===b.getAttribute('data-day')?'flex':'none'})}});
         var f0=el.querySelector('[data-day]');if(f0)f0.style.outline='2px solid currentColor';
         el.querySelectorAll('[data-t]').forEach(function(b){b.onclick=function(){S.start=b.getAttribute('data-t');S.label=fmtD(r.days.filter(function(d){return d.slots.indexOf(S.start)>=0})[0].date)+', '+fmtT(S.start,r.timezone);render('details')}})}).catch(function(e){err.textContent=e.message});return}
@@ -321,9 +323,9 @@ export const serviceMenuModule: Module = {
         else if(x.type==='checkbox')q+='<label class="check"><input type="checkbox" data-qc="'+h(x.id)+'"'+req+'> '+h(x.label)+'</label>';
         else q+=lab+'<input id="q_'+h(x.id)+'" data-q="'+h(x.id)+'"'+req+'>';
         if(x.help)q+='<p class="muted" style="margin:2px 0 8px;font-size:13px">'+h(x.help)+'</p>';q+='</div>'});
-      el.innerHTML='<h2>'+h(S.svc.name)+'</h2><p>'+h(S.label)+'</p><form id="f"><label for="fn">Vorname *</label><input id="fn" name="first_name" required autocomplete="given-name"><label for="ln">Nachname</label><input id="ln" name="last_name" autocomplete="family-name"><label for="em">E-Mail *</label><input id="em" name="email" type="email" required autocomplete="email"><label for="ph">Telefon</label><input id="ph" name="phone" type="tel" autocomplete="tel"><label for="no">Anmerkung</label><textarea id="no" name="notes"></textarea>'+q+
+      el.innerHTML='<h2>'+h(S.svc.name)+'</h2><p>'+h(S.label)+'</p><form id="f"><label for="fn">'+t('Vorname *','First name *')+'</label><input id="fn" name="first_name" required autocomplete="given-name"><label for="ln">'+t('Nachname','Last name')+'</label><input id="ln" name="last_name" autocomplete="family-name"><label for="em">'+t('E-Mail *','Email *')+'</label><input id="em" name="email" type="email" required autocomplete="email"><label for="ph">'+t('Telefon','Phone')+'</label><input id="ph" name="phone" type="tel" autocomplete="tel"><label for="no">'+t('Anmerkung','Notes')+'</label><textarea id="no" name="notes"></textarea>'+q+
         '<input name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true"><label class="check" style="margin-top:12px"><input type="checkbox" name="consent" required> '+h(S.svc.consent_text)+'</label>'+(S.svc.policy_text?'<p class="muted" style="font-size:13px">'+h(S.svc.policy_text)+'</p>':'')+
-        '<p><button type="submit">'+(S.svc.price_cents?'Weiter zur Zahlung':'Verbindlich buchen')+'</button></p></form>'+back('slot');wire();
+        '<p><button type="submit">'+(S.svc.price_cents?t('Weiter zur Zahlung','Continue to payment'):t('Verbindlich buchen','Book appointment'))+'</button></p></form>'+back('slot');wire();
       var f=document.getElementById('f');
       function answersOf(){var ans={};
         f.querySelectorAll('[data-q]').forEach(function(i){if(!i.disabled)ans[i.getAttribute('data-q')]=i.value});
@@ -335,7 +337,7 @@ export const serviceMenuModule: Module = {
       f.onsubmit=function(e){e.preventDefault();var ans=answersOf();
         api('/book',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({calendar_id:S.svc.id,host_id:S.host,start:S.start,first_name:f.first_name.value,last_name:f.last_name.value,email:f.email.value,phone:f.phone.value,notes:f.notes.value,answers:ans,consent:f.consent.checked,website:f.website.value})})
           .then(function(r){if(r.status==='payment_required'){location.href=r.checkout_url;return}
-            el.innerHTML='<h2>Gebucht!</h2><p>'+h(S.svc.name)+' · '+h(S.label)+(r.hosts&&r.hosts.length?' · '+h(r.hosts.join(', ')):'')+'</p><p>Die Bestätigung kommt per E-Mail.</p><p><a class="btn secondary" href="'+h(r.icsUrl)+'">In den Kalender</a> <a class="btn secondary" href="'+h(r.manageUrl)+'">Verschieben oder absagen</a></p>'})
+            el.innerHTML='<h2>'+t('Gebucht!','Booked!')+'</h2><p>'+h(S.svc.name)+' · '+h(S.label)+(r.hosts&&r.hosts.length?' · '+h(r.hosts.join(', ')):'')+'</p><p>'+t('Die Bestätigung kommt per E-Mail.','You will receive a confirmation email.')+'</p><p><a class="btn secondary" href="'+h(r.icsUrl)+'">'+t('In den Kalender','Add to calendar')+'</a> <a class="btn secondary" href="'+h(r.manageUrl)+'">'+t('Verschieben oder absagen','Reschedule or cancel')+'</a></p>'})
           .catch(function(e){err.textContent=e.message})};return}
   }
   api('').then(function(j){data=j;render('service')}).catch(function(e){err.textContent=e.message});

@@ -3,6 +3,7 @@ import { api, d, name } from '../api';
 import { Slot } from '../slots';
 import { act, Badge, CodeBox, confirmAsk, Empty, Field, Input, Link, Modal, navigate, PageHead, pressable, Select, Spinner, Tabs, Textarea, toast, useLoad } from '../ui';
 import { useT } from '../i18n';
+import { locationCurrency } from '../i18n/currency';
 
 const STATUS: Record<string, [string, any]> = {
   draft: ['Entwurf', 'gray'],
@@ -13,7 +14,7 @@ const STATUS: Record<string, [string, any]> = {
   void: ['storniert', 'red'],
 };
 
-// i18n-ignore (starter contract: stored content, German by design)
+// i18n-ignore (German starter; English starter is selected below)
 const STARTER = `# Dienstleistungsvertrag
 
 zwischen **{{location.name}}** (Auftragnehmer) und **{{contact.full_name}}**{{contact.company| }} (Auftraggeber).
@@ -30,6 +31,22 @@ Der Vertrag beginnt mit Unterschrift und endet mit Abnahme der Leistungen.
 
 Ort, Datum: ________________`;
 
+const starterEn = () => `# Services agreement
+
+Between **{{location.name}}** (provider) and **{{contact.full_name}}**{{contact.company| }} (client).
+
+## 1. Services
+- Create a website with up to 5 pages
+- Set up a contact form and appointment booking
+
+## 2. Fees
+The fee is ${new Intl.NumberFormat('en-US', { style: 'currency', currency: locationCurrency() }).format(1490)} plus applicable tax. 50% is due when the order is placed and the balance upon acceptance.
+
+## 3. Term
+This agreement begins when signed and ends when the services are accepted.
+
+Place, date: ________________`;
+
 export function Contracts() {
   const tx = useT('sales');
   const [kind, setKind] = useState('contract');
@@ -44,7 +61,7 @@ export function Contracts() {
           data-tour="contracts-new"
           onClick={async () => {
             if (kind === 'template') {
-              const r = await act(() => api.post('/api/contracts', { kind: 'template', title: 'Neue Vorlage', content: STARTER })); // i18n-ignore (stored default name)
+              const r = await act(() => api.post('/api/contracts', { kind: 'template', title: tx.locale === 'en' ? 'New template' : 'Neue Vorlage', content: tx.locale === 'en' ? starterEn() : STARTER })); // i18n-ignore (stored default name)
               if (r) navigate(`contracts/${r.id}`);
             } else setModal(true);
           }}
@@ -103,7 +120,7 @@ function NewContract({ templates, onClose }: { templates: any[]; onClose: () => 
         <button
           className="btn"
           onClick={async () => {
-            const r = await act(() => api.post('/api/contracts', tpl ? { template_id: tpl } : { title: 'Vertrag', content: STARTER })); // i18n-ignore (stored default name)
+            const r = await act(() => api.post('/api/contracts', tpl ? { template_id: tpl } : { title: tx.locale === 'en' ? 'Contract' : 'Vertrag', content: tx.locale === 'en' ? starterEn() : STARTER })); // i18n-ignore (stored default name)
             if (r) navigate(`contracts/${r.id}`);
           }}
         >
@@ -253,9 +270,9 @@ export function ContractEditor({ id }: { id: string }) {
 function SendContract({ contract, onClose, onSent }: { contract: any; onClose: () => void; onSent: () => void }) {
   const tx = useT('sales');
   const [channel, setChannel] = useState('email');
-  const [subject, setSubject] = useState('Bitte unterschreiben: {{contract.title}}'); // i18n-ignore (default mail subject sent to the customer, German by design)
-  // i18n-ignore (default mail text sent to the customer, German by design)
-  const [body, setBody] = useState('Hallo {{contact.first_name|}},\n\nhier ist der Vertrag „{{contract.title}}“ zum Lesen und Unterschreiben:\n{{contract.url}}\n\nViele Grüße\n{{location.name}}');
+  const [subject, setSubject] = useState(tx.locale === 'en' ? 'Please sign: {{contract.title}}' : 'Bitte unterschreiben: {{contract.title}}'); // i18n-ignore (localized default mail subject sent to the customer)
+  // i18n-ignore (localized default mail text sent to the customer)
+  const [body, setBody] = useState(tx.locale === 'en' ? 'Hello {{contact.first_name|}},\n\nPlease review and sign “{{contract.title}}”:\n{{contract.url}}\n\nBest,\n{{location.name}}' : 'Hallo {{contact.first_name|}},\n\nhier ist der Vertrag „{{contract.title}}“ zum Lesen und Unterschreiben:\n{{contract.url}}\n\nViele Grüße\n{{location.name}}');
   return (
     <Modal
       title={tx('Vertrag senden')}

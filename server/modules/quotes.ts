@@ -222,7 +222,7 @@ export const quotesModule: Module = {
       const q = must(ctx);
       const sel = asHttp(() => resolveSelection(q.doc, ctx.body ?? {}));
       const t = quoteTotals(q.doc, sel, q.tax_mode);
-      return { selection: sel, totals: { net_cents: t.subtotal_cents, tax_cents: t.tax_cents, total_cents: t.total_cents, discount_cents: t.discount_cents, list_cents: t.list_cents, groups: t.groups }, html: totalsHtml(q, sel) };
+      return { selection: sel, totals: { net_cents: t.subtotal_cents, tax_cents: t.tax_cents, total_cents: t.total_cents, discount_cents: t.discount_cents, list_cents: t.list_cents, groups: t.groups }, html: totalsHtml(q, sel, app) };
     });
 
     router.post('/api/quotes/:id/send', 'location', async (ctx) => {
@@ -281,7 +281,7 @@ export const quotesModule: Module = {
       const q = open(ctx.params.token);
       if (throttled(ctx.ip, 240)) throw new HttpError(429, 'Zu viele Anfragen');
       const sel = asHttp(() => resolveSelection(q.doc, ctx.body ?? {}));
-      return { html: totalsHtml(q, sel) };
+      return { html: totalsHtml(q, sel, app) };
     });
 
     router.post('/api/public/quotes/:token/accept', 'public', async (ctx) => {

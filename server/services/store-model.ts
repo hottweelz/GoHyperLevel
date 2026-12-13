@@ -106,7 +106,7 @@ export function cleanSettings(input: any, base: StoreSettings = DEFAULT_SETTINGS
     enabled: !!pick('enabled'),
     name: txt(pick('name'), 120),
     slug: /^[a-z0-9][a-z0-9-]{1,58}[a-z0-9]$/.test(slug) ? slug : '',
-    currency: /^[A-Z]{3}$/.test(String(pick('currency'))) ? String(pick('currency')) : 'EUR',
+    currency: /^[A-Z]{3}$/.test(String(pick('currency'))) ? String(pick('currency')) : base.currency,
     countries: [...new Set(countries)].slice(0, 60) as string[],
     shipping,
     order_prefix: txt(pick('order_prefix'), 10).replace(/[^A-Za-z0-9-]/g, '') || 'B-',
