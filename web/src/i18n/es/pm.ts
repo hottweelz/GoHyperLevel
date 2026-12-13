@@ -874,4 +874,5 @@ export default {
   // names of the built-in project templates (server/services/pm-templates.ts), shown through t()
   'Kunden-Onboarding': 'Onboarding de clientes',
   'Website-Projekt': 'Proyecto de sitio web',
+  "Aufgaben ohne eigenes Projekt": "Tareas sin proyecto propio",
 } satisfies Catalog;

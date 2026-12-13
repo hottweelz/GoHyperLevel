@@ -8,6 +8,7 @@ import {
   appLink,
   billingLink,
   cloudEnabled,
+  cloudMailEnglish,
   cloudSettings,
   eraseTenant,
   fmtDay,
@@ -42,6 +43,8 @@ export async function reconcileTenant(app: App, t: Tenant, at: Date, s: CloudSet
   const link = billingLink(app);
   const to = t.email;
   const who = { company: t.name };
+  const en = cloudMailEnglish(app, t.id);
+  const mailDay = (date: string | null | undefined) => date && en ? new Date(date).toLocaleDateString('en-US', { timeZone: 'Europe/Berlin' }) : fmtDay(date);
 
   // 1. A trial without payment data ran out → read-only, nothing is overdue.
   if (sub.billing === 'manual' && sub.status === 'trialing' && sub.trial_end && sub.trial_end <= iso) {
@@ -52,22 +55,22 @@ export async function reconcileTenant(app: App, t: Tenant, at: Date, s: CloudSet
   }
   // 2. …and a reminder three days before.
   if (sub.billing === 'manual' && sub.status === 'trialing' && sub.trial_end && new Date(sub.trial_end).getTime() - at.getTime() <= 3 * 864e5) {
-    void sendCloudMail(app, 'trial_ending', to, { ...who, days: Math.max(1, Math.ceil((new Date(sub.trial_end).getTime() - at.getTime()) / 864e5)), trial_end: fmtDay(sub.trial_end), link, card: '' }, { tenantId: t.id, dedupe: 'trial_ending' });
+    void sendCloudMail(app, 'trial_ending', to, { ...who, days: Math.max(1, Math.ceil((new Date(sub.trial_end).getTime() - at.getTime()) / 864e5)), trial_end: mailDay(sub.trial_end), link, card: '' }, { tenantId: t.id, dedupe: 'trial_ending' });
   }
   // 3. A comped plan with an end date.
   if (t.comped && t.comp_until && t.comp_until <= iso && sub.billing === 'manual' && !readOnlyNow(sub.status)) {
     sub = upsertSubscription(app, { location_id: t.location_id, plan_id: sub.plan_id, ...transition(sub, 'paused', at, s.grace_days) });
     db.run('UPDATE cloud_tenants SET comped = 0, comp_until = NULL, updated_at = ? WHERE id = ?', iso, t.id);
     logCloudEvent(app, t.id, 'comp_ended', 'Geschenkter Tarif ausgelaufen');
-    void sendCloudMail(app, 'read_only', to, { ...who, reason: 'Dein geschenkter Tarif ist ausgelaufen.', link }, { tenantId: t.id, dedupe: `comp_ended:${t.comp_until}` });
+    void sendCloudMail(app, 'read_only', to, { ...who, reason: en ? 'Your complimentary plan has ended.' : 'Dein geschenkter Tarif ist ausgelaufen.', link }, { tenantId: t.id, dedupe: `comp_ended:${t.comp_until}` });
     t = { ...t, comped: 0, comp_until: null };
   }
   // 4. Reminders while a payment is open.
   if (sub.status === 'past_due' && sub.past_due_since) {
     const days = (at.getTime() - new Date(sub.past_due_since).getTime()) / 864e5;
     const left = sub.grace_until ? (new Date(sub.grace_until).getTime() - at.getTime()) / 864e5 : 99;
-    if (left <= 1) void sendCloudMail(app, 'payment_reminder', to, { ...who, last: 1, grace_until: fmtDay(sub.grace_until), link }, { tenantId: t.id, dedupe: `reminder-last:${sub.past_due_since}` });
-    else if (days >= 3) void sendCloudMail(app, 'payment_reminder', to, { ...who, grace_until: fmtDay(sub.grace_until), link }, { tenantId: t.id, dedupe: `reminder:${sub.past_due_since}` });
+    if (left <= 1) void sendCloudMail(app, 'payment_reminder', to, { ...who, last: 1, grace_until: mailDay(sub.grace_until), link }, { tenantId: t.id, dedupe: `reminder-last:${sub.past_due_since}` });
+    else if (days >= 3) void sendCloudMail(app, 'payment_reminder', to, { ...who, grace_until: mailDay(sub.grace_until), link }, { tenantId: t.id, dedupe: `reminder:${sub.past_due_since}` });
   }
   // 5. Read-only: the clock to the export offer and the deletion.
   if (readOnlyNow(sub.status)) {
@@ -76,7 +79,7 @@ export async function reconcileTenant(app: App, t: Tenant, at: Date, s: CloudSet
       db.run('UPDATE cloud_tenants SET read_only_since = ?, updated_at = ? WHERE id = ?', since, iso, t.id);
       t = { ...t, read_only_since: since };
       logCloudEvent(app, t.id, 'read_only', sub.status === 'canceled' ? 'Abo beendet' : 'Konto schreibgeschützt');
-      void sendCloudMail(app, 'read_only', to, { ...who, reason: sub.status === 'canceled' ? 'Dein Abo ist beendet.' : 'Dein Konto ist schreibgeschützt, weil keine Zahlung eingegangen ist.', link }, { tenantId: t.id, dedupe: `read_only:${since}` });
+      void sendCloudMail(app, 'read_only', to, { ...who, reason: sub.status === 'canceled' ? (en ? 'Your subscription has ended.' : 'Dein Abo ist beendet.') : (en ? 'Your account is read-only because payment was not received.' : 'Dein Konto ist schreibgeschützt, weil keine Zahlung eingegangen ist.'), link }, { tenantId: t.id, dedupe: `read_only:${since}` });
     }
     const tl = deletionTimeline(since, s);
     if (!t.deletion_at && iso >= tl.schedule_at) {
@@ -84,7 +87,7 @@ export async function reconcileTenant(app: App, t: Tenant, at: Date, s: CloudSet
       db.run(`UPDATE cloud_tenants SET deletion_at = ?, deletion_reason = 'timeline', schedule_notified_at = ?, updated_at = ? WHERE id = ?`, deleteAt, iso, iso, t.id);
       t = { ...t, deletion_at: deleteAt, deletion_reason: 'timeline' };
       logCloudEvent(app, t.id, 'deletion_scheduled', `Löschung am ${fmtDay(deleteAt)} geplant (Export angeboten)`);
-      void sendCloudMail(app, 'deletion_scheduled', to, { ...who, delete_at: fmtDay(deleteAt), link }, { tenantId: t.id, dedupe: `deletion:${deleteAt.slice(0, 10)}` });
+      void sendCloudMail(app, 'deletion_scheduled', to, { ...who, delete_at: mailDay(deleteAt), link }, { tenantId: t.id, dedupe: `deletion:${deleteAt.slice(0, 10)}` });
     }
   } else if (t.read_only_since || (t.deletion_at && t.deletion_reason !== 'self')) {
     // Paid again: the clock stops.

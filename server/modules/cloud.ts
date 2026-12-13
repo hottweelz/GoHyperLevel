@@ -268,6 +268,12 @@ export function mailSender(app: App) {
   return row ? app.location(row.id) : undefined;
 }
 
+/** Locale used for built-in cloud mail content. */
+export function cloudMailEnglish(app: App, tenantId?: string): boolean {
+  const locationId = (tenantId && tenantLocationIds(app, tenantId)[0]) || mailSender(app)?.id;
+  return !!locationId && locationEnglish(app, locationId);
+}
+
 /** Sends one system mail; with `dedupe` (tenant + key) each reminder goes out once. Returns what happened. */
 export async function sendCloudMail(app: App, kind: MailKind, to: string, vars: Partial<MailVars> = {}, o: { tenantId?: string; dedupe?: string } = {}): Promise<string> {
   if (!to) return 'no_recipient';
@@ -280,8 +286,7 @@ export async function sendCloudMail(app: App, kind: MailKind, to: string, vars: 
     logCloudEvent(app, o.tenantId ?? null, 'mail_failed', `${kind}: kein Absender-Sub-Account`);
     return 'no_sender';
   }
-  const locationId = (o.tenantId && tenantLocationIds(app, o.tenantId)[0]) || sender.id;
-  const m = composeMail(kind, { brand: cloudBrand(app), support: cloudSupport(app), locale: locationEnglish(app, locationId) ? 'en-US' : 'de-DE', ...vars });
+  const m = composeMail(kind, { brand: cloudBrand(app), support: cloudSupport(app), locale: cloudMailEnglish(app, o.tenantId) ? 'en-US' : 'de-DE', ...vars });
   try {
     await (app.services.cloudMailer ?? deliverEmail)(sender, { to, subject: m.subject, text: m.text, html: m.html });
     return 'sent';

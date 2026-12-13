@@ -16,6 +16,19 @@ export interface ReplyCfg {
   ai_problem: string | null;
 }
 
+const BUILT_IN_TONES: Record<string, [string, string]> = {
+  freundlich: ['Freundlich', 'warm, aufmerksam und unkompliziert, ohne Floskeln'],
+  herzlich: ['Herzlich', 'persönlich und begeistert, mit echter Wertschätzung'],
+  professionell: ['Professionell', 'höflich, klar und seriös, ohne Übertreibungen'],
+  sachlich: ['Sachlich', 'knapp und neutral, ohne Ausrufezeichen'],
+  locker: ['Locker', 'entspannt und nahbar, wie im Gespräch, aber nie flapsig'],
+};
+function toneText(tone: ReplyCfg['tones'][number], t: (s: string) => string) {
+  const builtIn = BUILT_IN_TONES[tone.id];
+  return builtIn && tone.label === builtIn[0] && tone.hint === builtIn[1]
+    ? { label: t(builtIn[0]), hint: t(builtIn[1]) } : tone;
+}
+
 /** Settings shared by every review row of the panel (one request). Null when the route is not available for this login. */
 export function useReplyCfg() {
   return useLoad(() => api.get<ReplyCfg>('/api/google-reviews/reply-settings').catch(() => null), []);
@@ -46,7 +59,7 @@ export function SuggestBar({ review, cfg, hasText, onText, label }: { review: an
       <select value={tone || cfg.tone} onChange={(e) => setTone(e.target.value)} aria-label={tx('Tonfall des Vorschlags')} title={tx('Tonfall dieses Vorschlags')}>
         {cfg.tones.map((t) => (
           <option key={t.id} value={t.id}>
-            {t.label}
+            {toneText(t, tx).label}
           </option>
         ))}
       </select>
@@ -135,7 +148,7 @@ export function ReplySettingsPanel({ cfg, onSaved }: { cfg: ReplyCfg | null | un
       </p>
       <div className="grid2">
         <Field label={tx('Tonfall')}>
-          <Select value={v.tone} onChange={(x) => set({ tone: x })} options={cfg.tones.map((t) => [t.id, `${t.label} – ${t.hint}`] as [string, string])} />
+          <Select value={v.tone} onChange={(x) => set({ tone: x })} options={cfg.tones.map((t) => [t.id, `${toneText(t, tx).label} – ${toneText(t, tx).hint}`] as [string, string])} />
         </Field>
         <Field label={tx('Anrede')}>
           <Select value={v.formality} onChange={(x) => set({ formality: x as 'sie' | 'du' })} options={[['sie', tx('Sie (förmlich)')], ['du', tx('du (persönlich)')]]} />

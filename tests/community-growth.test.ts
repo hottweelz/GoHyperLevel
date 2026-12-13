@@ -305,6 +305,18 @@ describe('partner links for members', () => {
     // A second sign-up does not make a second affiliate.
     await submit(gUrl(), `${gUrl()}/partner`, { accept: '1' }, cookies.anna);
     expect(t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM affiliates WHERE contact_id = ?', people.anna.id)!.n).toBe(1);
+    // US members see English labels and separate balances for each stored currency.
+    const affiliate = t.app.db.get<{ id: string }>('SELECT id FROM affiliates WHERE program_id = ? AND contact_id = ?', prog.id, people.anna.id)!;
+    const first = (await t.api.post('/api/affiliates/commissions', { affiliate_id: affiliate.id, amount_cents: 1250 })).data;
+    const second = (await t.api.post('/api/affiliates/commissions', { affiliate_id: affiliate.id, amount_cents: 3400 })).data;
+    t.app.db.run('UPDATE affiliate_commissions SET currency = ? WHERE id = ?', 'USD', second.id);
+    expect((await t.api.put('/api/invoice-settings', { invoice_language: 'en-US', default_currency: 'USD', country: 'US' })).status).toBe(200);
+    const english = await page(`${gUrl()}/partner`, cookies.anna);
+    expect(english.html).toContain('Affiliate program');
+    expect(english.html).toContain('$34.00');
+    expect(english.html).toContain('€12.50');
+    expect(t.app.db.get('SELECT currency FROM affiliate_commissions WHERE id = ?', first.id)).toEqual({ currency: 'EUR' });
+    await t.api.put('/api/invoice-settings', { invoice_language: 'de-DE', default_currency: 'EUR', country: 'DE' });
     // Without a program there is no tab and no page.
     await t.api.put(`/api/community/groups/${g.id}/affiliate`, { program_id: '' });
     expect((await page(`${gUrl()}/partner`, cookies.anna)).status).toBe(404);

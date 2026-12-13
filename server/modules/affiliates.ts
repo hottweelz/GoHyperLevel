@@ -718,7 +718,7 @@ export const affiliatesModule: Module = {
         to: a.email,
         subject: en ? `Your sign-in link for ${p.name}` : `Dein Login für das Partnerprogramm „${p.name}“`,
         text: en ? `${hello},\n\nUse this link to sign in to the ${p.name} affiliate program:\n${link}\n\nThe link expires in 30 minutes and can be used once.\n\n${b.name}` : `${hello},\n\nhier ist dein Login-Link für das Partnerprogramm „${p.name}“:\n${link}\n\nDer Link gilt 30 Minuten und funktioniert genau einmal.\n\n${b.name}`,
-        html: `<p>${escapeHtml(hello)},</p><p>${en ? 'Use this link to sign in to the affiliate program' : 'mit diesem Link meldest du dich im Partnerbereich'} „${escapeHtml(p.name)}“:</p><p><a href="${escapeHtml(link)}" style="display:inline-block;background:${b.color};color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:bold">${en ? 'Sign in' : 'Jetzt anmelden'}</a></p><p style="color:#64748b;font-size:13px">${en ? 'The link expires in 30 minutes and can be used once.' : 'Der Link gilt 30 Minuten und funktioniert genau einmal.'}</p>`,
+        html: `<p>${escapeHtml(hello)},</p><p>${en ? `Use this link to sign in to the affiliate program “${escapeHtml(p.name)}”` : `mit diesem Link meldest du dich im Partnerbereich „${escapeHtml(p.name)}“ an`}:</p><p><a href="${escapeHtml(link)}" style="display:inline-block;background:${b.color};color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:bold">${en ? 'Sign in' : 'Jetzt anmelden'}</a></p><p style="color:#64748b;font-size:13px">${en ? 'The link expires in 30 minutes and can be used once.' : 'Der Link gilt 30 Minuten und funktioniert genau einmal.'}</p>`,
       });
       return { status: r.status, link };
     }
@@ -844,7 +844,7 @@ ${opts.error ? `<p class="err">${escapeHtml(opts.error)}</p>` : ''}<p><button cl
       const row = tokenRow(raw);
       const a = row && affiliate(row.affiliate_id);
       if (!a || a.program_id !== p.id) return loginPage(p, { error: lang(p, 'Dieser Link ist abgelaufen oder wurde schon benutzt.', 'This link has expired or has already been used.'), status: 400 });
-      return page(p, { title: lang(p, 'Anmelden', 'Sign in'), body: `<div class="auth"><div class="panel"><h1>${lang(p, 'Willkommen zurück', 'Welcome back')}</h1><p class="muted">${lang(p, 'Angemeldet wirst du als', 'You will sign in as')} <strong>${escapeHtml(a.email)}</strong>.</p><form method="post" action="${base(p)}/auth"><input type="hidden" name="token" value="${escapeHtml(raw)}"><button class="btn wide">${lang(p, 'Jetzt anmelden', 'Sign up')}</button></form></div></div>` });
+      return page(p, { title: lang(p, 'Anmelden', 'Sign in'), body: `<div class="auth"><div class="panel"><h1>${lang(p, 'Willkommen zurück', 'Welcome back')}</h1><p class="muted">${lang(p, 'Angemeldet wirst du als', 'You will sign in as')} <strong>${escapeHtml(a.email)}</strong>.</p><form method="post" action="${base(p)}/auth"><input type="hidden" name="token" value="${escapeHtml(raw)}"><button class="btn wide">${lang(p, 'Jetzt anmelden', 'Sign in')}</button></form></div></div>` });
     });
     router.post('/affiliate/:program/auth', 'public', (ctx) => {
       const p = bySlug(ctx.params.program);

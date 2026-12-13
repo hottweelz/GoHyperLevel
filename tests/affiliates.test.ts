@@ -374,6 +374,9 @@ describe('US affiliate display', () => {
       expect(await login.text()).toContain('sign-in link');
       const link = sent[0].text.match(/http:\/\/localhost(\/affiliate\/\S+)/)![1];
       const tokenValue = new URL(`http://x${link}`).searchParams.get('token')!;
+      const authPage = await (await us.api.raw(link)).text();
+      expect(authPage).toContain('>Sign in</button>');
+      expect(authPage).not.toContain('>Sign up</button>');
       const confirm = await us.api.raw(`/affiliate/${p.slug}/auth`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: tokenValue }), redirect: 'manual' });
       const cookie = confirm.headers.getSetCookie()[0].split(';')[0];
       const dashboard = await (await us.api.raw(`/affiliate/${p.slug}`, { headers: { cookie } })).text();

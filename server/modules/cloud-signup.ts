@@ -15,6 +15,7 @@ import { clientConfig } from './oauth-connect.js';
 import {
   appLink,
   cloudEnabled,
+  cloudMailEnglish,
   cloudSettings,
   fmtDay,
   grantOwnerHr,
@@ -199,10 +200,11 @@ export const cloudSignupModule: Module = {
     function welcome(tid: string, signup: Signup) {
       const t = tenantById(app, tid) as Tenant;
       const sub = db.get<{ trial_end: string | null }>('SELECT trial_end FROM saas_subscriptions WHERE location_id = ?', t.location_id);
-      const list = ['Firmendaten ergänzen: Einstellungen → Firma', 'E-Mail-Versand einrichten: Einstellungen → E-Mail & SMS', 'Erste Kontakte anlegen oder importieren', 'Die Akademie öffnen: kurze Touren für jeden Bereich'];
-      if (entitlements(signup.plan_key, cloudSettings(app)).users !== 1) list.push('Kolleginnen und Kollegen einladen: Einstellungen → Cloud-Konto → Team');
-      if (signup.plan_key === 'agency') list.push('Eigenes Branding festlegen und den ersten Kunden-Account anlegen: Einstellungen → Cloud-Konto');
-      return sendCloudMail(app, 'welcome', signup.email, { name: signup.name, company: signup.company, plan: PLAN_INFO[signup.plan_key].name, trial_end: sub?.trial_end ? fmtDay(sub.trial_end) : '', link: appLink(app, '/app'), checklist: list }, { tenantId: tid, dedupe: 'welcome' });
+      const en = cloudMailEnglish(app, tid);
+      const list = en ? ['Add your company details: Settings → Company', 'Set up email sending: Settings → Email & SMS', 'Add or import your first contacts', 'Open the Academy for short tours of each area'] : ['Firmendaten ergänzen: Einstellungen → Firma', 'E-Mail-Versand einrichten: Einstellungen → E-Mail & SMS', 'Erste Kontakte anlegen oder importieren', 'Die Akademie öffnen: kurze Touren für jeden Bereich'];
+      if (entitlements(signup.plan_key, cloudSettings(app)).users !== 1) list.push(en ? 'Invite your team: Settings → Cloud Account → Team' : 'Kolleginnen und Kollegen einladen: Einstellungen → Cloud-Konto → Team');
+      if (signup.plan_key === 'agency') list.push(en ? 'Set your branding and create your first customer account: Settings → Cloud Account' : 'Eigenes Branding festlegen und den ersten Kunden-Account anlegen: Einstellungen → Cloud-Konto');
+      return sendCloudMail(app, 'welcome', signup.email, { name: signup.name, company: signup.company, plan: PLAN_INFO[signup.plan_key].name, trial_end: sub?.trial_end ? (en ? new Date(sub.trial_end).toLocaleDateString('en-US', { timeZone: 'Europe/Berlin' }) : fmtDay(sub.trial_end)) : '', link: appLink(app, '/app'), checklist: list }, { tenantId: tid, dedupe: 'welcome' });
     }
 
     /** Stripe confirmed a Checkout (webhook or the customer's return). Safe to call twice. */

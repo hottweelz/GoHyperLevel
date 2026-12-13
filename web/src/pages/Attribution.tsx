@@ -34,9 +34,9 @@ export function Attribution({ tab }: { tab?: string }) {
       <PageHead title="Attribution" sub={tx('Woher Leads, Kunden und Umsatz kommen – erster und letzter Kontaktpunkt, ganz ohne Fremd-Tracking.')} />
       <Tabs
         tabs={[
-          ['report', 'Bericht'],
-          ['ads', 'Werbung: CPL & ROAS'],
-          ['settings', 'Tracking & Werbekonten'],
+          ['report', tx('Bericht')],
+          ['ads', tx('Werbung: CPL & ROAS')],
+          ['settings', tx('Tracking & Werbekonten')],
         ]}
         value={t}
         onChange={(v) => navigate(`attribution/${v}`)}
@@ -118,7 +118,7 @@ function Report({ range, setRange }: { range: { from: string; to: string }; setR
                     return (
                       <tr key={r.key}>
                         <td>
-                          <strong>{r.label}</strong>
+                          <strong>{['(unbekannt)', '(direkt)', '(keins)'].includes(r.label) ? tx(r.label) : r.label}</strong>
                         </td>
                         <td className="num">{r.leads}</td>
                         <td className="num">{r.deals_won}</td>

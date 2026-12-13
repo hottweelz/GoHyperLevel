@@ -212,7 +212,7 @@ export function icsOf(app: App, w: Webinar, reg: Registration): string {
     `DTSTART:${fmt(reg.session_start)}`,
     `DTEND:${fmt(end)}`,
     `SUMMARY:${esc(w.title)}`,
-    `DESCRIPTION:${esc(`${w.presenter_name ? `${w.presenter_name}\n` : ''}${locationEnglish(app, w.location_id) ? 'Automated webinar – join the room:' : 'Automatisiertes Webinar – hier geht es zum Raum:'} ${links.join_url}`)}`,
+    `DESCRIPTION:${esc(`${w.presenter_name ? `${w.presenter_name}\n` : ''}${w.location_id && locationEnglish(app, w.location_id) ? 'Automated webinar – join the room:' : 'Automatisiertes Webinar – hier geht es zum Raum:'} ${links.join_url}`)}`,
     `URL:${links.join_url}`,
     `STATUS:${reg.status === 'cancelled' ? 'CANCELLED' : 'CONFIRMED'}`,
     'BEGIN:VALARM',

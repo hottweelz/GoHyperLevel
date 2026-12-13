@@ -4,7 +4,7 @@ import { act, Badge, confirmAsk, Empty, Field, Input, Link, Modal, navigate, Pag
 import { useTags } from '../tags';
 import { MoreFields } from '../areas/fields';
 import { SortableGrid } from '../sortable/Sortable';
-import { useT } from '../i18n';
+import { intlLocale, useT } from '../i18n';
 
 /** Umfragen: CSAT answers after solved tickets and NPS campaigns. */
 
@@ -30,7 +30,7 @@ function Csat() {
       </div>
       <div className="grid2" style={{ gap: 14, alignItems: 'start' }}>
         <SortableGrid id="csat-stats" className="stats" style={{ marginBottom: 0 }} data-tour="csat-stats">
-          <Stat label={t('Ø Zufriedenheit')} value={s.avg !== null ? `${String(s.avg).replace('.', ',')} / 5` : '–'} sub={t('{count} Bewertungen', { count: String(s.count) })} />
+          <Stat label={t('Ø Zufriedenheit')} value={s.avg !== null ? `${Number(s.avg).toLocaleString(intlLocale())} / 5` : '–'} sub={t('{count} Bewertungen', { count: String(s.count) })} />
           <Stat label={t('Zufrieden (4–5)')} value={s.satisfied_pct !== null ? `${s.satisfied_pct} %` : '–'} />
           <Stat label={t('Antwortquote')} value={s.response_rate !== null ? `${s.response_rate} %` : '–'} sub={t('{sent} Umfragen gesendet', { sent: String(s.sent) })} />
         </SortableGrid>
@@ -254,7 +254,7 @@ export function Surveys({ tab }: { tab?: string }) {
   return (
     <>
       <PageHead title={t('Umfragen')} sub={t('Zufriedenheit nach gelösten Tickets (CSAT) und Weiterempfehlung (NPS)')} />
-      <Tabs tabs={[['csat', 'Zufriedenheit (CSAT)'], ['nps', 'Weiterempfehlung (NPS)']]} value={cur} onChange={(v) => navigate(`surveys/${v}`)} />
+      <Tabs tabs={[['csat', t('Zufriedenheit (CSAT)')], ['nps', t('Weiterempfehlung (NPS)')]]} value={cur} onChange={(v) => navigate(`surveys/${v}`)} />
       <div style={{ marginTop: 14 }}>{cur === 'csat' ? <Csat /> : <Nps />}</div>
     </>
   );

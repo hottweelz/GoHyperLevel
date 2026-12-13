@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { cleanQuoteDoc, defaultOption, isExpired, optionTotals, quoteContractText, quoteDocItems, quoteTotals, resolveSelection, selectedItems, validUntilFrom, type QuoteDoc } from '../server/services/quote-model.js';
 import { LineError } from '../server/services/sales-lines.js';
+import { dueOnAccept } from '../server/services/quote-engine.js';
 
 let n = 0;
 const mint = () => `qi${String(++n).padStart(4, '0')}`;
@@ -123,10 +124,12 @@ describe('the signed text', () => {
     const sel = resolveSelection(d, { option_id: d.options[1].id, optional_ids: [] });
     const totals = quoteTotals(d, sel);
     const text = quoteContractText({ number: 'AN-1001', title: 'Plattform', currency: 'EUR', valid_until: '2026-12-02', intro: 'Danke für das Gespräch.', terms: 'Zahlbar in 14 Tagen.', customer: 'Erika Muster', seller: 'Muster GmbH', doc: d, selection: sel, totals, deposit: { label: 'Anzahlung 30 %', total_cents: 100000 } });
+    const due = dueOnAccept({ doc: d, tax_mode: 'standard', payment: { mode: 'deposit', type: 'percent', value: 30 } }, totals, true)!;
+    expect(due.label).toBe('Deposit (30%)');
     const en = quoteContractText({ number: 'Q-1001', title: 'Platform', currency: 'USD', english: true,
       valid_until: '2026-12-02', intro: '', terms: '', customer: 'Robin', seller: 'Sample', doc: d, selection: sel, totals,
-      deposit: { label: 'Deposit (30%)', total_cents: 100000 } });
-    expect(en).toContain('Due upon acceptance: Deposit (30%) – $1,000.00');
+      deposit: due });
+    expect(en).toContain(`Due upon acceptance: Deposit (30%) – ${new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(due.total_cents / 100)}`);
     expect(en).toContain('Valid through: 12/02/2026');
     expect(text).toContain('# Angebot AN-1001');
     expect(text).toContain('Für: Erika Muster');
