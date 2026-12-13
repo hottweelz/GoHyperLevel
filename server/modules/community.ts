@@ -1,3 +1,4 @@
+import { locationEnglish } from '../services/location-money.js';
 import type { App, Module } from '../core/app.js';
 import { parseJson, parseRows } from '../core/db.js';
 import { bad, notFound, num, str, type Ctx } from '../core/http.js';
@@ -640,9 +641,10 @@ export const communityModule: Module = {
       db.insert('community_events', e);
       if (b.notify) {
         const tz = app.location(ctx.locationId)?.timezone || 'Europe/Berlin';
-        const when = formatInTz(e.starts_at, tz, { weekday: 'short', year: undefined });
+        const en = locationEnglish(app, ctx.locationId);
+        const when = en ? new Date(e.starts_at).toLocaleString('en-US', { timeZone: tz, weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : formatInTz(e.starts_at, tz, { weekday: 'short', year: undefined });
         const all = db.all<{ contact_id: string }>('SELECT contact_id FROM community_members WHERE group_id = ? AND banned_at IS NULL', g.id).map((r) => r.contact_id);
-        notify(app, g, all, { kind: 'event', text: `Neuer Termin: ${e.title} (${when})`, actor: ctx.user?.name ?? 'Team' });
+        notify(app, g, all, { kind: 'event', text: `${en ? 'New event' : 'Neuer Termin'}: ${e.title} (${when})`, actor: ctx.user?.name ?? 'Team' });
       }
       return e;
     });

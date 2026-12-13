@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Icon, type IconName } from '../icons';
+import { locationCurrency } from '../i18n/currency';
 import { api, dt, name } from '../api';
 import { CanvasPin } from '../canvas/pin';
 import { act, Badge, Check, CodeBox, confirmAsk, Empty, Field, Input, Link, MergeHint, Modal, navigate, PageHead, pressable, Select, Spinner, Tabs, TagInput, Textarea, toast, useLoad } from '../ui';
@@ -447,7 +448,7 @@ function StepMore({ step, set, ctx }: { step: Step; set: (p: any) => void; ctx: 
           </Field>
           <div className="grid2">
             <Field label={t('Währung (leer = EUR)')}>
-              <Input value={step.currency} onChange={(v) => set({ currency: v })} placeholder="EUR" />
+              <Input value={step.currency} onChange={(v) => set({ currency: v })} placeholder={locationCurrency()} />
             </Field>
             <Field label={t('Erwarteter Abschluss in … Tagen (optional)')}>
               <Input type="number" value={step.expected_close_in_days} onChange={(v) => set({ expected_close_in_days: v })} />

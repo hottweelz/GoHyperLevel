@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, currentLocation, dt, money } from '../api';
-import { useT, type TFn } from '../i18n';
+import { intlLocale, useT, type TFn } from '../i18n';
 import { Badge, Check, Copy, Empty, Field, Input, Modal, PageHead, Select, Spinner, Stat, Tabs, Textarea, act, confirmAsk, navigate, useLoad } from '../ui';
 import { MoreFields } from '../areas/fields';
 import { lazyPages } from '../lazy';
@@ -16,12 +16,16 @@ const { ShopAbandoned } = lazyPages(() => import('./ShopAbandoned'), 'ShopAbando
  */
 
 export const parseCents = (s: string): number | null => {
-  const v = String(s ?? '').replace(/[€\s]/g, '').replace(/\./g, '').replace(',', '.');
+  let v = String(s ?? '').replace(/[€$£\s]/g, '');
   if (!v) return null;
+  const comma = v.lastIndexOf(',');
+  const dot = v.lastIndexOf('.');
+  if (comma >= 0 && dot >= 0) v = comma > dot ? v.replace(/\./g, '').replace(',', '.') : v.replace(/,/g, '');
+  else if (comma >= 0) v = v.replace(',', '.');
   const n = Math.round(Number(v) * 100);
   return Number.isFinite(n) && n >= 0 ? n : null;
 };
-export const euro = (c: number | null | undefined) => (c === null || c === undefined ? '' : (c / 100).toFixed(2).replace('.', ','));
+export const euro = (c: number | null | undefined) => (c === null || c === undefined ? '' : intlLocale().startsWith('en') ? (c / 100).toFixed(2) : (c / 100).toFixed(2).replace('.', ','));
 
 const PAY_TONE: Record<string, 'gray' | 'green' | 'red' | 'blue' | 'yellow'> = { pending: 'yellow', paid: 'green', cancelled: 'gray', refunded: 'red' };
 const SHIP_TONE: Record<string, 'gray' | 'green' | 'red' | 'blue' | 'yellow'> = { unfulfilled: 'yellow', processing: 'blue', shipped: 'green', delivered: 'green', cancelled: 'gray' };

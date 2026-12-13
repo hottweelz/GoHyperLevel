@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { currencySymbol, locationCurrency } from '../i18n/currency';
 import { ago, api, d, money } from '../api';
 import { Icon } from '../icons';
 import { Badge, Check, CodeBox, Copy, Empty, Field, Input, Modal, Select, Spinner, Stat, Tabs, Textarea, act, confirmAsk, useLoad } from '../ui';
@@ -55,7 +56,7 @@ export function StatusBadge({ status }: { status?: string | null }) {
   return <Badge tone={tone}>{t(label)}</Badge>;
 }
 
-const euros = (cents: number) => (cents ? String(cents / 100).replace('.', ',') : '');
+const priceInput = (cents: number) => cents ? (cents / 100).toLocaleString(intlLocale(), { useGrouping: false, maximumFractionDigits: 2 }) : '';
 
 // --- overview -------------------------------------------------------------------------
 
@@ -64,7 +65,10 @@ function Overview({ goSettings }: { goSettings: () => void }) {
   const o = useLoad(() => api.get('/api/saas/overview'), []);
   const x = o.data;
   if (!x) return <Spinner />;
-  const cur = x.currency;
+  const cur = x.currency || locationCurrency();
+  const total = (key: 'mrr_cents' | 'arr_cents') => x.by_currency?.length
+    ? x.by_currency.map((row: any) => money(row[key], row.currency)).join(' · ')
+    : money(x[key], cur);
   const maxMrr = Math.max(1, ...x.plans.map((p: any) => p.mrr_cents));
   return (
     <>
@@ -77,7 +81,7 @@ function Overview({ goSettings }: { goSettings: () => void }) {
         </div>
       )}
       <SortableGrid id="saas.stats" className="stats">
-        <Stat label={t('MRR')} value={money(x.mrr_cents, cur)} sub={t('ARR {v0}', { v0: money(x.arr_cents, cur) })} />
+        <Stat label={t('MRR')} value={total('mrr_cents')} sub={t('ARR {v0}', { v0: total('arr_cents') })} />
         <Stat label={t('Aktive Abos')} value={x.counts.active} sub={t('{new_30d} neu in 30 Tagen', { new_30d: String(x.new_30d) })} />
         <Stat label={t('Testphase')} value={x.counts.trialing} sub={t('noch ohne Umsatz')} />
         <Stat label={t('Zahlung offen')} value={x.counts.past_due + x.counts.paused} sub={t('{paused} davon pausiert', { paused: String(x.counts.paused) })} />
@@ -104,11 +108,11 @@ function Overview({ goSettings }: { goSettings: () => void }) {
                       {p.trialing ? <span className="muted small"> ({p.trialing} {t('Test)')}</span> : null}
                     </td>
                     <td style={{ width: '45%' }}>
-                      <div className="saas-mrr" title={t('{name}: {v0} pro Monat', { name: String(p.name), v0: money(p.mrr_cents, cur) })}>
+                      <div className="saas-mrr" title={t('{name}: {v0} pro Monat', { name: String(p.name), v0: money(p.mrr_cents, p.currency || cur) })}>
                         <div className="saas-mrr-track">
                           <div className="saas-mrr-bar" style={{ width: `${Math.max(p.mrr_cents ? 3 : 0, Math.round((p.mrr_cents / maxMrr) * 100))}%` }} />
                         </div>
-                        <span>{money(p.mrr_cents, cur)}</span>
+                        <span>{money(p.mrr_cents, p.currency || cur)}</span>
                       </div>
                     </td>
                   </tr>
@@ -174,8 +178,8 @@ function PlanEditor({ plan, settings, onClose, onSaved }: { plan?: any; settings
   const [f, setF] = useState<any>(() => ({
     name: plan?.name ?? '',
     description: plan?.description ?? '',
-    price_month: euros(plan?.price_month_cents ?? 0),
-    price_year: euros(plan?.price_year_cents ?? 0),
+    price_month: priceInput(plan?.price_month_cents ?? 0),
+    price_year: priceInput(plan?.price_year_cents ?? 0),
     trial_days: String(plan?.trial_days ?? 14),
     snapshot_id: plan?.snapshot_id ?? '',
     public: plan ? !!plan.public : true,
@@ -197,7 +201,7 @@ function PlanEditor({ plan, settings, onClose, onSaved }: { plan?: any; settings
   const markup = f.markup_percent === '' ? settings.markup_percent : Number(f.markup_percent);
   const resale = (k: string) => {
     const c = (settings.unit_cost?.[k] ?? 0) * (1 + markup / 100);
-    return c >= 1 ? `${c.toFixed(2).replace('.', ',')} ct` : `${(c * 10).toFixed(2).replace('.', ',')} € je 1.000`;
+    return new Intl.NumberFormat(intlLocale(), { style: 'currency', currency: plan?.currency || locationCurrency(), maximumFractionDigits: 4 }).format(c / 100);
   };
   return (
     <Modal
@@ -217,10 +221,10 @@ function PlanEditor({ plan, settings, onClose, onSaved }: { plan?: any; settings
         <Textarea value={f.description} onChange={(v) => setF({ ...f, description: v })} rows={2} />
       </Field>
       <div className="grid3">
-        <Field label={t('Preis pro Monat (€)')} hint={t('leer = kein Monatspreis')}>
+        <Field label={t('Preis pro Monat ({currency})', { currency: currencySymbol(plan?.currency) })} hint={t('leer = kein Monatspreis')}>
           <Input value={f.price_month} onChange={(v) => setF({ ...f, price_month: v })} inputMode="decimal" placeholder="49" />
         </Field>
-        <Field label={t('Preis pro Jahr (€)')} hint={t('leer = kein Jahrespreis')}>
+        <Field label={t('Preis pro Jahr ({currency})', { currency: currencySymbol(plan?.currency) })} hint={t('leer = kein Jahrespreis')}>
           <Input value={f.price_year} onChange={(v) => setF({ ...f, price_year: v })} inputMode="decimal" placeholder="490" />
         </Field>
         <Field label={t('Testphase (Tage)')} hint={t('0 = sofort zahlen')}>
@@ -530,7 +534,7 @@ function Accounts() {
                       <span className="muted">{lim(k)}</span>
                     </td>
                   ))}
-                  <td className="nowrap">{r.mrr_cents ? money(r.mrr_cents) : '–'}</td>
+                  <td className="nowrap">{r.mrr_cents ? money(r.mrr_cents, r.plan?.currency) : '–'}</td>
                   <td>
                     <button className="btn small secondary" disabled={!plans.data!.length} onClick={() => setEdit(r)}>
                       {t('Tarif')}

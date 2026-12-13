@@ -179,7 +179,9 @@ function KanbanView({ v }: { v: Extract<View, { kind: 'kanban' }> }) {
           <header>
             <b>{c.title}</b>
             <span className="bd-kcount">{c.count}</span>
-            {c.sum !== undefined && c.sum > 0 && <span className="bd-ksum">{fmt(c.sum, 'money')}</span>}
+            {c.sums_by_currency ? (
+              c.sums_by_currency.some((s) => s.value !== 0) && <span className="bd-ksum">{c.sums_by_currency.map((s) => fmt(s.value, 'money', s.currency)).join(' · ')}</span>
+            ) : (c.sum !== undefined && c.sum > 0 && <span className="bd-ksum">{fmt(c.sum, 'money')}</span>)}
           </header>
           <div className="bd-kcards">
             {c.cards.map((k) => (

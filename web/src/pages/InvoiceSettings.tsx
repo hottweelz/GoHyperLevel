@@ -1,3 +1,4 @@
+import { locationCurrency } from '../i18n/currency';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { Check, Field, Input, Select, Spinner, Textarea, act, confirmAsk, useLoad } from '../ui';
@@ -25,7 +26,7 @@ export function InvoicePreferences({ s, set }: { s: any; set: (patch: any) => vo
           <Select value={s.invoice_language ?? ''} onChange={(v) => set({ invoice_language: v })} options={[['', t('Automatisch')], ['de-DE', t('Deutsch (Deutschland)')], ['en-US', t('Englisch (USA)')]]} />
         </Field>
         <Field label={t('Standardwährung für Rechnungen')} hint={t('Leer lassen, um die Währung automatisch zu wählen.')}>
-          <Input value={s.default_currency ?? ''} onChange={(v) => set({ default_currency: v.toUpperCase() })} placeholder={s.resolved_default_currency ?? 'EUR'} maxLength={3} />
+          <Input value={s.default_currency ?? ''} onChange={(v) => set({ default_currency: v.toUpperCase() })} placeholder={s.resolved_default_currency ?? locationCurrency()} maxLength={3} />
         </Field>
       </div>
       <Field label={t('Betreff der Rechnungs-E-Mail')} hint={t('Leer lassen, um den Standardbetreff für die gewählte Rechnungssprache zu verwenden.')}>

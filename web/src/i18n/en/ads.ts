@@ -2,6 +2,7 @@ import type { Catalog } from '../registry';
 
 /** English – pages/AdsWizard.tsx, pages/AdsAudiences.tsx, pages/AdsConnect.tsx, pages/AdsManager.tsx, pages/Ads.tsx, pages/AdsRules.tsx, pages/AdsConversions.tsx, pages/AdsKit.tsx. */
 export default {
+  'ROAS ist nicht verfügbar, wenn Ausgaben und Umsatz unterschiedliche Währungen haben. Es wird kein Wechselkurs angewendet.': 'ROAS is unavailable when spend and revenue use different currencies. No exchange rate is applied.',
   'Ziel': 'Goal',
   'Zielgruppe': 'Audience',
   'Anzeige': 'Ad',
@@ -105,7 +106,7 @@ export default {
   'z. B. Sommer-Aktion Yoga': 'e.g. Summer yoga promotion',
   'Nur bei Meta': 'Meta only',
   'Art der Anzeige': 'Type of ad',
-  'Ereignis, auf das optimiert wird': 'Event to optimise for',
+  'Ereignis, auf das optimiert wird': 'Event to optimize for',
   'Pixel {pixel_id}': 'Pixel {pixel_id}',
   'Dafür braucht es ein Meta-Pixel (Verbindungen).': 'This needs a Meta pixel (Connections).',
   'Kauf': 'Purchase',

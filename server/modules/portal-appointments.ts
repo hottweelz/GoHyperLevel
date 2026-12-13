@@ -2,6 +2,7 @@ import type { Module } from '../core/app.js';
 import { HttpError, type Ctx, type RawResult } from '../core/http.js';
 import { escapeHtml } from '../core/template.js';
 import { formatInTz } from '../core/time.js';
+import { locationEnglish } from '../services/location-money.js';
 import type { Member, Portal } from './portal.js';
 
 /**
@@ -62,21 +63,21 @@ export const portalAppointmentsModule: Module = {
       }
       return a.meeting_url || s.meeting_location || '';
     };
-    const card = (a: any, past: boolean) => {
+    const card = (a: any, past: boolean, en: boolean) => {
       const where = place(a);
-      const link = /^https?:\/\//.test(where) ? `<a href="${escapeHtml(where)}" target="_blank" rel="noopener noreferrer">${a.meeting_url ? 'Zum Videocall' : escapeHtml(where)}</a>` : escapeHtml(where);
-      const manage = !past && a.status === 'confirmed' ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn secondary" href="/book/ticket/${encodeURIComponent(a.manage_token)}">Ticket</a><a class="btn secondary" href="/book/manage/${encodeURIComponent(a.manage_token)}">Verschieben oder absagen</a></div>` : '';
-      return `<div class="ap-card${past ? ' past' : ''}"><div><div class="when">${escapeHtml(when(a))} Uhr</div><div>${escapeHtml(a.calendar)}${a.title && a.title !== a.calendar ? ` · ${escapeHtml(a.title)}` : ''}</div>${where ? `<div class="ap-st">${link}</div>` : ''}<div class="ap-st">${escapeHtml(STATUS[a.status] ?? a.status)}</div></div>${manage}</div>`;
+      const link = /^https?:\/\//.test(where) ? `<a href="${escapeHtml(where)}" target="_blank" rel="noopener noreferrer">${a.meeting_url ? (en ? 'Join video call' : 'Zum Videocall') : escapeHtml(where)}</a>` : escapeHtml(where);
+      const manage = !past && a.status === 'confirmed' ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn secondary" href="/book/ticket/${encodeURIComponent(a.manage_token)}">Ticket</a><a class="btn secondary" href="/book/manage/${encodeURIComponent(a.manage_token)}">${en ? 'Reschedule or cancel' : 'Verschieben oder absagen'}</a></div>` : '';
+      return `<div class="ap-card${past ? ' past' : ''}"><div><div class="when">${escapeHtml(en ? new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: a.timezone || 'UTC' }).format(new Date(a.start_at)) : when(a))}${en ? '' : ' Uhr'}</div><div>${escapeHtml(a.calendar)}${a.title && a.title !== a.calendar ? ` · ${escapeHtml(a.title)}` : ''}</div>${where ? `<div class="ap-st">${link}</div>` : ''}<div class="ap-st">${escapeHtml((en ? ({ confirmed: 'Confirmed', showed: 'Attended', noshow: 'No show', cancelled: 'Canceled' } as Record<string, string>) : STATUS)[a.status] ?? a.status)}</div></div>${manage}</div>`;
     };
 
-    app.services.portalHeader = [...(app.services.portalHeader ?? []), (p: Portal, m: Member) => (hasAny(p.locationId, m.contact.id) ? `<a class="ap-link" href="${base(p)}" aria-label="Meine Termine">${ICON}<span>Meine Termine</span></a>` : '')];
+    app.services.portalHeader = [...(app.services.portalHeader ?? []), (p: Portal, m: Member) => (hasAny(p.locationId, m.contact.id) ? `<a class="ap-link" href="${base(p)}" aria-label="${locationEnglish(app, p.locationId) ? 'My appointments' : 'Meine Termine'}">${ICON}<span>${locationEnglish(app, p.locationId) ? 'My appointments' : 'Meine Termine'}</span></a>` : '')];
     app.services.portalHead = [...(app.services.portalHead ?? []), () => HEAD];
     app.services.portalDashboard = [
       ...(app.services.portalDashboard ?? []),
       (p: Portal, m: Member) => {
         const next = appointmentsOf(p.locationId, m.contact.id).find((a) => a.status === 'confirmed' && a.end_at >= new Date().toISOString());
         if (!next) return '';
-        return `<section class="ap-dash"><h2>${ICON} Nächster Termin</h2>${card(next, false)}<a href="${base(p)}">Alle Termine</a></section>`;
+        return `<section class="ap-dash"><h2>${ICON} ${locationEnglish(app, p.locationId) ? 'Next appointment' : 'Nächster Termin'}</h2>${card(next, false, locationEnglish(app, p.locationId))}<a href="${base(p)}">${locationEnglish(app, p.locationId) ? 'All appointments' : 'Alle Termine'}</a></section>`;
       },
     ];
     app.services.portalMemberCheck = [...(app.services.portalMemberCheck ?? []), (loc: string, cid: string) => hasAny(loc, cid)];
@@ -88,6 +89,7 @@ export const portalAppointmentsModule: Module = {
       if (!p) return k.unknownPortal();
       const m = k.memberOf(ctx, p);
       if (!m) return k.loginPage(p, { status: 401, next: ctx.path });
+      const en = locationEnglish(app, p.locationId);
       const nowIso = new Date().toISOString();
       const list = appointmentsOf(p.locationId, m.contact.id);
       const upcoming = list.filter((a) => a.end_at >= nowIso && a.status !== 'cancelled');
@@ -101,13 +103,13 @@ export const portalAppointmentsModule: Module = {
       }
       const book = [
         ...menus.map((x) => `<a class="ap-tile" href="/book/s/${encodeURIComponent(x.slug)}"><strong>${escapeHtml(x.name)}</strong>${x.intro ? `<div class="ap-st">${escapeHtml(String(x.intro).slice(0, 120))}</div>` : ''}</a>`),
-        ...calendars.map((c) => `<a class="ap-tile" href="/book/${encodeURIComponent(c.slug)}"><strong>${escapeHtml(c.name)}</strong><div class="ap-st">${c.duration} Min.${c.description ? ` · ${escapeHtml(String(c.description).slice(0, 100))}` : ''}</div></a>`),
+        ...calendars.map((c) => `<a class="ap-tile" href="/book/${encodeURIComponent(c.slug)}"><strong>${escapeHtml(c.name)}</strong><div class="ap-st">${c.duration} ${en ? 'min' : 'Min.'}${c.description ? ` · ${escapeHtml(String(c.description).slice(0, 100))}` : ''}</div></a>`),
       ].join('');
-      const body = `<div class="crumb"><a href="${p.base}">Start</a></div><h1>Meine Termine</h1>
-${upcoming.length ? upcoming.map((a) => card(a, false)).join('') : '<div class="panel empty"><p class="muted">Gerade steht kein Termin an.</p></div>'}
-${book ? `<h2 class="ap-h" style="margin-top:28px">${ICON} Neuen Termin buchen</h2><div class="ap-grid">${book}</div>` : ''}
-${past.length ? `<h2 style="margin-top:28px">Vergangene Termine</h2>${past.map((a) => card(a, true)).join('')}` : ''}`;
-      return k.page(p, { title: 'Meine Termine', body, member: m });
+      const body = `<div class="crumb"><a href="${p.base}">${en ? 'Home' : 'Start'}</a></div><h1>${en ? 'My appointments' : 'Meine Termine'}</h1>
+${upcoming.length ? upcoming.map((a) => card(a, false, en)).join('') : (en ? '<div class="panel empty"><p class="muted">No upcoming appointments.</p></div>' : '<div class="panel empty"><p class="muted">Gerade steht kein Termin an.</p></div>')}
+${book ? `<h2 class="ap-h" style="margin-top:28px">${ICON} ${en ? 'Book an appointment' : 'Neuen Termin buchen'}</h2><div class="ap-grid">${book}</div>` : ''}
+${past.length ? `<h2 style="margin-top:28px">${en ? 'Past appointments' : 'Vergangene Termine'}</h2>${past.map((a) => card(a, true, en)).join('')}` : ''}`;
+      return k.page(p, { title: en ? 'My appointments' : 'Meine Termine', body, member: m });
     });
   },
 };

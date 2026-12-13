@@ -1,3 +1,4 @@
+import { locationEnglish } from '../services/location-money.js';
 import type { Module } from '../core/app.js';
 import { bad, notFound } from '../core/http.js';
 import { escapeHtml } from '../core/template.js';
@@ -93,6 +94,7 @@ export const communityGamifyModule: Module = {
   ],
   register(app) {
     const { db, router } = app;
+    const tr = (p: { locationId: string }, de: string, en: string) => locationEnglish(app, p.locationId) ? en : de;
     const ui = communityUi(app);
     ui.head.push(() => CSS);
     const mustGroup = (loc: string, gid: string) => {
@@ -132,7 +134,7 @@ export const communityGamifyModule: Module = {
       const u = unlocksAt(app, g, Number(e.data.level));
       // Courses open with their own message elsewhere; channels and perks are announced here.
       const parts = [...u.channels.map((c) => `Kanal ${c}`), ...u.perks.map((p) => p.title)];
-      if (parts.length) notify(app, g, [String(e.data.contactId)], { kind: 'perk', text: `Neu freigeschaltet: ${parts.join(', ')}` });
+      if (parts.length) notify(app, g, [String(e.data.contactId)], { kind: 'perk', text: `${locationEnglish(app, g.location_id) ? 'Newly unlocked' : 'Neu freigeschaltet'}: ${parts.join(', ')}` });
     });
 
     // Hourly: the counters that no event moves (comments, likes, days, streaks) and the archive of finished months.
@@ -291,7 +293,7 @@ export const communityGamifyModule: Module = {
 
     // --- member pages -------------------------------------------------------------------------------------------------------------
     const perkCount = (gid: string) => db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_perks WHERE group_id = ?', gid)!.n + db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_channel_rules WHERE group_id = ? AND min_level > 1', gid)!.n;
-    ui.tabs.push((p, _m, g) => (perkCount(g.id) || groupSettings(g as any).level_unlocks.length ? [{ key: 'perks', href: `${kitOf(app).gHref(p, g)}/perks`, label: '🎁 Vorteile' }] : []));
+    ui.tabs.push((p, _m, g) => (perkCount(g.id) || groupSettings(g as any).level_unlocks.length ? [{ key: 'perks', href: `${kitOf(app).gHref(p, g)}/perks`, label: `🎁 ${tr(p, 'Vorteile', 'Perks')}` }] : []));
 
     router.get('/portal/:p/community/g/:group/perks', 'public', (ctx) =>
       kitOf(app).withGroup(ctx, (p, m, g) => {
@@ -307,23 +309,23 @@ export const communityGamifyModule: Module = {
             if (!u.courses.length && !u.channels.length && !u.perks.length) return '';
             const open = level <= myLvl || staff;
             const rows = [
-              ...u.courses.map((c) => `<div class="cm-perk${open ? '' : ' locked'}"><span class="ic">🎓</span><div class="bd"><strong>Kurs: ${escapeHtml(c)}</strong><div class="muted small">${open ? 'Ist in deinem Kursbereich freigeschaltet.' : 'Öffnet sich automatisch.'}</div></div></div>`),
-              ...u.channels.map((c) => `<div class="cm-perk${open ? '' : ' locked'}"><span class="ic">💬</span><div class="bd"><strong>Kanal: ${escapeHtml(c)}</strong><div class="muted small">${open ? 'Du findest ihn im Feed.' : 'Öffnet sich automatisch.'}</div></div></div>`),
+              ...u.courses.map((c) => `<div class="cm-perk${open ? '' : ' locked'}"><span class="ic">🎓</span><div class="bd"><strong>${tr(p, 'Kurs', 'Course')}: ${escapeHtml(c)}</strong><div class="muted small">${open ? tr(p, 'Ist in deinem Kursbereich freigeschaltet.', 'Unlocked in your course area.') : tr(p, 'Öffnet sich automatisch.', 'Unlocks automatically.')}</div></div></div>`),
+              ...u.channels.map((c) => `<div class="cm-perk${open ? '' : ' locked'}"><span class="ic">💬</span><div class="bd"><strong>${tr(p, 'Kanal', 'Channel')}: ${escapeHtml(c)}</strong><div class="muted small">${open ? tr(p, 'Du findest ihn im Feed.', 'Available in the feed.') : tr(p, 'Öffnet sich automatisch.', 'Unlocks automatically.')}</div></div></div>`),
               ...u.perks.map((pk) => {
                 let body = '';
                 if (open) {
                   if (pk.kind === 'coupon') body = `<div class="cm-code">${escapeHtml(pk.body)}</div>`;
-                  else if (pk.kind === 'link') body = `<p style="margin:6px 0 0"><a class="btn" href="${escapeHtml(pk.body)}" target="_blank" rel="noopener noreferrer">Öffnen</a></p>`;
-                  else if (pk.kind === 'file') body = pk.file ? `<p style="margin:6px 0 0"><a class="btn" href="${kit.gHref(p, g)}/perks/${encodeURIComponent(pk.id)}/download">Herunterladen${pk.filename ? ` (${escapeHtml(pk.filename)})` : ''}</a></p>` : '';
+                  else if (pk.kind === 'link') body = `<p style="margin:6px 0 0"><a class="btn" href="${escapeHtml(pk.body)}" target="_blank" rel="noopener noreferrer">${tr(p, 'Öffnen', 'Open')}</a></p>`;
+                  else if (pk.kind === 'file') body = pk.file ? `<p style="margin:6px 0 0"><a class="btn" href="${kit.gHref(p, g)}/perks/${encodeURIComponent(pk.id)}/download">${tr(p, 'Herunterladen', 'Download')}${pk.filename ? ` (${escapeHtml(pk.filename)})` : ''}</a></p>` : '';
                   else body = `<div class="prose small">${kit.renderText(p, pk.body, false)}</div>`;
                 }
-                return `<div class="cm-perk${open ? '' : ' locked'}"><span class="ic">${KIND_ICON[pk.kind] ?? '🎁'}</span><div class="bd"><strong>${escapeHtml(pk.title)}</strong>${pk.note && open ? `<div class="muted small">${escapeHtml(pk.note)}</div>` : ''}${open ? body : `<div class="muted small">🔒 Wird mit Level ${level} freigeschaltet.</div>`}</div></div>`;
+                return `<div class="cm-perk${open ? '' : ' locked'}"><span class="ic">${KIND_ICON[pk.kind] ?? '🎁'}</span><div class="bd"><strong>${escapeHtml(pk.title)}</strong>${pk.note && open ? `<div class="muted small">${escapeHtml(pk.note)}</div>` : ''}${open ? body : `<div class="muted small">🔒 ${tr(p, 'Wird mit Level', 'Unlocks at level')} ${level}.</div>`}</div></div>`;
               }),
             ].join('');
-            return `<section class="cm-box cm-lvl"><h3>${open ? '✅' : '🔒'} ${escapeHtml(l.name)} <small>ab ${l.points} Punkten${open ? '' : ` · noch ${Math.max(0, l.points - mine)}`}</small></h3>${rows}</section>`;
+            return `<section class="cm-box cm-lvl"><h3>${open ? '✅' : '🔒'} ${escapeHtml(l.name)} <small>${tr(p, 'ab', 'from')} ${l.points} ${tr(p, 'Punkten', 'points')}${open ? '' : ` · ${tr(p, 'noch', 'need')} ${Math.max(0, l.points - mine)}`}</small></h3>${rows}</section>`;
           })
           .join('');
-        return kit.frame(p, m, `Vorteile · ${g.name}`, `${kit.groupHead(p, g)}${kit.groupTabs(p, m, g, 'perks')}<div style="max-width:760px"><p class="muted">Du bist auf Level ${myLvl} mit ${mine} Punkten. Mit jedem Level öffnet sich mehr.</p>${blocks || '<div class="cm-box cm-empty"><p>Hier gibt es noch keine Vorteile.</p></div>'}</div>`);
+        return kit.frame(p, m, `${tr(p, 'Vorteile', 'Perks')} · ${g.name}`, `${kit.groupHead(p, g)}${kit.groupTabs(p, m, g, 'perks')}<div style="max-width:760px"><p class="muted">${tr(p, 'Du bist auf Level', 'You are at level')} ${myLvl} ${tr(p, 'mit', 'with')} ${mine} ${tr(p, 'Punkten. Mit jedem Level öffnet sich mehr.', 'points. Each level unlocks more.')}</p>${blocks || `<div class="cm-box cm-empty"><p>${tr(p, 'Hier gibt es noch keine Vorteile.', 'There are no perks yet.')}</p></div>`}</div>`);
       }),
     );
     router.get('/portal/:p/community/g/:group/perks/:pid/download', 'public', (ctx) =>
@@ -331,16 +333,16 @@ export const communityGamifyModule: Module = {
         const kit = kitOf(app);
         const pk = db.get<Perk>('SELECT * FROM community_perks WHERE id = ? AND group_id = ?', ctx.params.pid, g.id);
         const lvl = levelFor(memberPoints(app, g.id, m.contact.id), groupSettings(g as any).levels);
-        if (!pk || pk.kind !== 'file' || (lvl < pk.level && !CAN.moderate(kit.roleOf(g, m.contact.id)))) return kit.errorPage(p, m, 'Diese Datei gibt es nicht oder sie ist noch gesperrt.', 404);
-        return perkFileResponse(app, pk) ?? kit.errorPage(p, m, 'Die Datei fehlt.', 404);
+        if (!pk || pk.kind !== 'file' || (lvl < pk.level && !CAN.moderate(kit.roleOf(g, m.contact.id)))) return kit.errorPage(p, m, tr(p, 'Diese Datei gibt es nicht oder sie ist noch gesperrt.', 'This file is unavailable or still locked.'), 404);
+        return perkFileResponse(app, pk) ?? kit.errorPage(p, m, tr(p, 'Die Datei fehlt.', 'The file is missing.'), 404);
       }),
     );
 
     // Badges on the profile, and what comes next in the side column.
-    ui.profileView.push((_p, _m, groups, them) => {
+    ui.profileView.push((p, _m, groups, them) => {
       const e = earnedBy(app, groups.map((g) => g.id), them.id);
       if (!e.length) return '';
-      return `<div class="cm-box" style="margin:0 0 18px"><strong>Abzeichen</strong><div class="cm-badges" style="margin-top:8px">${e.map((x) => `<span class="cm-badge" title="${escapeHtml(x.badge.description)}"><i${x.badge.color ? ` style="background:${escapeHtml(x.badge.color)}"` : ''}>${escapeHtml(x.badge.emoji || '🏅')}</i>${escapeHtml(x.badge.name)}</span>`).join('')}</div></div>`;
+      return `<div class="cm-box" style="margin:0 0 18px"><strong>${tr(p, 'Abzeichen', 'Badges')}</strong><div class="cm-badges" style="margin-top:8px">${e.map((x) => `<span class="cm-badge" title="${escapeHtml(x.badge.description)}"><i${x.badge.color ? ` style="background:${escapeHtml(x.badge.color)}"` : ''}>${escapeHtml(x.badge.emoji || '🏅')}</i>${escapeHtml(x.badge.name)}</span>`).join('')}</div></div>`;
     });
     ui.side.push((p, m, g) => {
       const kit = kitOf(app);
@@ -352,7 +354,7 @@ export const communityGamifyModule: Module = {
       const mine = earnedBy(app, [g.id], m.contact.id).slice(0, 6);
       const open = badgesOf(app, g.id).length - earnedBy(app, [g.id], m.contact.id).length;
       if (!items.length && !mine.length) return '';
-      return `${items.length ? `<div class="cm-box"><h3>Bei Level ${lvl + 1} öffnet sich</h3><ul class="small" style="margin:0;padding-left:18px">${items.slice(0, 5).map((i) => `<li>${escapeHtml(i)}</li>`).join('')}</ul><p class="muted small" style="margin:8px 0 0">Noch ${Math.max(0, (s.levels[lvl]?.points ?? 0) - pts)} Punkte · <a href="${kit.gHref(p, g)}/perks">alle Vorteile</a></p></div>` : ''}${mine.length ? `<div class="cm-box"><h3>Meine Abzeichen</h3><div class="cm-badges">${mine.map((x) => `<span class="cm-badge" title="${escapeHtml(x.badge.description)}"><i${x.badge.color ? ` style="background:${escapeHtml(x.badge.color)}"` : ''}>${escapeHtml(x.badge.emoji || '🏅')}</i>${escapeHtml(x.badge.name)}</span>`).join('')}</div>${open > 0 ? `<p class="muted small" style="margin:8px 0 0">${open} weitere zu holen</p>` : ''}</div>` : ''}`;
+      return `${items.length ? `<div class="cm-box"><h3>${tr(p, 'Bei Level', 'At level')} ${lvl + 1} ${tr(p, 'öffnet sich', 'you unlock')}</h3><ul class="small" style="margin:0;padding-left:18px">${items.slice(0, 5).map((i) => `<li>${escapeHtml(i)}</li>`).join('')}</ul><p class="muted small" style="margin:8px 0 0">${tr(p, 'Noch', 'Need')} ${Math.max(0, (s.levels[lvl]?.points ?? 0) - pts)} ${tr(p, 'Punkte', 'more points')} · <a href="${kit.gHref(p, g)}/perks">${tr(p, 'alle Vorteile', 'all perks')}</a></p></div>` : ''}${mine.length ? `<div class="cm-box"><h3>${tr(p, 'Meine Abzeichen', 'My badges')}</h3><div class="cm-badges">${mine.map((x) => `<span class="cm-badge" title="${escapeHtml(x.badge.description)}"><i${x.badge.color ? ` style="background:${escapeHtml(x.badge.color)}"` : ''}>${escapeHtml(x.badge.emoji || '🏅')}</i>${escapeHtml(x.badge.name)}</span>`).join('')}</div>${open > 0 ? `<p class="muted small" style="margin:8px 0 0">${open} ${tr(p, 'weitere zu holen', 'more to earn')}</p>` : ''}</div>` : ''}`;
     });
     ui.notificationIcon.push((k) => (k === 'badge' ? '🏅' : k === 'perk' ? '🎁' : undefined));
     ui.notificationTarget.push((p, n) => {

@@ -1,3 +1,4 @@
+import { locationCurrency, locationEnglish, locationMoney } from './location-money.js';
 import type { App } from '../core/app.js';
 import { parseJson } from '../core/db.js';
 import { HttpError, bad, notFound } from '../core/http.js';
@@ -121,7 +122,7 @@ export function createQuote(app: App, loc: string, dealId: string, o: { userId?:
     number: '',
     title: String(o.title ?? '').trim().slice(0, 200) || deal.name || 'Angebot',
     status: 'draft',
-    currency: deal.currency || 'EUR',
+    currency: deal.currency || locationCurrency(app, loc),
     tax_mode: settings.tax_mode,
     intro: '',
     terms: '',
@@ -221,10 +222,12 @@ export function duplicateQuote(app: App, loc: string, q: QuoteRow, userId: strin
 const totalsOut = (t: SalesTotals) => ({ list_cents: t.list_cents, discount_cents: t.discount_cents, net_cents: t.subtotal_cents, tax_cents: t.tax_cents, total_cents: t.total_cents, groups: t.groups });
 
 /** What the customer owes at acceptance for a choice (null when nothing is due then). */
-export function dueOnAccept(q: Pick<QuoteRow, 'payment' | 'tax_mode' | 'doc'>, totals: SalesTotals): { kind: 'deposit' | 'full'; label: string; total_cents: number; net_cents: number } | null {
-  if (q.payment.mode === 'full') return { kind: 'full', label: 'Gesamtbetrag', total_cents: totals.total_cents, net_cents: totals.subtotal_cents };
+export function dueOnAccept(q: Pick<QuoteRow, 'payment' | 'tax_mode' | 'doc'>, totals: SalesTotals, english = false): { kind: 'deposit' | 'full'; label: string; total_cents: number; net_cents: number } | null {
+  if (q.payment.mode === 'full') return { kind: 'full', label: english ? 'Full amount' : 'Gesamtbetrag', total_cents: totals.total_cents, net_cents: totals.subtotal_cents };
   if (q.payment.mode !== 'deposit') return null;
-  const label = q.payment.type === 'percent' ? `Anzahlung ${String(q.payment.value).replace('.', ',')} %` : 'Anzahlung';
+  const label = english
+    ? (q.payment.type === 'percent' ? `Deposit (${q.payment.value}%)` : 'Deposit')
+    : q.payment.type === 'percent' ? `Anzahlung ${String(q.payment.value).replace('.', ',')} %` : 'Anzahlung';
   const d = depositLines(totals, q.payment, label, q.tax_mode);
   return { kind: 'deposit', label, total_cents: d.totals.total_cents, net_cents: d.totals.subtotal_cents };
 }
@@ -251,7 +254,7 @@ export function quoteOut(app: App, q: QuoteRow, sel?: Selection | null) {
     options: q.doc.options.map((o) => ({ option_id: o.id, totals: totalsOut(optionTotals(q.doc, q.tax_mode).find((x) => x.option_id === o.id)!.totals) })),
     due_on_accept: (() => {
       try {
-        return dueOnAccept(q, totals);
+        return dueOnAccept(q, totals, locationEnglish(app, q.location_id));
       } catch {
         return null;
       }
@@ -318,12 +321,12 @@ async function sendQuoteNow(app: App, loc: string, q0: QuoteRow, o: SendOpts): P
   const totals = quoteTotals(q.doc, selection, q.tax_mode);
   let message: { status: string; error?: string | null } | undefined;
   if (deliver) {
-    const vars = { contact: contactVars(contact), location, quote: { number: q.number, title: q.title, url, total: centsToMoney(totals.total_cents, q.currency), valid_until: (patch.valid_until ?? q.valid_until ?? '').split('-').reverse().join('.') } };
+    const vars = { contact: contactVars(contact), location, quote: { number: q.number, title: q.title, url, total: locationMoney(app, loc, totals.total_cents, q.currency), valid_until: locationEnglish(app, loc) ? (patch.valid_until ?? q.valid_until ?? '') : (patch.valid_until ?? q.valid_until ?? '').split('-').reverse().join('.') } };
     const m = await sendToContact(app, loc, {
       contactId: contact.id,
       channel,
-      subject: render(String(o.subject ?? '').trim() || 'Ihr Angebot {{quote.number}} von {{location.name}}', vars),
-      body: render(String(o.body ?? '').trim() || 'Hallo {{contact.first_name|}},\n\nvielen Dank für Ihr Interesse. Hier ist unser Angebot „{{quote.title}}“ – Sie können es online ansehen, eine Variante wählen und direkt annehmen:\n{{quote.url}}\n\nGültig bis {{quote.valid_until}}.\n\nViele Grüße\n{{location.name}}', vars),
+      subject: render(String(o.subject ?? '').trim() || (locationEnglish(app, loc) ? 'Your quote {{quote.number}} from {{location.name}}' : 'Ihr Angebot {{quote.number}} von {{location.name}}'), vars),
+      body: render(String(o.body ?? '').trim() || (locationEnglish(app, loc) ? 'Hello {{contact.first_name|}},\n\nThank you for your interest. View, choose an option, and accept your quote “{{quote.title}}” online:\n{{quote.url}}\n\nValid through {{quote.valid_until}}.\n\nBest,\n{{location.name}}' : 'Hallo {{contact.first_name|}},\n\nvielen Dank für Ihr Interesse. Hier ist unser Angebot „{{quote.title}}“ – Sie können es online ansehen, eine Variante wählen und direkt annehmen:\n{{quote.url}}\n\nGültig bis {{quote.valid_until}}.\n\nViele Grüße\n{{location.name}}'), vars),
       userId: o.userId,
       source: 'Angebot',
       ignoreDnd: true,
@@ -419,11 +422,12 @@ export async function acceptQuote(app: App, tok: string, input: AcceptInput): Pr
   if (!items.length || totals.total_cents <= 0) throw bad('Das Angebot hat keinen Betrag');
   const contact = getContact(app, loc, q.contact_id);
   const location = app.location(loc)!;
-  const due = dueOnAccept(q, totals);
+  const due = dueOnAccept(q, totals, locationEnglish(app, loc));
   const text = quoteContractText({
     number: q.number,
     title: q.title,
     currency: q.currency,
+    english: locationEnglish(app, loc),
     valid_until: q.valid_until,
     intro: q.intro,
     terms: q.terms,
@@ -447,9 +451,9 @@ export async function acceptQuote(app: App, tok: string, input: AcceptInput): Pr
       items: quoteDocItems(q.doc, selection),
       currency: q.currency,
       tax_mode: q.tax_mode,
-      notes: [q.terms.trim(), `Angenommen am ${new Date().toLocaleDateString('de-DE', { timeZone: location.timezone })} von ${name}.`].filter(Boolean).join('\n\n'),
+      notes: [q.terms.trim(), locationEnglish(app, loc) ? `Accepted on ${new Date().toLocaleDateString('en-US', { timeZone: location.timezone })} by ${name}.` : `Angenommen am ${new Date().toLocaleDateString('de-DE', { timeZone: location.timezone })} von ${name}.`].filter(Boolean).join('\n\n'),
     });
-    const contract = createSignedContract(app, { locationId: loc, contactId: q.contact_id, title: `Angebot ${q.number}: ${q.title}`, content: text, signerName: name, signature: input.signature, ip: input.ip, userAgent: input.userAgent });
+    const contract = createSignedContract(app, { locationId: loc, contactId: q.contact_id, title: `${locationEnglish(app, loc) ? 'Quote' : 'Angebot'} ${q.number}: ${q.title}`, content: text, signerName: name, signature: input.signature, ip: input.ip, userAgent: input.userAgent });
     app.db.run(`UPDATE invoices SET status = 'accepted', sent_at = COALESCE(sent_at, ?), updated_at = ? WHERE id = ?`, now(), now(), estimate.id);
     invAudit(app, loc, estimate.id, 'quote.accepted', `online angenommen und unterschrieben (${name})`, SYSTEM);
     app.db.run(`UPDATE deal_quotes SET selection = ?, accepted_total_cents = ?, signer_name = ?, contract_id = ?, estimate_id = ?, updated_at = ? WHERE id = ?`, JSON.stringify(selection), totals.total_cents, name, contract.id, estimate.id, now(), q.id);
@@ -481,13 +485,14 @@ export async function acceptQuote(app: App, tok: string, input: AcceptInput): Pr
       let inv;
       if (due.kind === 'full') inv = convertEstimate(app, loc, done.estimateId, actor, { inv_type: 'standard' });
       else {
-        const dep = depositLines(totals, q.payment, due.label, q.tax_mode);
-        inv = createInvoice(app, loc, { kind: 'invoice', inv_type: 'partial', contact_id: q.contact_id, title: `${due.label} zu Angebot ${q.number}`, items: dep.items.map((i) => ({ ...i, name: `${i.name} – Angebot ${q.number}`.slice(0, 300) })), currency: q.currency, tax_mode: q.tax_mode, notes: q.terms.trim() });
+        const depositLabel = locationEnglish(app, loc) ? (q.payment.type === 'percent' ? `Deposit ${q.payment.value}%` : 'Deposit') : due.label;
+        const dep = depositLines(totals, q.payment, depositLabel, q.tax_mode);
+        inv = createInvoice(app, loc, { kind: 'invoice', inv_type: 'partial', contact_id: q.contact_id, title: locationEnglish(app, loc) ? `${depositLabel} for quote ${q.number}` : `${due.label} zu Angebot ${q.number}`, items: dep.items.map((i) => ({ ...i, name: `${i.name} – ${locationEnglish(app, loc) ? 'quote' : 'Angebot'} ${q.number}`.slice(0, 300) })), currency: q.currency, tax_mode: q.tax_mode, notes: q.terms.trim() });
         app.db.run('UPDATE invoices SET ref_id = ? WHERE id = ?', done.estimateId, inv.id);
       }
       let sent = false;
       try {
-        const out = await sendInvoice(app, loc, { id: inv.id }, { actor, subject: `${due.kind === 'full' ? 'Rechnung' : 'Anzahlungsrechnung'} zu Ihrem Angebot ${q.number}` });
+        const out = await sendInvoice(app, loc, { id: inv.id }, { actor, subject: locationEnglish(app, loc) ? `${due.kind === 'full' ? 'Invoice' : 'Deposit invoice'} for quote ${q.number}` : `${due.kind === 'full' ? 'Rechnung' : 'Anzahlungsrechnung'} zu Ihrem Angebot ${q.number}` });
         inv = out;
         sent = true;
       } catch (e) {
@@ -508,7 +513,7 @@ export async function acceptQuote(app: App, tok: string, input: AcceptInput): Pr
   void notifyTeam(app, loc, `Angebot angenommen: ${q.number}`, `${name} hat „${q.title}“ angenommen und unterschrieben (${centsToMoney(totals.total_cents, q.currency)}).${problem ? `\n\nAchtung: ${problem}` : ''}\n\n${quoteUrl(app, q)}`);
   // A short confirmation with the signed copy; the invoice mail (if any) came separately.
   if (contact?.email && !result?.sent) {
-    void sendToContact(app, loc, { contactId: contact.id, channel: 'email', subject: `Danke – Ihr Angebot ${q.number} ist angenommen`, body: `Hallo ${contact.first_name || ''},\n\nvielen Dank für Ihren Auftrag. Ihre unterschriebene Kopie finden Sie hier:\n${done.contract.url}\n\nViele Grüße\n${location.name}`, source: 'Angebot', ignoreDnd: true });
+    void sendToContact(app, loc, { contactId: contact.id, channel: 'email', subject: locationEnglish(app, loc) ? `Thank you – quote ${q.number} is accepted` : `Danke – Ihr Angebot ${q.number} ist angenommen`, body: locationEnglish(app, loc) ? `Hello ${contact.first_name || ''},\n\nThank you for your order. Your signed copy is here:\n${done.contract.url}\n\nBest,\n${location.name}` : `Hallo ${contact.first_name || ''},\n\nvielen Dank für Ihren Auftrag. Ihre unterschriebene Kopie finden Sie hier:\n${done.contract.url}\n\nViele Grüße\n${location.name}`, source: 'Angebot', ignoreDnd: true });
   }
   return { quote: cur, invoice: result };
 }

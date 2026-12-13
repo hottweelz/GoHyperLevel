@@ -1,5 +1,6 @@
+import { accountLabel, reportAccountLabel } from '../account-labels';
 import { useEffect, useState } from 'react';
-import { api, d, dt, money } from '../api';
+import { api, d, dt, settlementMoney as money } from '../api';
 import { Icon } from '../icons';
 import { act, Badge, Check, confirmAsk, Empty, Field, Input, Modal, navigate, PageHead, pressable, Select, Spinner, Stat, Tabs, Textarea, toast, useLoad } from '../ui';
 import { Disclaimer, EuroInput, FileButton, dlHref, euroText, germanDate, parseEuro, signedMoney, ymdLocal } from './boCommon';
@@ -27,7 +28,7 @@ export function Accounting({ tab }: { tab?: string }) {
   const tx = useT('accounting');
   const t = TABS.some(([k]) => k === tab) ? tab! : 'overview';
   const status = useLoad(() => api.get('/api/accounting/status'), []);
-  const accounts = useLoad(() => (status.data?.enabled ? api.get('/api/accounting/accounts?active=1') : Promise.resolve([])), [status.data?.enabled]);
+  const accounts = useLoad(() => (status.data?.enabled ? api.get('/api/accounting/accounts') : Promise.resolve([])), [status.data?.enabled]);
   const st = status.data;
   if (!st) return status.error ? <p style={{ color: 'var(--red)' }}>{status.error}</p> : <Spinner />;
   const reload = () => void status.reload();
@@ -40,17 +41,17 @@ export function Accounting({ tab }: { tab?: string }) {
       <Disclaimer compact={t !== 'overview'} text={st.disclaimer} />
       <Tabs tabs={TABS.map(([k, l]) => [k, label(k, tx(l))])} value={t} onChange={(v) => navigate(`accounting/${v}`)} />
       <datalist id="acc-accounts">
-        {(accounts.data ?? []).map((a: any) => (
+        {(accounts.data ?? []).filter((a: any) => a.active).map((a: any) => (
           <option key={a.number} value={a.number}>
-            {a.name}
+            {accountLabel(tx.locale, a)}
           </option>
         ))}
       </datalist>
-      {t === 'overview' && <Overview st={st} />}
+      {t === 'overview' && <Overview st={st} accounts={accounts.data ?? []} />}
       {t === 'receipts' && <Receipts accounts={accounts.data ?? []} onChange={reload} />}
       {t === 'entries' && <Entries accounts={accounts.data ?? []} lockedThrough={st.locked_through} />}
       {t === 'bank' && <BankTab accounts={accounts.data ?? []} onChange={reload} />}
-      {t === 'reports' && <ReportsTab />}
+      {t === 'reports' && <ReportsTab accounts={accounts.data ?? []} />}
       {t === 'export' && <ExportTab st={st} onChange={reload} />}
       {t === 'accounts' && <AccountsTab onChange={() => void accounts.reload()} />}
       {t === 'settings' && <SettingsTab onChange={reload} />}
@@ -89,7 +90,7 @@ function Setup({ st, onDone }: { st: any; onDone: () => void }) {
 
 // --- overview ---------------------------------------------------------------------------------------------------------------
 
-function Overview({ st }: { st: any }) {
+function Overview({ st, accounts }: { st: any; accounts: any[] }) {
   const tx = useT('accounting');
   const year = new Date().getFullYear();
   const sum = useLoad(() => api.get(`/api/accounting/summary?from=${year}-01-01&to=${year}-12-31`), []);
@@ -154,7 +155,7 @@ function Overview({ st }: { st: any }) {
               {s.top_expenses.map((e: any) => (
                 <tr key={e.account}>
                   <td className="mono">{e.account}</td>
-                  <td>{e.name}</td>
+                  <td>{reportAccountLabel(tx.locale, e.account, e.name, accounts)}</td>
                   <td className="num">{money(e.cents)}</td>
                 </tr>
               ))}
@@ -305,7 +306,7 @@ function ReceiptEditor({ id, accounts, onClose }: { id: string; accounts: any[];
   });
   const save = () => act(() => api.patch(`/api/accounting/receipts/${id}`, body()));
   const ex = x.extraction ?? {};
-  const accountName = accounts.find((a) => a.number === f.account)?.name;
+  const accountName = accountLabel(tx.locale, accounts.find((a) => a.number === f.account));
   return (
     <Modal
       wide
@@ -428,7 +429,7 @@ function Entries({ accounts, lockedThrough }: { accounts: any[]; lockedThrough: 
   const qs = new URLSearchParams({ from, to, ...(q ? { q } : {}), ...(source ? { source } : {}), limit: '200' }).toString();
   const list = useLoad(() => api.get(`/api/accounting/entries?${qs}`), [qs]);
   const rows: any[] = list.data?.entries ?? [];
-  const acc = (n: string) => accounts.find((a) => a.number === n)?.name ?? '';
+  const acc = (n: string) => accountLabel(tx.locale, accounts.find((a) => a.number === n));
   const done = () => (setModal(undefined), void list.reload());
   return (
     <>
@@ -526,7 +527,7 @@ function NewEntry({ accounts, lockedThrough, onClose, onDone }: { accounts: any[
   const [f, setF] = useState({ date: ymdLocal(), text: '', doc_ref: '' });
   const [rows, setRows] = useState([{ debit: '', credit: '', amount: '', tax_code: 'none', text: '' }]);
   const upd = (i: number, k: string, v: string) => setRows((r) => r.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
-  const name = (n: string) => accounts.find((a) => a.number === n)?.name ?? '';
+  const name = (n: string) => accountLabel(tx.locale, accounts.find((a) => a.number === n));
   return (
     <Modal
       wide
@@ -613,7 +614,7 @@ function NewEntry({ accounts, lockedThrough, onClose, onDone }: { accounts: any[
 
 function EntryView({ entry, accounts, onClose }: { entry: any; accounts: any[]; onClose: () => void }) {
   const tx = useT('accounting');
-  const name = (n: string) => accounts.find((a) => a.number === n)?.name ?? '';
+  const name = (n: string) => accountLabel(tx.locale, accounts.find((a) => a.number === n));
   return (
     <Modal wide title={tx('Buchung {number}', { number: String(entry.number) })} onClose={onClose}>
       <div className="grid2">

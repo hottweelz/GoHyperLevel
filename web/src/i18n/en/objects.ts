@@ -2,7 +2,7 @@ import type { Catalog } from '../registry';
 
 /** English – pages/Objects.tsx, pages/ObjectKit.tsx, pages/Companies.tsx, pages/Properties.tsx. */
 export default {
-  'Bezeichnung, z. B. Kennzeichen': 'Label, e.g. licence plate',
+  'Bezeichnung, z. B. Kennzeichen': 'Label, e.g. license plate',
   'Optionen, mit Komma': 'Options, comma-separated',
   'Pflicht': 'Required',
   'Eindeutig': 'Unique',
@@ -21,7 +21,7 @@ export default {
   'Wofür ist das Objekt da?': 'What is the object for?',
   'Anzeige-Eigenschaft': 'Display property',
   'Name eines Datensatzes in Listen und Verknüpfungen': 'Name of a record in lists and associations',
-  'Eindeutig (z. B. Kennzeichen)': 'Unique (e.g. licence plate)',
+  'Eindeutig (z. B. Kennzeichen)': 'Unique (e.g. license plate)',
   'Text, E-Mail, Telefon, URL, Zahl oder Datum': 'Text, email, phone, URL, number or date',
   'Symbol': 'Icon',
   'Symbol {n}': 'Icon {n}',

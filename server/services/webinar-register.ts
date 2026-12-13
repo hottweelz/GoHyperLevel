@@ -7,6 +7,7 @@ import { id as newId, normalizeEmail } from '../core/util.js';
 import { addTags, getContact, logActivity, upsertContact, type Contact } from './contacts.js';
 import { notifyTeam, sendToContact } from './messaging.js';
 import { offersSession, sessionEnd, sessionKey, upcomingSessions, type SessionKind } from './webinar-schedule.js';
+import { locationEnglish } from './location-money.js';
 import { clock, getRegistration, getWebinar, linksOf, locationTz, timeText, webinarTz, whenText, type Registration, type Webinar } from './webinar-store.js';
 
 /**
@@ -59,37 +60,39 @@ const upcomingList = (app: App, w: Webinar, at: Date) => upcomingSessions(w.sche
 
 /** Registers a contact; the same contact for the same session gives back the existing registration. */
 export function registerContact(app: App, w: Webinar, input: RegisterInput): Registered {
+  const en = locationEnglish(app, w.location_id);
+  const tr = (english: string, german: string) => en ? english : german;
   const at = nowOf(app);
   const tz = isValidTz(String(input.tz ?? '')) ? String(input.tz) : webinarTz(app, w);
-  if (w.status !== 'published') throw new HttpError(409, 'Dieses Webinar ist noch nicht veröffentlicht');
+  if (w.status !== 'published') throw new HttpError(409, tr('This webinar is not published yet', 'Dieses Webinar ist noch nicht veröffentlicht'));
 
   // 1) the person (an error about the input comes before the search for a seat)
   let contact: Contact | undefined;
   if (input.contact_id) {
     contact = getContact(app, w.location_id, input.contact_id);
-    if (!contact) throw bad('Kontakt nicht gefunden');
-    if (!contact.email) throw bad('Der Kontakt hat keine E-Mail-Adresse – ohne sie kann es keine Bestätigung geben');
+    if (!contact) throw bad(tr('Contact not found', 'Kontakt nicht gefunden'));
+    if (!contact.email) throw bad(tr('The contact needs an email address to receive confirmation', 'Der Kontakt hat keine E-Mail-Adresse – ohne sie kann es keine Bestätigung geben'));
   } else {
     const email = normalizeEmail(input.email);
-    if (!EMAIL.test(email)) throw bad('Bitte eine gültige E-Mail-Adresse angeben');
-    if (!String(input.first_name ?? input.name ?? '').trim()) throw bad('Bitte den Vornamen angeben');
+    if (!EMAIL.test(email)) throw bad(tr('Enter a valid email address', 'Bitte eine gültige E-Mail-Adresse angeben'));
+    if (!String(input.first_name ?? input.name ?? '').trim()) throw bad(tr('Enter your first name', 'Bitte den Vornamen angeben'));
   }
 
   // 2) the session
   let start = String(input.session ?? '').trim();
   let kind: SessionKind;
   if (start === 'ondemand' || (!start && w.schedule.ondemand.enabled && !w.schedule.fixed.enabled && !w.schedule.dates.length && !w.schedule.jit.enabled)) {
-    if (!w.schedule.ondemand.enabled) throw bad('„Sofort starten“ ist für dieses Webinar nicht eingerichtet');
+    if (!w.schedule.ondemand.enabled) throw bad(tr('Start now is not available for this webinar', '„Sofort starten“ ist für dieses Webinar nicht eingerichtet'));
     start = sessionKey(at.getTime());
     kind = 'ondemand';
   } else {
     if (!start) {
       const next = upcomingList(app, w, at).find((s) => s.kind !== 'ondemand' && !(w.schedule.max_per_session > 0 && countFor(app, w.id, s.start) >= w.schedule.max_per_session));
-      if (!next) throw new HttpError(409, 'Zurzeit ist kein Termin buchbar');
+      if (!next) throw new HttpError(409, tr('No sessions are available right now', 'Zurzeit ist kein Termin buchbar'));
       start = next.start;
     }
     const k = offersSession(w.schedule, locationTz(app, w.location_id), start, at);
-    if (!k) throw bad('Diesen Termin gibt es nicht (mehr) – bitte einen anderen wählen');
+    if (!k) throw bad(tr('This session is unavailable. Choose another session', 'Diesen Termin gibt es nicht (mehr) – bitte einen anderen wählen'));
     kind = k;
   }
 
@@ -106,7 +109,7 @@ export function registerContact(app: App, w: Webinar, input: RegisterInput): Reg
     if (have) return reuse(app, w, have, contact, tz);
   }
   const max = w.schedule.max_per_session;
-  if (kind !== 'ondemand' && max > 0 && countFor(app, w.id, start) >= max) throw new HttpError(409, 'Dieser Termin ist leider ausgebucht – bitte einen anderen wählen');
+  if (kind !== 'ondemand' && max > 0 && countFor(app, w.id, start) >= max) throw new HttpError(409, tr('This session is full. Choose another session', 'Dieser Termin ist leider ausgebucht – bitte einen anderen wählen'));
 
   if (!contact) {
     const r = upsertContact(
@@ -142,7 +145,7 @@ export function registerContact(app: App, w: Webinar, input: RegisterInput): Reg
   logActivity(app, w.location_id, contact.id, 'webinar.registered', `Für Webinar „${w.title}“ angemeldet (${whenText(start, tz)})`, { webinar_id: w.id, session: start });
   app.events.emit(w.location_id, 'webinar.registered', eventData(app, w, reg, contact, { join_url: links.join_url, replay_url: links.replay_url }));
   if (!input.silent) void sendConfirmation(app, w, reg).catch((e) => console.error('[webinar] confirmation:', e));
-  if (w.settings.registration.notify_team) void notifyTeam(app, w.location_id, `Neue Webinar-Anmeldung: ${w.title}`, `${contact.first_name} ${contact.last_name} <${contact.email}>\nTermin: ${whenText(start, webinarTz(app, w))}`).catch(() => undefined);
+  if (w.settings.registration.notify_team) void notifyTeam(app, w.location_id, locationEnglish(app, w.location_id) ? `New webinar registration: ${w.title}` : `Neue Webinar-Anmeldung: ${w.title}`, `${contact.first_name} ${contact.last_name} <${contact.email}>\n${locationEnglish(app, w.location_id) ? 'Session' : 'Termin'}: ${locationEnglish(app, w.location_id) ? new Intl.DateTimeFormat('en-US', { dateStyle: 'full', timeStyle: 'short', timeZone: webinarTz(app, w) }).format(new Date(start)) : whenText(start, webinarTz(app, w))}`).catch(() => undefined);
   return { registration: reg, contact, created: true, session: { start, kind } };
 }
 
@@ -186,7 +189,7 @@ function mergeData(app: App, w: Webinar, reg: Registration, contact: Contact) {
     contact,
     location: { name: loc?.name ?? '' },
     webinar: { title: w.title, presenter: w.presenter_name, description: w.description, duration: clock(w.duration_s) },
-    session: { start: reg.session_start, start_text: whenText(reg.session_start, tz), start_time: timeText(reg.session_start, tz), tz },
+    session: { start: reg.session_start, start_text: locationEnglish(app, w.location_id) ? new Intl.DateTimeFormat('en-US', { dateStyle: 'full', timeStyle: 'short', timeZone: tz }).format(new Date(reg.session_start)) : whenText(reg.session_start, tz), start_time: locationEnglish(app, w.location_id) ? new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz }).format(new Date(reg.session_start)) : timeText(reg.session_start, tz), tz },
     ...links,
   };
 }
@@ -209,7 +212,7 @@ export function icsOf(app: App, w: Webinar, reg: Registration): string {
     `DTSTART:${fmt(reg.session_start)}`,
     `DTEND:${fmt(end)}`,
     `SUMMARY:${esc(w.title)}`,
-    `DESCRIPTION:${esc(`${w.presenter_name ? `${w.presenter_name}\n` : ''}Automatisiertes Webinar – hier geht es zum Raum: ${links.join_url}`)}`,
+    `DESCRIPTION:${esc(`${w.presenter_name ? `${w.presenter_name}\n` : ''}${w.location_id && locationEnglish(app, w.location_id) ? 'Automated webinar – join the room:' : 'Automatisiertes Webinar – hier geht es zum Raum:'} ${links.join_url}`)}`,
     `URL:${links.join_url}`,
     `STATUS:${reg.status === 'cancelled' ? 'CANCELLED' : 'CONFIRMED'}`,
     'BEGIN:VALARM',

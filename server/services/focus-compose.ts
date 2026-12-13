@@ -263,14 +263,14 @@ export function sourceOf(def: WidgetDef, config: Record<string, unknown>, view: 
 // --- the spoken answer: facts taken from the data that was read ------------------------------------------------------
 
 /** Plain spaces instead of Intl's narrow/no-break ones: the sentence is read aloud and searched as text. */
-const formatValue = (v: number, format: string, lang: Lang) => formatRaw(v, format, lang).replace(/[\u00a0\u202f]/g, ' ');
+const formatValue = (v: number, format: string, lang: Lang, currency: string) => formatRaw(v, format, lang, currency).replace(/[\u00a0\u202f]/g, ' ');
 
-function formatRaw(v: number, format: string, lang: Lang): string {
-  const locale = lang === 'en' ? 'en-GB' : lang === 'es' ? 'es-ES' : 'de-DE';
+function formatRaw(v: number, format: string, lang: Lang, currency: string): string {
+  const locale = lang === 'en' ? 'en-US' : lang === 'es' ? 'es-ES' : 'de-DE';
   const nf = (max: number) => new Intl.NumberFormat(locale, { maximumFractionDigits: max });
   switch (format) {
     case 'money':
-      return new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR', maximumFractionDigits: Math.abs(v) >= 1000 ? 0 : 2 }).format(v);
+      return new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: Math.abs(v) >= 1000 ? 0 : 2 }).format(v);
     case 'percent':
       return lang === 'en' ? `${nf(1).format(v)}%` : `${nf(1).format(v)} %`;
     case 'days':
@@ -283,17 +283,17 @@ function formatRaw(v: number, format: string, lang: Lang): string {
 }
 
 /** Up to three short facts ("Offene Deals: 12") from key figures and today's appointments – numbers the widgets read, never the model. */
-export function factsOf(tiles: { type: string; title: string; config: Record<string, unknown>; view?: View }[], lang: Lang): string[] {
+export function factsOf(tiles: { type: string; title: string; config: Record<string, unknown>; view?: View }[], lang: Lang, currency = 'EUR'): string[] {
   const out: string[] = [];
   for (const x of tiles) {
     const v = x.view;
     if (!v || out.length >= 3) continue;
     if (v.kind === 'report' && v.viz === 'kpi') {
-      const r = v.result as { totals?: { v?: (number | null)[] }; measures?: { format?: string }[] } | null;
+      const r = v.result as { totals?: { v?: (number | null)[] }; measures?: { format?: string }[]; currency?: string } | null;
       const n = r?.totals?.v?.[0];
-      if (typeof n === 'number' && Number.isFinite(n)) out.push(`${x.title}: ${formatValue(n, r?.measures?.[0]?.format ?? 'number', lang)}`);
+      if (typeof n === 'number' && Number.isFinite(n)) out.push(`${x.title}: ${formatValue(n, r?.measures?.[0]?.format ?? 'number', lang, r?.currency ?? currency)}`);
     } else if (v.kind === 'number' && typeof v.value === 'number') {
-      out.push(`${x.title}: ${formatValue(v.value, v.format ?? 'number', lang)}`);
+      out.push(`${x.title}: ${formatValue(v.value, v.format ?? 'number', lang, currency)}`);
     } else if (v.kind === 'agenda' && Number(x.config.days) === 1) {
       const n = v.days.reduce((s, d) => s + d.items.length, 0);
       out.push(`${lang === 'en' ? 'Appointments today' : lang === 'es' ? 'Citas de hoy' : 'Termine heute'}: ${n}`);

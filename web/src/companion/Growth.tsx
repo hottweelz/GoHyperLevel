@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { TrendingDown, TrendingUp } from 'lucide-react';
 import { api } from '../api';
+import { locationCurrency } from '../i18n/currency';
 import { useT } from '../i18n';
 import { Check, Field, Select, act } from '../ui';
 import { openCheckin, type CompanionPrefs } from './store';
@@ -65,26 +66,30 @@ export function GrowthBriefingFields({ p, save, name, onClose }: { p: CompanionP
 
 export interface GrowthView {
   kind: 'daily' | 'weekly';
+  currency?: string;
+  currency_breakdown?: GrowthView[];
   kpis: Record<string, number | null>;
   prev: Record<string, number | null>;
   deltas: Record<string, number | null>;
 }
 
-const money = (v: number | null | undefined, locale: string) => new Intl.NumberFormat(locale === 'en' ? 'en-GB' : locale === 'es' ? 'es-ES' : 'de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(Math.round(Number(v) || 0));
+const money = (v: number | null | undefined, locale: string, currency?: string) => new Intl.NumberFormat(locale === 'en' ? 'en-US' : locale === 'es' ? 'es-ES' : 'de-DE', { style: 'currency', currency: currency || locationCurrency(), maximumFractionDigits: 0 }).format(Math.round(Number(v) || 0));
 
 /** The week's numbers of a growth check-in: revenue, new leads, deals won, win rate, open pipeline – with the change to last week. */
 export function GrowthKpis({ g, locale }: { g: GrowthView; locale: string }) {
   const t = useT('companion');
+  if (g.currency_breakdown?.length) return <>{g.currency_breakdown.map((slice) => <GrowthKpis key={slice.currency} g={{ ...slice, kind: g.kind }} locale={locale} />)}</>;
   const k = g.kpis;
   const rows: [string, string, number | null][] = [
-    [t('Umsatz (7 Tage)'), money(k.revenue, locale), g.deltas.revenue],
+    [t('Umsatz (7 Tage)'), money(k.revenue, locale, g.currency), g.deltas.revenue],
     [t('Neue Leads'), String(k.leads ?? 0), g.deltas.leads],
-    [t('Gewonnen'), `${k.won_count ?? 0} · ${money(k.won_value, locale)}`, g.deltas.won_value],
+    [t('Gewonnen'), `${k.won_count ?? 0} · ${money(k.won_value, locale, g.currency)}`, g.deltas.won_value],
     [t('Abschlussquote'), k.win_rate === null || k.win_rate === undefined ? '–' : `${Math.round(Number(k.win_rate) * 100)} %`, null],
-    [t('Offene Pipeline'), money(k.pipeline, locale), null],
+    [t('Offene Pipeline'), money(k.pipeline, locale, g.currency), null],
   ];
   return (
     <section className="cmp-growth" aria-label={g.kind === 'weekly' ? t('Wochenbilanz') : t('Wachstums-Briefing')}>
+      {g.currency && <strong>{g.currency}</strong>}
       <dl className="cmp-growth-kpis">
         {rows.map(([label, value, d]) => (
           <div key={label}>

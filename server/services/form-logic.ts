@@ -514,10 +514,10 @@ export function pickEnding(endings: Ending[] | undefined, values: Record<string,
 }
 
 /** Number as shown to people: German separators, at most two decimals, optionally euro or percent. */
-export function formatValue(v: number, format: 'number' | 'currency' | 'percent' = 'number'): string {
+export function formatValue(v: number, format: 'number' | 'currency' | 'percent' = 'number', currency = 'EUR', locale = 'de-DE'): string {
   const n = Math.round(v * 100) / 100;
-  const base = new Intl.NumberFormat('de-DE', { minimumFractionDigits: format === 'currency' ? 2 : 0, maximumFractionDigits: 2 }).format(n);
-  return format === 'currency' ? `${base} €` : format === 'percent' ? `${base} %` : base;
+  const base = new Intl.NumberFormat(locale, { minimumFractionDigits: format === 'currency' ? 2 : 0, maximumFractionDigits: 2 }).format(n);
+  return format === 'currency' ? (currency === 'EUR' && locale === 'de-DE' ? `${base} €` : new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n)) : format === 'percent' ? `${base} %` : base;
 }
 
 /** "{{score}}" and "{{name}}" in an ending's text become the numbers; unknown names disappear. */

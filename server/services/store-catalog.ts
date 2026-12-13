@@ -1,3 +1,4 @@
+import { locationCurrency } from './location-money.js';
 import type { App } from '../core/app.js';
 import { parseJson } from '../core/db.js';
 import { bad } from '../core/http.js';
@@ -54,7 +55,7 @@ export function settingsOf(app: App, locationId: string): StoreSettings {
   } catch {
     data = {};
   }
-  const s = cleanSettings(data, DEFAULT_SETTINGS);
+  const s = cleanSettings(data, { ...DEFAULT_SETTINGS, currency: locationCurrency(app, locationId) });
   if (!s.name) s.name = app.location(locationId)?.name ?? '';
   return s;
 }
@@ -117,7 +118,7 @@ export function catalog(app: App, locationId: string, o: { publishedOnly?: boole
       description: p.description ?? '',
       net_cents: net,
       tax_rate: p.tax_rate === null || p.tax_rate === undefined ? defaultTax : num(p.tax_rate),
-      currency: p.currency || 'EUR',
+      currency: p.currency || locationCurrency(app, locationId),
       active: !!p.active,
       recurring: p.recurring ?? null,
       slug: p.store_slug || slugify(p.name) || p.id,

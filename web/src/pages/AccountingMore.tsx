@@ -1,5 +1,6 @@
+import { accountLabel, accountGroupLabel, reportAccountLabel } from '../account-labels';
 import { useEffect, useState } from 'react';
-import { api, d, money } from '../api';
+import { api, d, settlementMoney as money } from '../api';
 import { Icon } from '../icons';
 import { act, Badge, Check, CodeBox, confirmAsk, Empty, Field, Input, Modal, pressable, Select, Spinner, Tabs, Textarea, toast, useLoad } from '../ui';
 import { FileButton, dlHref, germanDate, signedMoney, ymdLocal } from './boCommon';
@@ -177,7 +178,7 @@ function BookModal({ txn, accounts, onClose, onDone }: { txn: any; accounts: any
   const [account, setAccount] = useState('');
   const [tax, setTax] = useState('none');
   const [text, setText] = useState('');
-  const name = accounts.find((a) => a.number === account)?.name;
+  const name = accountLabel(tx.locale, accounts.find((a) => a.number === account));
   return (
     <Modal
       title={tx('Umsatz direkt buchen')}
@@ -219,7 +220,7 @@ const REPORTS: [string, string][] = [
   ['open', 'Offene Posten'],
 ];
 
-export function ReportsTab() {
+export function ReportsTab({ accounts }: { accounts: any[] }) {
   const tx = useT('accounting');
   const [rep, setRep] = useState('euer');
   const [from, setFrom] = useState(`${thisYear()}-01-01`);
@@ -241,17 +242,17 @@ export function ReportsTab() {
           </div>
         </div>
       )}
-      {rep === 'euer' && <Euer from={from} to={to} />}
+      {rep === 'euer' && <Euer from={from} to={to} accounts={accounts} />}
       {rep === 'ustva' && <Ustva />}
-      {rep === 'susa' && <Susa from={from} to={to} />}
-      {rep === 'bwa' && <Bwa from={from} to={to} />}
+      {rep === 'susa' && <Susa from={from} to={to} accounts={accounts} />}
+      {rep === 'bwa' && <Bwa from={from} to={to} accounts={accounts} />}
       {rep === 'open' && <OpenItems />}
       <p className="muted small">{tx('Übersicht zur Vorbereitung für den Steuerberater – keine Steuererklärung, keine Übermittlung an das Finanzamt.')}</p>
     </>
   );
 }
 
-function Euer({ from, to }: { from: string; to: string }) {
+function Euer({ from, to, accounts }: { from: string; to: string; accounts: any[] }) {
   const tx = useT('accounting');
   const r = useLoad(() => api.get(`/api/accounting/reports/euer?from=${from}&to=${to}`), [from, to]);
   const x = r.data;
@@ -262,7 +263,7 @@ function Euer({ from, to }: { from: string; to: string }) {
       <table className="t">
         <tbody>
           {b.groups.map((g: any) => (
-            <GroupRows key={g.group} label={g.label} cents={g.net_cents} accounts={g.accounts.map((a: any) => ({ ...a, cents: a.net_cents }))} />
+            <GroupRows key={g.group} label={accountGroupLabel(tx.locale, g.group, g.label)} allAccounts={accounts} cents={g.net_cents} accounts={g.accounts.map((a: any) => ({ ...a, cents: a.net_cents }))} />
           ))}
           {extra.filter(([, c]) => c).map(([l, c]) => (
             <tr key={l}>
@@ -308,7 +309,8 @@ function Euer({ from, to }: { from: string; to: string }) {
   );
 }
 
-function GroupRows({ label, cents, accounts }: { label: string; cents: number; accounts: { account: string; name: string; cents: number }[] }) {
+function GroupRows({ label, cents, accounts, allAccounts }: { label: string; cents: number; accounts: { account: string; name: string; cents: number }[]; allAccounts: any[] }) {
+  const tx = useT('accounting');
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -324,7 +326,7 @@ function GroupRows({ label, cents, accounts }: { label: string; cents: number; a
         accounts.map((a) => (
           <tr key={a.account}>
             <td className="mono" style={{ paddingLeft: 28 }}>{a.account}</td>
-            <td>{a.name}</td>
+            <td>{reportAccountLabel(tx.locale, a.account, a.name, allAccounts)}</td>
             <td className="num">{money(a.cents)}</td>
           </tr>
         ))}
@@ -414,7 +416,7 @@ function Ustva() {
   );
 }
 
-function Susa({ from, to }: { from: string; to: string }) {
+function Susa({ from, to, accounts }: { from: string; to: string; accounts: any[] }) {
   const tx = useT('accounting');
   const r = useLoad(() => api.get(`/api/accounting/reports/susa?from=${from}&to=${to}`), [from, to]);
   const x = r.data;
@@ -436,7 +438,7 @@ function Susa({ from, to }: { from: string; to: string }) {
           {x.rows.map((a: any) => (
             <tr key={a.account}>
               <td>
-                <span className="mono">{a.account}</span> {a.name}
+                <span className="mono">{a.account}</span> {reportAccountLabel(tx.locale, a.account, a.name, accounts)}
               </td>
               <td className="num">{money(a.opening_cents)}</td>
               <td className="num">{money(a.debit_cents)}</td>
@@ -464,7 +466,7 @@ function Susa({ from, to }: { from: string; to: string }) {
   );
 }
 
-function Bwa({ from, to }: { from: string; to: string }) {
+function Bwa({ from, to, accounts }: { from: string; to: string; accounts: any[] }) {
   const tx = useT('accounting');
   const r = useLoad(() => api.get(`/api/accounting/reports/bwa?from=${from}&to=${to}`), [from, to]);
   const x = r.data;
@@ -475,7 +477,7 @@ function Bwa({ from, to }: { from: string; to: string }) {
       <table className="t">
         <tbody>
           {x.groups.map((g: any) => (
-            <GroupRows key={g.group} label={g.label} cents={g.type === 'expense' ? -g.cents : g.cents} accounts={g.accounts.map((a: any) => ({ ...a, cents: g.type === 'expense' ? -a.cents : a.cents }))} />
+            <GroupRows key={g.group} label={accountGroupLabel(tx.locale, g.group, g.label)} allAccounts={accounts} cents={g.type === 'expense' ? -g.cents : g.cents} accounts={g.accounts.map((a: any) => ({ ...a, cents: g.type === 'expense' ? -a.cents : a.cents }))} />
           ))}
           <tr className="total">
             <td colSpan={2}>
@@ -709,7 +711,7 @@ export function AccountsTab({ onChange }: { onChange: () => void }) {
                 <tr key={a.id} style={a.active ? undefined : { opacity: 0.55 }}>
                   <td className="mono">{a.number}</td>
                   <td>
-                    {a.name} {a.custom ? <Badge tone="blue">{tx('eigenes')}</Badge> : null} {a.kind ? <Badge>{a.kind}</Badge> : null}
+                    {accountLabel(tx.locale, a)} {a.custom ? <Badge tone="blue">{tx('eigenes')}</Badge> : null} {a.kind ? <Badge>{a.kind}</Badge> : null}
                   </td>
                   <td>{A_TYPE[a.type] ? tx(A_TYPE[a.type]) : a.type}</td>
                   <td className="muted small">{a.grp}</td>

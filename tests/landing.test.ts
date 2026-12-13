@@ -460,22 +460,26 @@ describe('landing page (PGHL_LANDING=1)', () => {
 
   it('puts the result of a shared calculator link into the page and its social title – the live script computes the same', async () => {
     const body = await (await get('/?m=hl&p=pro&n=5&app=1&h=self')).text();
-    const save = Math.round((994 * 12) / EUR_USD).toLocaleString('en-GB');
-    expect(body).toContain(`<meta property="og:title" content="I save €${save} a year with HyperLevel instead of HighLevel`);
-    expect(body).toContain(`You save €${save} a year.`);
+    const save = Math.round(Math.round((994 * 12) / EUR_USD) * EUR_USD).toLocaleString('en-US');
+    expect(body).toContain(`<meta property="og:title" content="I save $${save} a year with HyperLevel instead of HighLevel`);
+    expect(body).toContain(`You save $${save} a year.`);
     expect(body).toContain('https://x.com/intent/post?text=');
     // The script, fed the page's own data, writes the same number.
-    const data = /<script type="application\/json" id="calc-data">([\s\S]*?)<\/script>/.exec(body)![1];
-    for (const [q, v] of [
+    for (const path of ['/', '/de']) {
+      const localized = await (await get(`${path}?m=hl&p=pro&n=5&app=1&h=self`)).text();
+      const data = /<script type="application\/json" id="calc-data">([\s\S]*?)<\/script>/.exec(localized)![1];
+      for (const [q, v] of [
       ['m=hl&p=pro&n=5&app=1&h=self', { m: ['hl'], p: ['pro'], n: ['5'], app: ['1'], h: ['self'] }],
       ['m=hl&p=starter&n=12&app=0&h=cloud', { m: ['hl'], p: ['starter'], n: ['12'], h: ['cloud'] }],
       ['m=hl&p=unlimited&n=1&app=0&h=cloud', { m: ['hl'], p: ['unlimited'], n: ['1'], h: ['cloud'] }],
       ['m=mix&t=crm&t=courses&h=cloud', { m: ['mix'], t: ['crm', 'courses'], h: ['cloud'] }],
     ] as const) {
-      const page = await (await get(`/?${q}`)).text();
+      const page = await (await get(`${path}?${q}`)).text();
       const server = /<p class="save" id="calc-save">([^<]*)<\/p>/.exec(page)![1].replace(/&amp;/g, '&');
       const els = runScript(data, v as unknown as Record<string, string[]>);
-      expect(els['#calc-save'].textContent, q).toBe(server);
+      expect(els['#calc-save'].textContent, `${path}?${q}`).toBe(server);
+      expect(server).toContain(path === '/' ? '$' : '€');
+      }
     }
     // Mix mode: the research file's prices.
     const mix = await (await get('/?m=mix&t=crm&t=courses&h=self')).text();

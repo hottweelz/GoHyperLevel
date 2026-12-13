@@ -1,3 +1,4 @@
+import { locationMoney } from '../services/location-money.js';
 import type { Module } from '../core/app.js';
 import { bad, clampLimit, notFound, type Ctx } from '../core/http.js';
 import { render } from '../core/template.js';
@@ -163,7 +164,7 @@ export const dunningModule: Module = {
       const firstAt = new Date(c.first_failed_at).getTime();
       const s = settings(c.location_id).sub;
       const left = s.final_after_days ? Math.max(0, Math.ceil((firstAt + s.final_after_days * DAY - Date.now()) / DAY)) : 0;
-      return { contact: contactVars(contact), location: app.location(c.location_id), dunning: { url, amount: money(c.amount_cents, c.currency), product: c.product_name || 'dein Abo', days_left: left } };
+      return { contact: contactVars(contact), location: app.location(c.location_id), dunning: { url, amount: locationMoney(app, c.location_id, c.amount_cents, c.currency), product: c.product_name || 'dein Abo', days_left: left } };
     };
 
     /** Sends one of the three messages of a case (first, reminder, final) by e-mail and – if switched on – SMS. */
@@ -578,7 +579,7 @@ export const dunningModule: Module = {
           if (!run.contact_id) throw new Error('Kein Kontakt');
           const url = billingUrl(run.location_id, run.contact_id);
           const channel = step.channel === 'sms' ? 'sms' : 'email';
-          const full = { ...vars, dunning: { url, product: vars.event?.product?.name ?? '', amount: vars.event?.amount_cents ? money(Number(vars.event.amount_cents), String(vars.event.currency ?? 'EUR')) : '', days_left: 0 } };
+          const full = { ...vars, dunning: { url, product: vars.event?.product?.name ?? '', amount: vars.event?.amount_cents ? locationMoney(app, run.location_id, Number(vars.event.amount_cents), vars.event.currency) : '', days_left: 0 } };
           const m = await sendToContact(app, run.location_id, { contactId: run.contact_id, channel, subject: channel === 'email' ? fill(requireText(step.subject, 'Betreff'), full) : undefined, body: fill(requireText(step.body, 'Text'), full), source: 'Workflow', ignoreDnd: true, purpose: 'transactional' });
           if (m.status === 'failed') throw new Error(String(m.error));
           return { result: `Link per ${channel === 'sms' ? 'SMS' : 'E-Mail'} gesendet`, vars: { billing_url: url } };

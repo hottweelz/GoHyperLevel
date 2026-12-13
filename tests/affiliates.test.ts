@@ -342,3 +342,50 @@ describe('affiliate portal', () => {
     expect(list[0].iban).toBeUndefined();
   });
 });
+
+describe('US affiliate display', () => {
+  it('shows the public partner portal and separates mixed currency balances', async () => {
+    const us = await startTestApp();
+    try {
+      await us.setup();
+      expect((await us.api.put('/api/invoice-settings', { invoice_language: 'en-US', default_currency: 'USD', country: 'US' })).status).toBe(200);
+      const sent: { text: string }[] = [];
+      us.app.services.affiliateMailer = async (_loc: any, mail: any) => (sent.push(mail), { status: 'sent' });
+      const p = (await us.api.post('/api/affiliates/programs', { name: 'US Partners', public_signup: true, payout_threshold_cents: 5000 })).data;
+      const a = (await us.api.post('/api/affiliates', { program_id: p.id, name: 'Avery', email: 'avery@example.com' })).data;
+      const eur = (await us.api.post('/api/affiliates/commissions', { affiliate_id: a.id, amount_cents: 1250 })).data;
+      const usd = (await us.api.post('/api/affiliates/commissions', { affiliate_id: a.id, amount_cents: 3400 })).data;
+      us.app.db.run('UPDATE affiliate_commissions SET currency = ? WHERE id = ?', 'USD', usd.id);
+      const list = (await us.api.get('/api/affiliates')).data;
+      const row = list.find((r: any) => r.id === a.id);
+      expect(row.approved_cents).toBeNull();
+      expect(row.balances).toEqual(expect.arrayContaining([
+        expect.objectContaining({ currency: 'EUR', approved_cents: 1250 }),
+        expect.objectContaining({ currency: 'USD', approved_cents: 3400 }),
+      ]));
+      const overview = (await us.api.get('/api/affiliates/overview')).data;
+      expect(overview.approved_cents).toBeNull();
+      expect(overview.balances).toEqual(row.balances);
+      const publicPage = await (await us.api.raw(`/affiliate/${p.slug}/join`)).text();
+      expect(publicPage).toContain('lang="en"');
+      expect(publicPage).toContain('Become an affiliate');
+      expect(publicPage).toContain('€50.00');
+      const login = await us.api.raw(`/affiliate/${p.slug}/login`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ email: a.email }) });
+      expect(await login.text()).toContain('sign-in link');
+      const link = sent[0].text.match(/http:\/\/localhost(\/affiliate\/\S+)/)![1];
+      const tokenValue = new URL(`http://x${link}`).searchParams.get('token')!;
+      const authPage = await (await us.api.raw(link)).text();
+      expect(authPage).toContain('>Sign in</button>');
+      expect(authPage).not.toContain('>Sign up</button>');
+      const confirm = await us.api.raw(`/affiliate/${p.slug}/auth`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: tokenValue }), redirect: 'manual' });
+      const cookie = confirm.headers.getSetCookie()[0].split(';')[0];
+      const dashboard = await (await us.api.raw(`/affiliate/${p.slug}`, { headers: { cookie } })).text();
+      expect(dashboard).toContain('Affiliate dashboard');
+      expect(dashboard).toContain('$34.00');
+      expect(dashboard).toContain('€12.50');
+      expect(us.app.db.get('SELECT amount_cents, currency FROM affiliate_commissions WHERE id = ?', eur.id)).toEqual({ amount_cents: 1250, currency: 'EUR' });
+    } finally {
+      await us.close();
+    }
+  });
+});

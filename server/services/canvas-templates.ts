@@ -292,9 +292,22 @@ const BUILDERS: Record<string, [TemplateInfo, Build]> = {
 
 export const TEMPLATES: TemplateInfo[] = Object.values(BUILDERS).map(([info]) => info);
 
+// Translate only fresh, code-owned starter elements, before they are placed on a board.
+const EN_COPY: Readonly<Record<string, string>> = {
+  'Kampagne Q4': 'Q4 campaign', 'Zielgruppe': 'Audience', 'Bestandskunden': 'Existing customers', 'Neue Leads': 'New leads', 'Kanäle': 'Channels', 'E-Mail': 'Email', 'Angebot': 'Offer', 'Rabatt 15 %': '15% discount', 'Bonus-Workshop': 'Bonus workshop', 'Messen': 'Measure', 'Umsatz': 'Revenue',
+  'Anfrage geht ein': 'Inquiry received', 'Daten prüfen': 'Review details', 'Passt das Budget?': 'Does the budget fit?', 'Angebot senden': 'Send proposal', 'Nurture-Sequenz': 'Nurture sequence', 'Termin vereinbart': 'Appointment booked', 'Ja': 'Yes', 'Nein': 'No',
+  '1. Aufmerksamkeit': '1. Awareness', '2. Interesse': '2. Interest', '3. Entscheidung': '3. Decision', '4. Kauf': '4. Purchase', '5. Bindung': '5. Retention', 'Berührungspunkte': 'Touchpoints', 'Was denkt/fühlt der Kunde?': 'What does the customer think or feel?', 'Probleme': 'Problems', 'Chancen': 'Opportunities',
+  'Funnel-Plan': 'Funnel plan', 'Der kostenlose Leitfaden für dein Ziel': 'The free guide to your goal', 'Jetzt kostenlos sichern': 'Get it free', 'Danke': 'Thank you', 'Danke! Schau in dein Postfach': 'Thank you! Check your inbox', 'Zum Webinar anmelden': 'Register for the webinar', 'Das Komplettpaket für 30 % weniger': 'The complete package for 30% less', 'Jetzt kaufen': 'Buy now', 'Bestätigung': 'Confirmation', 'Willkommen an Bord 🎉': 'Welcome aboard 🎉', 'Zum Mitgliederbereich': 'Go to the member area', 'Kurzer Text: Nutzen in einem Satz, ohne Fachbegriffe.': 'Brief copy: explain the benefit in one simple sentence.',
+  'Neuer Lead\n(Formular, Anruf)': 'New lead\n(form, call)', 'Qualifizieren\n(BANT-Fragen)': 'Qualify\n(BANT questions)', 'Passt der Kunde?': 'Is the customer a fit?', 'Demo / Beratung': 'Demo / consultation', 'Follow-up nach 3 Tagen': 'Follow up after 3 days', 'Gewonnen 🎉': 'Won 🎉', 'Geschäftsführung': 'Leadership', 'Vertrieb': 'Sales',
+  'SWOT-Analyse': 'SWOT analysis', 'Stärken': 'Strengths', 'Was können wir besonders gut?': 'What do we do well?', 'Schwächen': 'Weaknesses', 'Wo verlieren wir Kunden?': 'Where do we lose customers?', 'Welche Trends helfen uns?': 'Which trends help us?', 'Risiken': 'Risks', 'Was könnte uns gefährlich werden?': 'What could threaten us?',
+  'Kanban-Board': 'Kanban board', 'Offen': 'To do', 'Landingpage-Texte schreiben': 'Write landing page copy', 'Newsletter planen': 'Plan newsletter', 'In Arbeit': 'In progress', 'Webinar-Folien': 'Webinar slides', 'Prüfen': 'Review', 'Erledigt': 'Done',
+  'Desktop – Startseite': 'Desktop – home page', 'Leistungen': 'Services', 'Preise': 'Pricing', 'Über uns': 'About us', 'Kontakt': 'Contact', 'Große Überschrift mit dem wichtigsten Nutzen': 'A headline with the main benefit', 'Ein Satz, der erklärt, für wen das Angebot ist und was sich verbessert.': 'A sentence explaining who the offer helps and how.', 'Jetzt starten': 'Get started', 'Schnell': 'Fast', 'Sicher': 'Secure', 'Persönlich': 'Personal', 'Zwei Zeilen Text zum Vorteil.': 'Two lines describing the benefit.', 'Mobile – Formular': 'Mobile – form', 'Kostenloses Erstgespräch': 'Free introductory call', 'Telefon': 'Phone', 'Absenden': 'Submit',
+  'TIPP DER WOCHE': 'TIP OF THE WEEK', '3 Fehler, die dich Kunden kosten': '3 mistakes that cost you customers', 'Mehr im Link →': 'Learn more at the link →',
+};
+
 /** Elements of a template at `origin` (top-left), or null for an unknown key. */
-export function buildTemplate(key: string, newId: () => string, origin = { x: 0, y: 0 }): CanvasElement[] | null {
+export function buildTemplate(key: string, newId: () => string, origin = { x: 0, y: 0 }, language: 'de' | 'en' = 'de'): CanvasElement[] | null {
   const b = BUILDERS[key];
   if (!b) return null;
-  return b[1](newId, origin).map((e, i) => ({ ...e, z: (e.z ?? 0) + i / 1000 }));
+  return b[1](newId, origin).map((e, i) => ({ ...e, ...(language === 'en' ? { ...(e.text ? { text: EN_COPY[e.text] ?? e.text } : {}), ...(e.name ? { name: EN_COPY[e.name] ?? e.name } : {}) } : {}), z: (e.z ?? 0) + i / 1000 }));
 }

@@ -87,7 +87,7 @@ if (!args.includes('--no-shots')) {
   });
   try {
     for (let i = 0; i < 100 && !(await fetch(`${base}/healthz`).then((r) => r.ok).catch(() => false)); i++) await new Promise((r) => setTimeout(r, 200));
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, colorScheme: 'light', locale: 'en-GB', timezoneId: 'Europe/Berlin' });
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, colorScheme: 'light', locale: 'en-US', timezoneId: 'America/New_York' });
     const r = await context.request.post(`${base}/api/auth/login`, { data: { email: 'demo@example.com', password: 'demo1234' }, headers: { 'x-pghl': '1' } });
     if (!r.ok()) throw new Error(`login failed: ${r.status()}`);
     await context.request.patch(`${base}/api/agency/branding`, { data: { name: 'HyperLevel' }, headers: { 'x-pghl': '1' } });
@@ -174,7 +174,7 @@ const stackFile = join(out, 'replaces.json');
 if (existsSync(stackFile)) {
   const st = JSON.parse(readFileSync(stackFile, 'utf8'));
   for (const lang of ['de', 'en']) {
-    const fmt = (n, c) => new Intl.NumberFormat(lang === 'de' ? 'de-DE' : 'en-GB', { style: 'currency', currency: c, currencyDisplay: 'narrowSymbol', minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(n);
+    const fmt = (n, c) => new Intl.NumberFormat(lang === 'de' ? 'de-DE' : 'en-US', { style: 'currency', currency: c, currencyDisplay: 'narrowSymbol', minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(n);
     const rows = st.rows.filter((r) => r.coverage !== 'unique' && r.in_total !== false).slice(0, 10).concat(st.rows.filter((r) => r.coverage === 'unique').slice(0, 1));
     const tr = rows
       .map((r) => {
@@ -184,7 +184,7 @@ if (existsSync(stackFile)) {
         return `<tr><th>${esc(lang === 'de' ? r.label_de : r.label_en)}</th><td>${chips}</td><td class="pr">${r.coverage === 'unique' ? '' : price}</td><td>${cov}</td></tr>`;
       })
       .join('');
-    const total = st.totals?.combined_eur_estimate ? `${lang === 'de' ? 'ab ca.' : 'from about'} ${fmt(Math.round(st.totals.combined_eur_estimate), 'EUR')}` : '';
+    const total = st.totals?.combined_eur_estimate ? `${lang === 'de' ? 'ab ca.' : 'from about'} ${fmt(Math.round(st.totals.combined_eur_estimate * (lang === 'de' ? 1 : st.totals.fx_rate_usd_per_eur)), lang === 'de' ? 'EUR' : 'USD')}` : '';
     const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1 });
     await page.setContent(`<!doctype html><html><head><style>
 @font-face{font-family:D;src:url(data:font/woff2;base64,${font}) format("woff2");font-weight:100 900}

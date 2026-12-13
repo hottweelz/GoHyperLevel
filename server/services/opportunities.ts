@@ -1,3 +1,4 @@
+import { locationCurrency } from './location-money.js';
 import type { App } from '../core/app.js';
 import { parseJson } from '../core/db.js';
 import { id, now } from '../core/util.js';
@@ -97,7 +98,7 @@ export function createOpportunity(
     assigned_to: input.assigned_to ?? null,
     source: input.source ?? '',
     expected_close_date: cleanCloseDate(input.expected_close_date),
-    currency: cleanCurrency(input.currency),
+    currency: cleanCurrency(input.currency || locationCurrency(app, locationId)),
     lost_reason: status === 'lost' ? lostReason : '',
     created_at: now(),
     updated_at: now(),

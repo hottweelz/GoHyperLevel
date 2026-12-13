@@ -146,12 +146,18 @@ describe('reports', () => {
     const reasons = await run({ measures: ['count', 'calc:lost_value'], group_by: ['lost_reason'], filters: [{ field: 'status', op: 'eq', value: 'lost' }, { field: 'pipeline', op: 'eq', value: p.id }] });
     expect(rowsOf(reasons)).toEqual({ 'Berichtsgrund A': [2, 400], 'Berichtsgrund C': [1, 50] });
 
-    // Open deals by month of the expected close: March 1000, April 2000 + 4000 (currencies are not converted)
+    // Open deals by month of the expected close: keep currencies separate within the same month
     const forecast = await run({ measures: ['sum:value'], group_by: ['expected_close_date:month'], filters: [{ field: 'status', op: 'eq', value: 'open' }, { field: 'pipeline', op: 'eq', value: p.id }], date_field: 'expected_close_date' });
-    expect(Object.fromEntries(forecast.rows.map((x: any) => [x.k[0], x.v[0]]))).toEqual({ '2031-03': 1000, '2031-04': 6000 });
+    expect(forecast.totals.v).toEqual([null]);
+    expect(forecast.rows).toEqual([]);
+    const byMonth = (r: any) => Object.fromEntries(r.rows.map((x: any) => [x.k[0], x.v[0]]));
+    expect(Object.fromEntries(forecast.currencyBreakdown.map((r: any) => [r.currency, byMonth(r)]))).toEqual({
+      EUR: { '2031-03': 1000, '2031-04': 2000 },
+      USD: { '2031-04': 4000 },
+    });
     // the first of the month belongs to that month in every time zone, and the last day of March does not slip into April
     const byCurrency = await run({ measures: ['sum:value'], group_by: ['currency'], filters: [{ field: 'pipeline', op: 'eq', value: p.id }, { field: 'status', op: 'eq', value: 'open' }] });
-    expect(rowsOf(byCurrency)).toEqual({ EUR: [3000], USD: [4000] });
+    expect(Object.assign({}, ...byCurrency.currencyBreakdown.map(rowsOf))).toEqual({ EUR: [3000], USD: [4000] });
   });
 
   it('flags open deals past their expected close date', async () => {

@@ -120,6 +120,18 @@ function seeded(over: Partial<GrowthData> = {}): GrowthData {
 }
 
 describe('the growth review (services/growth-review.ts)', () => {
+  it('keeps mixed currencies separate and formats each review in its own currency', () => {
+    const d = seeded();
+    const usd = { ...d.invoices[0], id: 'usd', currency: 'USD', status: 'paid', total_cents: 20000, paid_at: iso(-1, NOW) };
+    const eur = { ...d.invoices[0], id: 'eur', currency: 'EUR', status: 'paid', total_cents: 30000, paid_at: iso(-1, NOW) };
+    const r = computeReview({ ...d, currency: 'USD', deals: [], quotes: [], invoices: [usd, eur] }, { lang: 'en', kind: 'weekly' });
+    expect(r.currency_breakdown?.map((x) => [x.currency, x.kpis.revenue])).toEqual([['USD', 200], ['EUR', 300]]);
+    expect(r.say).toContain('separated by currency');
+    expect(r.say).toContain('$200');
+    expect(r.currency_breakdown?.[1].say).toContain('€300');
+    expect(computeReview({ ...d, currency: 'USD', deals: [], quotes: [], invoices: [usd] }, { lang: 'en', kind: 'weekly' }).say).toContain('$200');
+  });
+
   it('computes KPIs vs. last week and the top opportunities and risks with their € impact', () => {
     const r = computeReview(seeded(), { lang: 'de', kind: 'weekly' });
     expect(r.kpis).toMatchObject({ won_count: 2, won_value: 5000, pipeline: 13000, overdue: 1200, leads: 1 });

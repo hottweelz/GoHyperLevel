@@ -8,6 +8,7 @@ import {
   buildSql,
   deltaPercent,
   formatValue,
+  fieldValues,
   isoWeek,
   localParts,
   normalizeQuery,
@@ -314,6 +315,47 @@ describe('report sources', () => {
     expect(rep({ source: 'attribution', measures: ['count', 'calc:visitors', 'calc:contacts'] }).totals.v).toEqual([3, 2, 1]);
     expect(rep({ source: 'affiliate_commissions', group_by: ['affiliate'], measures: ['sum:amount'] }).rows[0]).toMatchObject({ l: ['Anna'], v: [35] });
     expect(rep({ source: 'course_enrollments', measures: ['calc:completion_rate'] }).totals.v[0]).toBe(50);
+  });
+
+  it('keeps mixed-currency report totals, rows, and CSV separate', () => {
+    db.run("UPDATE opportunities SET currency = 'USD' WHERE id = ?", 'Ao1');
+    try {
+      const r = rep({ source: 'opportunities', measures: ['sum:value'], group_by: ['status'] });
+      expect(r.totals.v).toEqual([null]);
+      expect(r.currencyBreakdown?.map((x) => x.currency)).toEqual(['EUR', 'USD']);
+      const usd = r.currencyBreakdown!.find((x) => x.currency === 'USD')!;
+      const eur = r.currencyBreakdown!.find((x) => x.currency === 'EUR')!;
+      expect(usd.totals.v).toEqual([1000]);
+      expect(eur.totals.v).toEqual([14800]);
+      expect(usd.rows.reduce((n, row) => n + (row.v[0] ?? 0), 0)).toBe(1000);
+      expect(toCsv(r)).toContain('USD;');
+      expect(toCsv(r)).toContain('EUR;');
+    } finally {
+      db.run("UPDATE opportunities SET currency = 'EUR' WHERE id = ?", 'Ao1');
+    }
+  });
+
+  it('uses each location currency only for missing deal currencies', () => {
+    db.run("UPDATE opportunities SET currency = '' WHERE id IN (?, ?)", 'Ao1', 'Bo1');
+    db.run("UPDATE opportunities SET currency = 'GBP' WHERE id = ?", 'Ao2');
+    try {
+      const rc = { db, sources, locations: [locA, locB], locationCurrencies: { [locA]: 'USD', [locB]: 'CHF' }, tz: TZ, now: NOW };
+      const q = { source: 'opportunities', range: 'all', measures: ['sum:value'], group_by: ['currency'] };
+      const result = runReport(rc, q);
+      expect(result.currencyBreakdown?.map((r) => r.currency)).toEqual(['CHF', 'EUR', 'GBP', 'USD']);
+      expect(result.currencyBreakdown?.find((r) => r.currency === 'USD')?.totals.v[0]).toBe(1000);
+      expect(result.currencyBreakdown?.find((r) => r.currency === 'CHF')?.totals.v[0]).toBe(1000);
+      expect(result.currencyBreakdown?.find((r) => r.currency === 'GBP')?.totals.v[0]).toBe(2000);
+      const usd = result.currencyBreakdown!.find((r) => r.currency === 'USD')!;
+      expect(toCsv(usd, true)).toContain('Currency;');
+      expect(toCsv(usd)).not.toContain('Currency;');
+      expect(formatValue(5, 'money', 'invalid', 'en-US')).toBe('5 invalid');
+      expect(fieldValues(rc, 'opportunities', 'currency').map((x) => x.value)).toEqual(['CHF', 'EUR', 'GBP', 'USD']);
+      const filtered = runReport(rc, { ...q, filters: [{ field: 'currency', op: 'neq', value: 'USD' }] });
+      expect(filtered.currencyBreakdown?.map((r) => r.currency)).toEqual(['CHF', 'EUR', 'GBP']);
+    } finally {
+      db.run("UPDATE opportunities SET currency = 'EUR' WHERE id IN (?, ?, ?)", 'Ao1', 'Ao2', 'Bo1');
+    }
   });
 
   it('applies filters with bound parameters only', () => {

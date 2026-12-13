@@ -26,6 +26,7 @@ import {
 import type { Tool } from './mcp.js';
 import { sealSettings } from '../core/secrets.js';
 import { paidRevenueSql } from '../services/invoice-model.js';
+import { locationCurrency } from '../services/location-money.js';
 
 /**
  * Marketing attribution: where leads and customers come from.
@@ -439,6 +440,7 @@ fetch(base+'/api/public/attribution/'+encodeURIComponent(loc)+'/touch',{method:'
     };
 
     function report(locationId: string, opts: { fromIso: string; toIso: string; group: Group; model: 'first' | 'last' }) {
+      const currency = locationCurrency(app, locationId);
       const p = opts.model === 'last' ? 'last' : 'first';
       const dims =
         opts.group === 'source' ? [`a.${p}_source`]
@@ -452,7 +454,7 @@ fetch(base+'/api/public/attribution/'+encodeURIComponent(loc)+'/touch',{method:'
         const key = dims.map((_d, i) => r[`d${i}`]).join('|');
         let x = rows.get(key);
         if (!x) {
-          x = { key, source: '', medium: '', campaign: '', funnel_id: '', leads: 0, deals_won: 0, deal_value: 0, revenue_cents: 0, customers: 0 };
+          x = { key, source: '', medium: '', campaign: '', funnel_id: '', leads: 0, deals_won: 0, deal_value: 0, revenue_cents: 0, customers: 0, deal_value_by_currency: {} as Record<string, number>, revenue_by_currency: {} as Record<string, number> };
           if (opts.group === 'funnel') x.funnel_id = r.d0;
           else [x.source, x.medium, x.campaign] = [r.d0 ?? '', r.d1 ?? '', r.d2 ?? ''];
           rows.set(key, x);
@@ -465,29 +467,41 @@ fetch(base+'/api/public/attribution/'+encodeURIComponent(loc)+'/touch',{method:'
       ))
         row(r).leads += r.n;
       for (const r of db.all(
-        `SELECT ${sel}, COUNT(*) AS n, COALESCE(SUM(o.value), 0) AS v FROM opportunities o LEFT JOIN attribution_contacts a ON a.contact_id = o.contact_id
-         WHERE o.location_id = ? AND o.status = 'won' AND COALESCE(o.closed_at, o.updated_at) >= ? AND COALESCE(o.closed_at, o.updated_at) < ? GROUP BY ${grp}`,
-        locationId, opts.fromIso, opts.toIso,
+        `SELECT ${sel}, UPPER(COALESCE(NULLIF(o.currency, ''), ?)) AS currency, COUNT(*) AS n, COALESCE(SUM(o.value), 0) AS v FROM opportunities o LEFT JOIN attribution_contacts a ON a.contact_id = o.contact_id
+         WHERE o.location_id = ? AND o.status = 'won' AND COALESCE(o.closed_at, o.updated_at) >= ? AND COALESCE(o.closed_at, o.updated_at) < ? GROUP BY ${grp}, ${dims.length + 1}`,
+        currency, locationId, opts.fromIso, opts.toIso,
       )) {
         const x = row(r);
         x.deals_won += r.n;
-        x.deal_value += r.v;
+        x.deal_value_by_currency[r.currency] = Number(r.v);
+        if (r.currency === currency) x.deal_value += Number(r.v);
       }
       for (const r of db.all(
-        `SELECT ${sel}, COALESCE(SUM(${paidRevenueSql('i.')}), 0) AS v, COUNT(DISTINCT i.contact_id) AS n FROM invoices i LEFT JOIN attribution_contacts a ON a.contact_id = i.contact_id
-         WHERE i.location_id = ? AND i.kind = 'invoice' AND i.status = 'paid' AND i.paid_at >= ? AND i.paid_at < ? GROUP BY ${grp}`,
-        locationId, opts.fromIso, opts.toIso,
+        `SELECT ${sel}, UPPER(COALESCE(NULLIF(i.currency, ''), ?)) AS currency, COALESCE(SUM(${paidRevenueSql('i.')}), 0) AS v FROM invoices i LEFT JOIN attribution_contacts a ON a.contact_id = i.contact_id
+         WHERE i.location_id = ? AND i.kind = 'invoice' AND i.status = 'paid' AND i.paid_at >= ? AND i.paid_at < ? GROUP BY ${grp}, ${dims.length + 1}`,
+        currency, locationId, opts.fromIso, opts.toIso,
       )) {
         const x = row(r);
-        x.revenue_cents += r.v;
-        x.customers += r.n;
+        x.revenue_by_currency[r.currency] = Number(r.v);
+        if (r.currency === currency) x.revenue_cents += Number(r.v);
       }
+      for (const r of db.all(
+        `SELECT ${sel}, COUNT(DISTINCT i.contact_id) AS n FROM invoices i LEFT JOIN attribution_contacts a ON a.contact_id = i.contact_id
+         WHERE i.location_id = ? AND i.kind = 'invoice' AND i.status = 'paid' AND i.paid_at >= ? AND i.paid_at < ? GROUP BY ${grp}`,
+        locationId, opts.fromIso, opts.toIso,
+      )) row(r).customers += Number(r.n);
       const funnels = new Map(db.all('SELECT id, name FROM funnels WHERE location_id = ?', locationId).map((f) => [f.id, f.name]));
       const list = [...rows.values()]
         .map((x) => ({ ...x, funnel_name: x.funnel_id ? (funnels.get(x.funnel_id) ?? '(gelöscht)') : '', label: opts.group === 'funnel' ? (x.funnel_id ? (funnels.get(x.funnel_id) ?? '(gelöscht)') : '(kein Funnel)') : [x.source, opts.group !== 'source' ? x.medium : '', opts.group === 'campaign' ? x.campaign || '–' : ''].filter((v, i) => i === 0 || v).map(sourceLabel).join(' / ') }))
         .sort((a, b) => b.revenue_cents - a.revenue_cents || b.leads - a.leads || a.label.localeCompare(b.label));
       const totals = list.reduce((t, x) => ({ leads: t.leads + x.leads, deals_won: t.deals_won + x.deals_won, deal_value: t.deal_value + x.deal_value, revenue_cents: t.revenue_cents + x.revenue_cents, customers: t.customers + x.customers }), { leads: 0, deals_won: 0, deal_value: 0, revenue_cents: 0, customers: 0 });
-      return { rows: list, totals };
+      const deal_value_by_currency: Record<string, number> = {};
+      const revenue_by_currency: Record<string, number> = {};
+      for (const x of list) {
+        for (const [code, value] of Object.entries(x.deal_value_by_currency)) deal_value_by_currency[code] = (deal_value_by_currency[code] || 0) + Number(value);
+        for (const [code, value] of Object.entries(x.revenue_by_currency)) revenue_by_currency[code] = (revenue_by_currency[code] || 0) + Number(value);
+      }
+      return { currency, rows: list, totals: { ...totals, deal_value_by_currency, revenue_by_currency } };
     }
     app.services.attributionReport = report;
 
@@ -506,14 +520,14 @@ fetch(base+'/api/public/attribution/'+encodeURIComponent(loc)+'/touch',{method:'
       const { rows } = report(ctx.locationId, a);
       const head = a.group === 'funnel' ? ['Funnel'] : ['Quelle', 'Medium', 'Kampagne'];
       const csv = toCsv([
-        [...head, 'Leads', 'Gewonnene Deals', 'Deal-Wert (EUR)', 'Kunden', 'Umsatz (EUR)'],
+        [...head, 'Leads', 'Gewonnene Deals', 'Deal-Wert nach Währung', 'Kunden', 'Umsatz nach Währung'],
         ...rows.map((r) => [
           ...(a.group === 'funnel' ? [r.label] : [sourceLabel(r.source), a.group === 'source' ? '' : sourceLabel(r.medium), a.group === 'campaign' ? r.campaign : '']),
           r.leads,
           r.deals_won,
-          r.deal_value,
+          Object.entries(r.deal_value_by_currency).map(([code, value]) => `${code} ${Number(value).toFixed(2)}`).join(' | '),
           r.customers,
-          (r.revenue_cents / 100).toFixed(2).replace('.', ','),
+          Object.entries(r.revenue_by_currency).map(([code, value]) => `${code} ${(Number(value) / 100).toFixed(2)}`).join(' | '),
         ]),
       ]);
       const out = text('\ufeff' + csv, 'text/csv; charset=utf-8');

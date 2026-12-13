@@ -211,7 +211,7 @@ export function KnowledgeBase() {
                               <>
                                 {' · '}
                                 <a href={a.url} target="_blank" rel="noopener" onClick={(e) => e.stopPropagation()}>
-                                  ansehen
+                                  {t('Öffnen')}
                                 </a>
                               </>
                             )}

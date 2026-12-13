@@ -7,6 +7,7 @@ import { AdsError, capiEvent, fetchGoogleAds, fetchMetaInsights, googleAccessTok
 import { getContact } from '../services/contacts.js';
 import type { TouchRow } from '../services/attribution.js';
 import { googleCreds, loadConnection } from '../services/ads-store.js';
+import { locationCurrency } from '../services/location-money.js';
 import { openSecret, sealSecret } from './mail-sync.js';
 
 /**
@@ -209,26 +210,34 @@ export const adsModule: Module = {
 
     // --- report: spend × attribution ------------------------------------------------------------------
     /** Spend per campaign joined with attribution (CPL, ROAS); also used by the ads manager's campaign list. */
-    const buildReport = (locationId: string, from: string, to: string, model: 'first' | 'last') => {
+    const buildReport = (locationId: string, from: string, to: string, model: 'first' | 'last', safeCurrency = false) => {
       const tz = app.location(locationId)?.timezone || 'Europe/Berlin';
+      const currency = locationCurrency(app, locationId);
       const campaigns = db.all(
         `SELECT platform, campaign_id, MAX(campaign_name) AS campaign_name, SUM(spend_cents) AS spend_cents, SUM(impressions) AS impressions, SUM(clicks) AS clicks,
            SUM(leads) AS platform_leads, MAX(currency) AS currency
          FROM ads_daily WHERE location_id = ? AND date >= ? AND date <= ? GROUP BY platform, campaign_id ORDER BY spend_cents DESC`,
         locationId, from, to,
       );
+      const spends = new Map<string, Record<string, number>>();
+      for (const r of db.all(`SELECT platform, campaign_id, UPPER(COALESCE(NULLIF(currency, ''), ?)) AS code, SUM(spend_cents) AS cents FROM ads_daily WHERE location_id = ? AND date >= ? AND date <= ? GROUP BY platform, campaign_id, 3`, currency, locationId, from, to)) {
+        const key = `${r.platform}|${r.campaign_id}`;
+        const values = spends.get(key) ?? {};
+        values[r.code] = Number(r.cents);
+        spends.set(key, values);
+      }
       // CRM side: leads and revenue per utm_campaign from the attribution module (if installed).
       const attr = app.services.attributionReport?.(locationId, { fromIso: zonedToUtc(from, '00:00', tz).toISOString(), toIso: new Date(zonedToUtc(to, '00:00', tz).getTime() + 864e5).toISOString(), group: 'campaign', model });
       // Key: platform of the utm_source (meta/google, '' = unknown) + campaign name or id in lower case.
       const platformOf = (source: string): string => (/^(facebook|fb|instagram|ig|meta|messenger|audience_network)$/.test(source) ? 'meta' : /^(google|adwords|youtube|gads)$/.test(source) ? 'google' : '');
-      const byCampaign = new Map<string, { leads: number; revenue_cents: number; deals_won: number }>();
+      const byCampaign = new Map<string, { leads: number; revenue_by_currency: Record<string, number>; deals_won: number }>();
       for (const r of attr?.rows ?? []) {
         const k = String(r.campaign ?? '').trim().toLowerCase();
         if (!k) continue;
         const key = `${platformOf(String(r.source ?? ''))}|${k}`;
-        const x = byCampaign.get(key) ?? { leads: 0, revenue_cents: 0, deals_won: 0 };
+        const x = byCampaign.get(key) ?? { leads: 0, revenue_by_currency: {} as Record<string, number>, deals_won: 0 };
         x.leads += r.leads;
-        x.revenue_cents += r.revenue_cents;
+        for (const [code, cents] of Object.entries(r.revenue_by_currency ?? { [attr.currency]: r.revenue_cents })) x.revenue_by_currency[code] = (x.revenue_by_currency[code] || 0) + Number(cents);
         x.deals_won += r.deals_won;
         byCampaign.set(key, x);
       }
@@ -237,35 +246,62 @@ export const adsModule: Module = {
         const names = [...new Set([String(c.campaign_id).toLowerCase(), String(c.campaign_name).trim().toLowerCase()])];
         // Same platform first; campaigns tagged with another source (e.g. "partner") match by name alone.
         const keys = [...names.map((k) => `${c.platform}|${k}`), ...names.map((k) => `|${k}`)];
-        const crm = { leads: 0, revenue_cents: 0, deals_won: 0 };
+        const crm = { leads: 0, revenue_by_currency: {} as Record<string, number>, deals_won: 0 };
         for (const k of keys) {
           const m = byCampaign.get(k);
           if (!m || used.has(k)) continue;
           used.add(k);
           crm.leads += m.leads;
-          crm.revenue_cents += m.revenue_cents;
+          for (const [code, cents] of Object.entries(m.revenue_by_currency)) crm.revenue_by_currency[code] = (crm.revenue_by_currency[code] || 0) + cents;
           crm.deals_won += m.deals_won;
         }
+        const spend_by_currency = spends.get(`${c.platform}|${c.campaign_id}`) ?? {};
+        const codes = Object.keys(spend_by_currency);
+        const single = codes.length === 1;
+        const rowCurrency = single ? codes[0] : currency;
+        const spend = single ? spend_by_currency[rowCurrency] : 0;
+        const comparable = single && Object.keys(crm.revenue_by_currency).every((code) => code === rowCurrency);
+        const revenue = crm.revenue_by_currency[rowCurrency] ?? 0;
         return {
-          ...c,
+          ...c, currency: rowCurrency, currency_mixed: !single, spend_cents: spend, spend_by_currency, revenue_by_currency: crm.revenue_by_currency,
           crm_leads: crm.leads,
           deals_won: crm.deals_won,
-          revenue_cents: crm.revenue_cents,
-          cpl_cents: crm.leads ? Math.round(c.spend_cents / crm.leads) : null,
-          roas: c.spend_cents ? Math.round((crm.revenue_cents / c.spend_cents) * 100) / 100 : null,
+          revenue_cents: revenue,
+          cpl_cents: single && crm.leads ? Math.round(spend / crm.leads) : null,
+          roas: comparable && spend ? Math.round((revenue / spend) * 100) / 100 : null,
           ctr: c.impressions ? Math.round((c.clicks / c.impressions) * 10000) / 100 : null,
         };
       });
       const t = rows.reduce((s, r) => ({ spend_cents: s.spend_cents + r.spend_cents, impressions: s.impressions + r.impressions, clicks: s.clicks + r.clicks, platform_leads: s.platform_leads + r.platform_leads, crm_leads: s.crm_leads + r.crm_leads, revenue_cents: s.revenue_cents + r.revenue_cents }), { spend_cents: 0, impressions: 0, clicks: 0, platform_leads: 0, crm_leads: 0, revenue_cents: 0 });
+      const spend_by_currency: Record<string, number> = {};
+      const revenue_by_currency: Record<string, number> = {};
+      for (const row of rows) {
+        for (const [code, cents] of Object.entries(row.spend_by_currency)) spend_by_currency[code] = (spend_by_currency[code] || 0) + Number(cents);
+        for (const [code, cents] of Object.entries(row.revenue_by_currency)) revenue_by_currency[code] = (revenue_by_currency[code] || 0) + Number(cents);
+      }
+      const codes = Object.keys(spend_by_currency);
+      const single = codes.length === 1;
+      const totalCurrency = single ? codes[0] : currency;
+      const comparable = single && Object.keys(revenue_by_currency).every((code) => code === totalCurrency);
       const days = db.all('SELECT date, SUM(spend_cents) AS spend_cents, SUM(clicks) AS clicks FROM ads_daily WHERE location_id = ? AND date >= ? AND date <= ? GROUP BY date ORDER BY date', locationId, from, to);
+      if (!safeCurrency) {
+        const legacyRows = rows.map((row) => {
+          const original = campaigns.find((c) => c.platform === row.platform && c.campaign_id === row.campaign_id)!;
+          const revenue_cents = Object.values(row.revenue_by_currency).reduce<number>((a, b) => a + Number(b), 0);
+          return { ...row, currency: original.currency, spend_cents: Number(original.spend_cents), revenue_cents, cpl_cents: row.crm_leads ? Math.round(original.spend_cents / row.crm_leads) : null, roas: original.spend_cents ? Math.round(revenue_cents / original.spend_cents * 100) / 100 : null };
+        });
+        const spend = legacyRows.reduce((n, r) => n + r.spend_cents, 0);
+        const revenue = legacyRows.reduce((n, r) => n + r.revenue_cents, 0);
+        return { from, to, model, attribution: !!attr, rows: legacyRows, days, totals: { ...t, spend_cents: spend, revenue_cents: revenue, cpl_cents: t.crm_leads ? Math.round(spend / t.crm_leads) : null, roas: spend ? Math.round(revenue / spend * 100) / 100 : null } };
+      }
       return {
         from,
         to,
         model,
-        attribution: !!attr,
+        attribution: !!attr, currency: totalCurrency, currency_mixed: !single,
         rows,
-        days,
-        totals: { ...t, cpl_cents: t.crm_leads ? Math.round(t.spend_cents / t.crm_leads) : null, roas: t.spend_cents ? Math.round((t.revenue_cents / t.spend_cents) * 100) / 100 : null },
+        days: single ? days : [],
+        totals: { ...t, currency: totalCurrency, currency_mixed: !single, spend_cents: single ? spend_by_currency[totalCurrency] : 0, revenue_cents: revenue_by_currency[totalCurrency] ?? 0, spend_by_currency, revenue_by_currency, cpl_cents: single && t.crm_leads ? Math.round(spend_by_currency[totalCurrency] / t.crm_leads) : null, roas: comparable && spend_by_currency[totalCurrency] ? Math.round(((revenue_by_currency[totalCurrency] ?? 0) / spend_by_currency[totalCurrency]) * 100) / 100 : null },
       };
     };
     app.services.adsReport = buildReport;
@@ -274,7 +310,7 @@ export const adsModule: Module = {
       const to = ok(ctx.query.get('to')) || ymd(ctx.locationId, 0);
       const from = ok(ctx.query.get('from')) || ymd(ctx.locationId, 29);
       if (from > to) throw bad('„Von“ liegt nach „Bis“');
-      return buildReport(ctx.locationId, from, to, ctx.query.get('model') === 'last' ? 'last' : 'first');
+      return buildReport(ctx.locationId, from, to, ctx.query.get('model') === 'last' ? 'last' : 'first', true);
     });
 
     // --- Meta Conversions API (optional) -------------------------------------------------------------

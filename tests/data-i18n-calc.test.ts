@@ -97,6 +97,33 @@ describe('reference data', () => {
     expect(r.en.properties.pricing.properties.plans.items.properties.name.default).toBe('Standard');
   });
 
+  it('uses USD for US reference examples while keeping German statutory euro amounts', async () => {
+    const previous = t.app.db.get<{ settings: string }>('SELECT settings FROM locations WHERE id = ?', t.api.location)!;
+    const settings = JSON.parse(previous.settings || '{}');
+    t.app.db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify({ ...settings, invoices: { ...settings.invoices, invoice_language: 'en-US', default_currency: 'USD', country: 'US' } }), t.api.location);
+    try {
+      const schema = await t.api.get('/api/calc/schema', EN);
+      expect(schema.data.properties.costs.properties.variable.properties.hosting.properties.per_customer.description).toBe('Hosting: per customer and month [$/month]');
+      expect(schema.data.properties.costs.properties.variable.properties.payment.properties.methods.items.properties.fixed.description).toContain('example: $0.25');
+      expect(schema.data.properties.tax.description).toContain('German taxes');
+      expect(schema.data.properties.tax.properties.est.properties.grundfreibetrag.description).toContain('€');
+      const list = await t.api.get('/api/calc/presets', EN);
+      const preset = list.data.find((p: any) => p.key === 'gohigh-standort');
+      expect(preset.name).toContain('$49');
+      expect(preset.description).toContain('$499');
+      const single = await t.api.get('/api/calc/presets/gohigh-standort', EN);
+      expect(single.data.name).toBe(preset.name);
+      expect(single.data.description).toBe(preset.description);
+      expect(single.data.input).toEqual(presetInput('gohigh-standort'));
+      const de = await t.api.get('/api/calc/presets/gohigh-standort', DE);
+      expect(de.data.name).toContain('€');
+      const result = await t.api.post('/api/calc/run', { input: EDGE.smallBusinessOver100k }, EN);
+      expect(result.data.warnings.join(' ')).toContain('Germany: above €100,000');
+    } finally {
+      t.app.db.run('UPDATE locations SET settings = ? WHERE id = ?', previous.settings, t.api.location);
+    }
+  });
+
   it('names the presets in the app language; a loaded preset keeps its German example input', async () => {
     const list = await get('/api/calc/presets');
     fullyTranslated(list);

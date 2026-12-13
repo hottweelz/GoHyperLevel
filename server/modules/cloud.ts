@@ -1,3 +1,4 @@
+import { locationEnglish } from '../services/location-money.js';
 import type { App, Module } from '../core/app.js';
 import { HttpError, type Auth, type Ctx } from '../core/http.js';
 import { sealSecret } from '../core/secrets.js';
@@ -267,6 +268,12 @@ export function mailSender(app: App) {
   return row ? app.location(row.id) : undefined;
 }
 
+/** Locale used for built-in cloud mail content. */
+export function cloudMailEnglish(app: App, tenantId?: string): boolean {
+  const locationId = (tenantId && tenantLocationIds(app, tenantId)[0]) || mailSender(app)?.id;
+  return !!locationId && locationEnglish(app, locationId);
+}
+
 /** Sends one system mail; with `dedupe` (tenant + key) each reminder goes out once. Returns what happened. */
 export async function sendCloudMail(app: App, kind: MailKind, to: string, vars: Partial<MailVars> = {}, o: { tenantId?: string; dedupe?: string } = {}): Promise<string> {
   if (!to) return 'no_recipient';
@@ -279,7 +286,7 @@ export async function sendCloudMail(app: App, kind: MailKind, to: string, vars: 
     logCloudEvent(app, o.tenantId ?? null, 'mail_failed', `${kind}: kein Absender-Sub-Account`);
     return 'no_sender';
   }
-  const m = composeMail(kind, { brand: cloudBrand(app), support: cloudSupport(app), ...vars });
+  const m = composeMail(kind, { brand: cloudBrand(app), support: cloudSupport(app), locale: cloudMailEnglish(app, o.tenantId) ? 'en-US' : 'de-DE', ...vars });
   try {
     await (app.services.cloudMailer ?? deliverEmail)(sender, { to, subject: m.subject, text: m.text, html: m.html });
     return 'sent';

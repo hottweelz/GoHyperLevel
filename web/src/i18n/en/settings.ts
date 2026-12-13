@@ -116,7 +116,7 @@ export default {
   'Live-Chat auf Websites anbieten': 'Offer live chat on websites',
   Titel: 'Title',
   Begrüßung: 'Greeting',
-  Farbe: 'Colour',
+  Farbe: 'Color',
   'Vor der ersten Nachricht nach Name und E-Mail fragen': 'Ask for name and email before the first message',
   'Einbau-Code für jede Website (vor </body>)': 'Embed code for any website (before </body>)',
   'Bei eigenen Funnels reicht der Haken „Live-Chat anzeigen“ in den Funnel-Einstellungen. Nachrichten landen in Konversationen.': 'For your own funnels, the “Show live chat” box in the funnel settings is enough. Messages land in Conversations.',

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { currencySymbol } from '../i18n/currency';
 import { api, d, money } from '../api';
 import { Icon } from '../icons';
 import { Badge, Check, Field, Input, Select, Textarea, act, useLoad } from '../ui';
@@ -155,7 +156,7 @@ function BuyOffersFields({ product, data, setData }: { product: any; data: any; 
                 onChange={(v) => setCode({ ...code, kind: v })}
                 options={[
                   ['percent', '%'],
-                  ['amount', product.currency === 'EUR' ? '€' : product.currency],
+                  ['amount', currencySymbol(product.currency)],
                 ]}
               />
               <Input value={code.value} onChange={(v) => setCode({ ...code, value: v })} placeholder={code.kind === 'amount' ? t('Betrag') : t('Prozent')} inputMode="decimal" aria-label={t('Rabatt')} />

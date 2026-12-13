@@ -1,3 +1,4 @@
+import { locationCurrency, locationMoney } from './location-money.js';
 /**
  * Live CRM cards on the canvas: resolves {kind, id} references to current data with the viewer's
  * rights. Every kind first runs the app's own guards against the route of its area (member areas,
@@ -38,7 +39,6 @@ export function areaAllowed(app: App, ctx: Ctx, path: string, method = 'GET'): b
   }
 }
 
-const euro = (v: number) => new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(v || 0);
 const name = (c: any) => [c?.first_name, c?.last_name].filter(Boolean).join(' ') || c?.email || c?.phone || 'Unbekannt';
 const tags = (v: unknown): string[] => {
   try {
@@ -68,12 +68,18 @@ const PRIORITY: Record<string, string> = { low: 'Niedrig', normal: 'Normal', hig
 async function resolveOne(app: App, ctx: Ctx, kind: CardKind, id: string, tz: string): Promise<CardData> {
   const { db } = app;
   const loc = ctx.locationId;
+  const money = (v: number, code?: string | null) => locationMoney(app, loc, (v || 0) * 100, code);
+  const totals = (rows: { value: number; currency?: string | null }[]) => {
+    const grouped = new Map<string, number>();
+    for (const row of rows) { const code = row.currency || locationCurrency(app, loc); grouped.set(code, (grouped.get(code) || 0) + (row.value || 0)); }
+    return [...grouped].map(([code, value]) => money(value, code)).join(' · ') || money(0);
+  };
   const missing = (what: string): CardData => ({ ok: false, error: `${what} nicht gefunden (gelöscht oder in einem anderen Sub-Account)` });
   switch (kind) {
     case 'contact': {
       const c = db.get('SELECT * FROM contacts WHERE id = ? AND location_id = ?', id, loc);
       if (!c) return missing('Kontakt');
-      const deals = db.get<{ n: number; v: number }>(`SELECT COUNT(*) AS n, COALESCE(SUM(value), 0) AS v FROM opportunities WHERE contact_id = ? AND location_id = ? AND status = 'open'`, id, loc)!;
+      const deals = db.all<{ value: number; currency: string }>(`SELECT value, currency FROM opportunities WHERE contact_id = ? AND location_id = ? AND status = 'open'`, id, loc);
       const t = tags(c.tags);
       return {
         ok: true,
@@ -83,7 +89,7 @@ async function resolveOne(app: App, ctx: Ctx, kind: CardKind, id: string, tz: st
         fields: [
           ['E-Mail', c.email || '–'],
           ['Telefon', c.phone || '–'],
-          ['Offene Deals', deals.n ? `${deals.n} · ${euro(deals.v)}` : 'keine'],
+          ['Offene Deals', deals.length ? `${deals.length} · ${totals(deals)}` : 'keine'],
           ['Tags', t.join(', ') || '–'],
           ['Letzte Aktivität', dateIn(c.last_activity_at ?? c.updated_at, tz)],
         ],
@@ -125,7 +131,7 @@ async function resolveOne(app: App, ctx: Ctx, kind: CardKind, id: string, tz: st
         subtitle: `${o.pipeline}${stage ? ` · ${stage}` : ''}`,
         badge: { text: status, tone },
         fields: [
-          ['Wert', euro(o.value)],
+          ['Wert', money(o.value, o.currency)],
           ['Kontakt', name(o)],
           ['In Stufe seit', dateIn(o.stage_changed_at ?? o.created_at, tz, false)],
           ['Aktualisiert', dateIn(o.updated_at, tz)],
@@ -189,33 +195,33 @@ async function resolveOne(app: App, ctx: Ctx, kind: CardKind, id: string, tz: st
       const row = db.get('SELECT data FROM project_profiles WHERE location_id = ?', loc);
       const p = row ? (JSON.parse(row.data || '{}') as any) : {};
       const l = app.location(loc);
-      const stats = db.get<{ contacts: number; deals: number; value: number; tasks: number }>(
+      const stats = db.get<{ contacts: number; deals: number; tasks: number }>(
         `SELECT (SELECT COUNT(*) FROM contacts WHERE location_id = ?) AS contacts, (SELECT COUNT(*) FROM opportunities WHERE location_id = ? AND status = 'open') AS deals,
-           (SELECT COALESCE(SUM(value), 0) FROM opportunities WHERE location_id = ? AND status = 'open') AS value, (SELECT COUNT(*) FROM tasks WHERE location_id = ? AND done = 0) AS tasks`,
-        loc,
+           (SELECT COUNT(*) FROM tasks WHERE location_id = ? AND done = 0) AS tasks`,
         loc,
         loc,
         loc,
       )!;
+      const openDeals = db.all<{ value: number; currency: string }>(`SELECT value, currency FROM opportunities WHERE location_id = ? AND status = 'open'`, loc);
       const kpis = Array.isArray(p.kpis) ? p.kpis.slice(0, 2).map((k: any) => [String(k.label ?? 'KPI'), `${k.value ?? ''}${k.target ? ` / ${k.target}` : ''}`] as [string, string]) : [];
       return {
         ok: true,
         title: l?.name ?? 'Projekt',
         subtitle: p.tagline || p.website || '',
         badge: p.status ? { text: String(p.status), tone: p.status === 'live' ? 'green' : p.status === 'pausiert' ? 'gray' : 'blue' } : undefined,
-        fields: [['Kontakte', String(stats.contacts)], ['Offene Deals', `${stats.deals} · ${euro(stats.value)}`], ['Offene Aufgaben', String(stats.tasks)], ...kpis],
+        fields: [['Kontakte', String(stats.contacts)], ['Offene Deals', `${stats.deals} · ${totals(openDeals)}`], ['Offene Aufgaben', String(stats.tasks)], ...kpis],
         url: '/app/project',
       };
     }
     case 'pipeline': {
       const p = parseJson(db.get('SELECT * FROM pipelines WHERE id = ? AND location_id = ?', id, loc), ['stages']);
       if (!p) return missing('Pipeline');
-      const rows = db.all<{ stage_id: string; name: string; value: number }>(`SELECT stage_id, name, value FROM opportunities WHERE pipeline_id = ? AND location_id = ? AND status = 'open' ORDER BY value DESC, updated_at DESC`, id, loc);
+      const rows = db.all<{ stage_id: string; name: string; value: number; currency: string }>(`SELECT stage_id, name, value, currency FROM opportunities WHERE pipeline_id = ? AND location_id = ? AND status = 'open' ORDER BY value DESC, updated_at DESC`, id, loc);
       const stages = (p.stages as { id: string; name: string }[]).map((s) => {
         const deals = rows.filter((r) => r.stage_id === s.id);
-        return { name: s.name, count: deals.length, value: euro(deals.reduce((t, d) => t + (d.value || 0), 0)), deals: deals.map((d) => ({ name: d.name, value: euro(d.value) })) };
+        return { name: s.name, count: deals.length, value: totals(deals), deals: deals.map((d) => ({ name: d.name, value: money(d.value, d.currency) })) };
       });
-      return { ok: true, title: p.name, total: `${rows.length} offen · ${euro(rows.reduce((t, d) => t + (d.value || 0), 0))}`, stages, url: `/app/opportunities?pipeline=${p.id}` };
+      return { ok: true, title: p.name, total: `${rows.length} offen · ${totals(rows)}`, stages, url: `/app/opportunities?pipeline=${p.id}` };
     }
     case 'report': {
       const r = await callRoute(app, ctx, 'GET', `/api/reports/library/${encodeURIComponent(id)}`);

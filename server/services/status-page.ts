@@ -6,6 +6,16 @@ import { escapeHtml as h } from '../core/template.js';
  * operator writes. Pure: numbers in, HTML out. Server-rendered, no script, no cookie, no outside resource.
  */
 
+/** Use the strongest supported language preference; default to German without one. */
+export function englishRequest(header: unknown): boolean {
+  const preferred = String(header ?? '').split(',').map((item, index) => {
+    const [tag, ...params] = item.trim().split(';');
+    const q = params.find((x) => x.trim().startsWith('q='));
+    return { tag: tag.toLowerCase(), quality: q ? Number(q.trim().slice(2)) : 1, index };
+  }).filter((x) => x.quality > 0 && /^(en|en-us|de|de-de)$/.test(x.tag)).sort((a, b) => b.quality - a.quality || a.index - b.index)[0];
+  return !!preferred?.tag.startsWith('en');
+}
+
 export const BUCKET_MS = 5 * 60_000;
 export const DAYS = 90;
 export type Source = 'app' | 'jobs' | 'backup';
@@ -93,20 +103,28 @@ const tone = (v: number | null) => (v === null ? 'none' : v >= 0.999 ? 'ok' : v 
 const de = (iso: string) => new Date(iso).toLocaleString('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const day = (ymd: string) => `${ymd.slice(8, 10)}.${ymd.slice(5, 7)}.${ymd.slice(0, 4)}`;
 
-export function renderStatusPage(d: { brand: string; now: number; components: { key: string; name: string; current: Current; daily: (number | null)[]; total: number | null }[]; days: string[]; open: Incident[]; past: Incident[]; abuseUrl?: string }): string {
+export function renderStatusPage(d: { brand: string; now: number; components: { key: string; name: string; current: Current; daily: (number | null)[]; total: number | null }[]; days: string[]; open: Incident[]; past: Incident[]; abuseUrl?: string; locale?: 'en-US' | 'de-DE'; timezone?: string }): string {
+  const en = d.locale === 'en-US';
+  const labels: Record<string, string> = en ? { minor: 'Degraded', major: 'Outage', maintenance: 'Maintenance', investigating: 'Investigating', identified: 'Identified', monitoring: 'Monitoring', resolved: 'Resolved' } : { ...IMPACT_LABEL, ...STATUS_LABEL };
+  const currentLabels: Record<Current, string> = en ? { ok: 'Operational', degraded: 'Degraded', outage: 'Outage', maintenance: 'Maintenance', unknown: 'No data' } : CURRENT_LABEL;
+  const names: Record<string, string> = en ? { app: 'Web app & API', sites: 'Websites, forms & booking pages', jobs: 'Automations & delivery', backup: 'Backup' } : Object.fromEntries(COMPONENTS.map(c => [c.key, c.name]));
+  const componentName = (key: string, fallback: string) => en && COMPONENTS.find((c) => c.key === key)?.name === fallback ? names[key] : fallback;
+  const dateTime = (iso: string) => en ? new Date(iso).toLocaleString('en-US', { timeZone: d.timezone || 'UTC', dateStyle: 'medium', timeStyle: 'short' }) : de(iso);
+  const dayText = (ymd: string) => en ? new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ymd + 'T00:00:00Z')) : day(ymd);
+  const percent = (v: number | null) => en ? (v === null ? '–' : `${(Math.floor(v * 10000) / 100).toFixed(2)}%`) : pct(v);
   const worst: Current = d.components.some((c) => c.current === 'outage') ? 'outage' : d.components.some((c) => c.current === 'degraded') ? 'degraded' : d.components.some((c) => c.current === 'maintenance') ? 'maintenance' : d.components.every((c) => c.current === 'unknown') ? 'unknown' : 'ok';
-  const banner: Record<Current, string> = { ok: 'Alle Systeme in Betrieb', degraded: 'Einzelne Dienste eingeschränkt', outage: 'Störung', maintenance: 'Wartungsarbeiten', unknown: 'Noch keine Messwerte' };
-  const incident = (i: Incident) => `<article class="inc ${h(i.impact)}"><h3>${h(i.title)} <span class="tag">${h(IMPACT_LABEL[i.impact] ?? i.impact)}</span></h3>
-<p class="meta">${de(i.started_at)}${i.resolved_at ? ` – ${de(i.resolved_at)}` : ''} · ${h(STATUS_LABEL[i.status] ?? i.status)}${i.components.length ? ` · ${h(i.components.map((k) => COMPONENTS.find((c) => c.key === k)?.name ?? k).join(', '))}` : ''}</p>
-${i.updates.map((u) => `<div class="upd"><strong>${h(STATUS_LABEL[u.status] ?? u.status)}</strong> <span class="meta">${de(u.at)}</span><p>${h(u.body).replace(/\n/g, '<br>')}</p></div>`).join('')}</article>`;
+  const banner: Record<Current, string> = en ? { ok: 'All systems operational', degraded: 'Some services are degraded', outage: 'Service outage', maintenance: 'Maintenance in progress', unknown: 'No measurements yet' } : { ok: 'Alle Systeme in Betrieb', degraded: 'Einzelne Dienste eingeschränkt', outage: 'Störung', maintenance: 'Wartungsarbeiten', unknown: 'Noch keine Messwerte' };
+  const incident = (i: Incident) => `<article class="inc ${h(i.impact)}"><h3>${h(i.title)} <span class="tag">${h(labels[i.impact] ?? i.impact)}</span></h3>
+<p class="meta">${dateTime(i.started_at)}${i.resolved_at ? ` – ${dateTime(i.resolved_at)}` : ''} · ${h(labels[i.status] ?? i.status)}${i.components.length ? ` · ${h(i.components.map((k) => componentName(k, COMPONENTS.find((c) => c.key === k)?.name ?? k)).join(', '))}` : ''}</p>
+${i.updates.map((u) => `<div class="upd"><strong>${h(labels[u.status] ?? u.status)}</strong> <span class="meta">${dateTime(u.at)}</span><p>${h(u.body).replace(/\n/g, '<br>')}</p></div>`).join('')}</article>`;
   const rows = d.components
     .map(
-      (c) => `<section class="comp"><div class="head"><h2>${h(c.name)}</h2><span class="st ${c.current}">${CURRENT_LABEL[c.current]}</span></div>
-<div class="bars" role="img" aria-label="${h(`${c.name}: ${pct(c.total)} Verfügbarkeit in ${d.days.length} Tagen`)}">${c.daily.map((v, i) => `<span class="b ${tone(v)}" title="${day(d.days[i])}: ${pct(v)}"></span>`).join('')}</div>
-<div class="foot"><span>vor ${d.days.length} Tagen</span><span>${pct(c.total)} verfügbar</span><span>heute</span></div></section>`,
+      (c) => `<section class="comp"><div class="head"><h2>${h(componentName(c.key, c.name))}</h2><span class="st ${c.current}">${currentLabels[c.current]}</span></div>
+<div class="bars" role="img" aria-label="${h(`${componentName(c.key, c.name)}: ${percent(c.total)} ${en ? 'uptime in' : 'Verfügbarkeit in'} ${d.days.length} ${en ? 'days' : 'Tagen'}`)}">${c.daily.map((v, i) => `<span class="b ${tone(v)}" title="${dayText(d.days[i])}: ${percent(v)}"></span>`).join('')}</div>
+<div class="foot"><span>${en ? '' : 'vor '}${d.days.length} ${en ? 'days ago' : 'Tagen'}</span><span>${percent(c.total)} ${en ? 'uptime' : 'verfügbar'}</span><span>${en ? 'today' : 'heute'}</span></div></section>`,
     )
     .join('');
-  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="60"><meta name="robots" content="noindex">
+  return `<!doctype html><html lang="${en ? 'en' : 'de'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="60"><meta name="robots" content="noindex">
 <title>Status – ${h(d.brand)}</title>
 <style>
 :root{--ok:#16a34a;--minor:#84cc16;--major:#f59e0b;--down:#dc2626;--none:#d1d5db;--maint:#2563eb;--text:#111827;--muted:#6b7280;--line:#e5e7eb;--bg:#f9fafb;--card:#fff}
@@ -126,10 +144,10 @@ footer{color:var(--muted);font-size:13px;margin-top:28px}a{color:inherit}
 </style></head><body><main class="wrap">
 <h1>Status – ${h(d.brand)}</h1>
 <div class="banner ${worst}" role="status">${banner[worst]}</div>
-${d.open.length ? `<h2 style="margin:0 0 10px">Aktuelle Vorfälle</h2>${d.open.map(incident).join('')}` : ''}
+${d.open.length ? `<h2 style="margin:0 0 10px">${en ? 'Current incidents' : 'Aktuelle Vorfälle'}</h2>${d.open.map(incident).join('')}` : ''}
 ${rows}
-<h2 style="margin:26px 0 10px">Vorfälle der letzten ${d.days.length} Tage</h2>
-${d.past.length ? d.past.map(incident).join('') : '<p class="meta">Keine Vorfälle.</p>'}
-<footer>Gemessen von dieser Instanz selbst alle 5 Minuten; fehlt eine Messung, zählt der Zeitraum als Ausfall. Tage in UTC. Stand ${de(new Date(d.now).toISOString())}.${d.abuseUrl ? ` · <a href="${h(d.abuseUrl)}">Missbrauch melden</a>` : ''}</footer>
+<h2 style="margin:26px 0 10px">${en ? 'Incidents in the last' : 'Vorfälle der letzten'} ${d.days.length} ${en ? 'days' : 'Tage'}</h2>
+${d.past.length ? d.past.map(incident).join('') : (en ? '<p class="meta">No incidents.</p>' : '<p class="meta">Keine Vorfälle.</p>')}
+<footer>${en ? 'Measured by this instance every 5 minutes; a missing measurement counts as downtime. Days are in UTC. Updated' : 'Gemessen von dieser Instanz selbst alle 5 Minuten; fehlt eine Messung, zählt der Zeitraum als Ausfall. Tage in UTC. Stand'} ${dateTime(new Date(d.now).toISOString())}.${d.abuseUrl ? ` · <a href="${h(d.abuseUrl)}">${en ? 'Report abuse' : 'Missbrauch melden'}</a>` : ''}</footer>
 </main></body></html>`;
 }

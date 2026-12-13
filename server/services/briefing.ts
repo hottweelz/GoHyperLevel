@@ -1,3 +1,4 @@
+import { locationCurrency, locationMoney } from './location-money.js';
 import type { App } from '../core/app.js';
 import type { Ctx } from '../core/http.js';
 import { addDaysYmd, hmInTz, ymdInTz, zonedToUtc } from '../core/time.js';
@@ -53,7 +54,6 @@ export interface BriefingCore {
 export const MAX_HOTSPOTS = 5;
 export const MAX_STEPS = 3;
 
-const euro = (v: number, lang: Lang) => new Intl.NumberFormat(lang === 'en' ? 'en-GB' : lang === 'es' ? 'es-ES' : 'de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(v || 0);
 const nameOf = (c: any) => [c?.first_name, c?.last_name].filter(Boolean).join(' ') || c?.contact_name || c?.name || c?.email || c?.phone || '';
 const clip = (s: unknown, n: number) => {
   const t = String(s ?? '').replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -99,26 +99,28 @@ const overdueTasks: Collector = async ({ get, L, now }) => {
     score: 50 + Math.min(total, 10) * 4 + Math.min(days, 10),
     url: 'pm/my',
     tile: { type: 'tasks', title: L('Meine überfälligen Aufgaben', 'My overdue tasks', 'Mis tareas vencidas'), config: { due: 'overdue', mine: true, limit: 6 } },
-    step: { key: `task:${top.id}`, label: L(`„${clip(top.title, 40)}“ angehen`, `Tackle “${clip(top.title, 40)}”`, `Abordar “${clip(top.title, 40)}”`), prompt: L('Was steht bei der ausgewählten überfälligen Aufgabe an? Fasse sie kurz zusammen und schlag mir den nächsten Schritt vor.', 'What is the selected overdue task about? Summarise it briefly and suggest the next step.', '¿De qué trata la tarea vencida seleccionada? Resúmela brevemente y sugiéreme el siguiente paso.'), entity: { type: 'task', id: String(top.id), label: title } },
+    step: { key: `task:${top.id}`, label: L(`„${clip(top.title, 40)}“ angehen`, `Tackle “${clip(top.title, 40)}”`, `Abordar “${clip(top.title, 40)}”`), prompt: L('Was steht bei der ausgewählten überfälligen Aufgabe an? Fasse sie kurz zusammen und schlag mir den nächsten Schritt vor.', 'What is the selected overdue task about? Summarize it briefly and suggest the next step.', '¿De qué trata la tarea vencida seleccionada? Resúmela brevemente y sugiéreme el siguiente paso.'), entity: { type: 'task', id: String(top.id), label: title } },
     sig: `t:${total}:${tasks.map((t) => t.id).join(',')}`,
   };
 };
 
-const invoices: Collector = async ({ get, L, lang }) => {
+const invoices: Collector = async ({ get, L, app, ctx }) => {
   const list: any[] = (await get('/api/invoices')) ?? [];
   const late = list.filter((i) => Number(i.days_overdue) > 0 && Number(i.open_cents) > 0).sort((a, b) => Number(b.days_overdue) - Number(a.days_overdue));
   if (!late.length) return null;
-  const sum = late.reduce((n, i) => n + Number(i.open_cents), 0) / 100;
+  const sums = new Map<string, number>();
+  for (const i of late) { const code = i.currency || locationCurrency(app, ctx.locationId); sums.set(code, (sums.get(code) || 0) + Number(i.open_cents)); }
+  const sum = [...sums].map(([code, cents]) => locationMoney(app, ctx.locationId, cents, code)).join(' · ');
   const top = late[0];
   const who = clip(nameOf(top) || top.company || L('dem Kunden', 'the customer', 'el cliente'), 60);
   const num = top.number || L('ohne Nummer', 'without number', 'sin número');
-  const amount = euro(Number(top.open_cents) / 100, lang);
+  const amount = locationMoney(app, ctx.locationId, Number(top.open_cents), top.currency);
   return {
     key: 'overdue_invoices',
-    title: L(`${late.length} überfällige ${plural(late.length, 'Rechnung', 'Rechnungen')} · ${euro(sum, lang)} offen`, `${late.length} overdue ${plural(late.length, 'invoice', 'invoices')} · ${euro(sum, lang)} open`, `${late.length} ${plural(late.length, 'factura vencida', 'facturas vencidas')} · ${euro(sum, lang)} pendiente`),
+    title: L(`${late.length} überfällige ${plural(late.length, 'Rechnung', 'Rechnungen')} · ${sum} offen`, `${late.length} overdue ${plural(late.length, 'invoice', 'invoices')} · ${sum} open`, `${late.length} ${plural(late.length, 'factura vencida', 'facturas vencidas')} · ${sum} pendiente`),
     detail: L(`Am längsten offen: ${num} von ${who} (${amount}, ${top.days_overdue} Tage)`, `Longest open: ${num} from ${who} (${amount}, ${top.days_overdue} days)`, `Pendiente desde hace más tiempo: ${num} de ${who} (${amount}, ${top.days_overdue} días)`),
     count: late.length,
-    score: 52 + Math.min(late.length, 10) * 3 + (sum >= 1000 ? 10 : 0) + Math.min(Number(top.days_overdue), 30) / 3,
+    score: 52 + Math.min(late.length, 10) * 3 + (Math.max(...sums.values()) >= 100000 ? 10 : 0) + Math.min(Number(top.days_overdue), 30) / 3,
     url: 'invoices',
     tile: { type: 'kpi', title: L('Überfällige Rechnungen', 'Overdue invoices', 'Facturas vencidas'), config: { preset: 'overdue_invoices' } },
     step: { key: `invoice:${top.id}`, label: L(`Erinnerung an ${clip(who, 30)} senden`, `Send ${clip(who, 30)} a reminder`, `Enviar un recordatorio a ${clip(who, 30)}`), prompt: L(`Schick dem Kunden der ausgewählten Rechnung ${num} (${amount}, ${top.days_overdue} Tage überfällig) eine freundliche Zahlungserinnerung.`, `Send the customer of the selected invoice ${num} (${amount}, ${top.days_overdue} days overdue) a friendly payment reminder.`, `Envía al cliente de la factura seleccionada ${num} (${amount}, ${top.days_overdue} días de retraso) un recordatorio de pago amable.`), entity: { type: 'invoice', id: String(top.id), label: String(num) } },
@@ -163,25 +165,25 @@ const inbox: Collector = async ({ get, L, lang, now }) => {
   };
 };
 
-const deals: Collector = async ({ get, L, lang, now, tz }) => {
+const deals: Collector = async ({ get, L, app, ctx, now, tz }) => {
   const list: any[] = (await get('/api/opportunities?status=open')) ?? [];
   const today = ymdInTz(now, tz);
   const idle = (d: any) => Math.floor((now.getTime() - new Date(d.stage_changed_at ?? d.updated_at ?? now).getTime()) / 864e5);
   const late = list.filter((d) => (d.expected_close_date && String(d.expected_close_date).slice(0, 10) < today) || idle(d) >= 14);
   if (!late.length) return null;
-  const hot = [...late].sort((a, b) => Number(b.value) - Number(a.value))[0];
-  const value = euro(Number(hot.value), lang);
+  const hot = [...late].sort((a, b) => idle(b) - idle(a))[0];
+  const value = locationMoney(app, ctx.locationId, Number(hot.value) * 100, hot.currency);
   const past = hot.expected_close_date && String(hot.expected_close_date).slice(0, 10) < today;
   const name = clip(hot.name, 60);
   return {
     key: 'deals',
     title: L(`${late.length} ${plural(late.length, 'Deal braucht', 'Deals brauchen')} Pflege`, `${late.length} ${plural(late.length, 'deal needs', 'deals need')} attention`, `${late.length} ${plural(late.length, 'oportunidad necesita', 'oportunidades necesitan')} atención`),
-    detail: past ? L(`Größter: „${name}“ (${value}) – Abschlussdatum überschritten`, `Biggest: “${name}” (${value}) – close date passed`, `La mayor: “${name}” (${value}) – fecha de cierre superada`) : L(`Größter: „${name}“ (${value}) – seit ${idle(hot)} Tagen unberührt`, `Biggest: “${name}” (${value}) – untouched for ${idle(hot)} days`, `La mayor: “${name}” (${value}) – sin tocar desde hace ${idle(hot)} días`),
+    detail: past ? L(`Ältester: „${name}“ (${value}) – Abschlussdatum überschritten`, `Oldest: “${name}” (${value}) – close date passed`, `La más antigua: “${name}” (${value}) – fecha de cierre superada`) : L(`Ältester: „${name}“ (${value}) – seit ${idle(hot)} Tagen unberührt`, `Oldest: “${name}” (${value}) – untouched for ${idle(hot)} days`, `La más antigua: “${name}” (${value}) – sin tocar desde hace ${idle(hot)} días`),
     count: late.length,
-    score: 40 + Math.min(late.length, 10) * 2 + (Number(hot.value) >= 5000 ? 14 : 6),
+    score: 40 + Math.min(late.length, 10) * 2 + 6,
     url: `opportunities?pipeline=${hot.pipeline_id}`,
     tile: { type: 'list', title: L('Deals seit 14 Tagen unberührt', 'Deals untouched for 14 days', 'Oportunidades sin tocar desde hace 14 días'), config: { entity: 'deals', status: 'open', stale_days: 14, sort: 'oldest', limit: 6 } },
-    step: { key: `deal:${hot.id}`, label: L(`„${clip(hot.name, 32)}“ nachfassen`, `Follow up “${clip(hot.name, 32)}”`, `Dar seguimiento a “${clip(hot.name, 32)}”`), prompt: L(`Hilf mir, den ausgewählten Deal (${value}) nachzufassen: Fasse den Stand zusammen und entwirf eine kurze Nachricht an den Kontakt – noch nicht senden.`, `Help me follow up the selected deal (${value}): summarise where it stands and draft a short message to the contact – do not send it yet.`, `Ayúdame a dar seguimiento a la oportunidad seleccionada (${value}): resume en qué punto está y redacta un mensaje breve para el contacto – no lo envíes todavía.`), entity: { type: 'opportunity', id: String(hot.id), label: name } },
+    step: { key: `deal:${hot.id}`, label: L(`„${clip(hot.name, 32)}“ nachfassen`, `Follow up “${clip(hot.name, 32)}”`, `Dar seguimiento a “${clip(hot.name, 32)}”`), prompt: L(`Hilf mir, den ausgewählten Deal (${value}) nachzufassen: Fasse den Stand zusammen und entwirf eine kurze Nachricht an den Kontakt – noch nicht senden.`, `Help me follow up the selected deal (${value}): summarize where it stands and draft a short message to the contact – do not send it yet.`, `Ayúdame a dar seguimiento a la oportunidad seleccionada (${value}): resume en qué punto está y redacta un mensaje breve para el contacto – no lo envíes todavía.`), entity: { type: 'opportunity', id: String(hot.id), label: name } },
     sig: `o:${late.length}:${hot.id}`,
   };
 };

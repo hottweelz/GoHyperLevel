@@ -116,7 +116,6 @@ export default {
   '{n} Min.': '{n} min',
   '{n} Mio.': '{n} M',
   '{n} Tsd.': '{n} k',
-  '{n} €': '{n} €',
   Andere: 'Otros',
   'Keine Daten im Zeitraum.': 'No hay datos en este periodo.',
   Summe: 'Total',

@@ -1,3 +1,4 @@
+import { locationEnglish } from './location-money.js';
 import type { App } from '../core/app.js';
 import { parseJson, parseRows } from '../core/db.js';
 import { render } from '../core/template.js';
@@ -26,6 +27,8 @@ export interface CourseAccess {
   welcome_body: string;
 }
 
+export const EN_WELCOME_SUBJECT = 'Your access to {{course.title}}';
+export const EN_WELCOME_BODY = 'Hello {{contact.first_name|}},\n\nYou now have access to {{course.title}}. Sign in here: {{portal_url}}\n\n{{location.name}}';
 export const DEFAULT_WELCOME_SUBJECT = 'Dein Zugang zu „{{course.title}}“';
 export const DEFAULT_WELCOME_BODY =
   'Hallo {{contact.first_name|du}},\n\ndein Zugang zum Kurs „{{course.title}}“ ist freigeschaltet.\n\nHier geht es zum Mitgliederbereich – einfach mit dieser E-Mail-Adresse anmelden, du bekommst dann einen Login-Link:\n{{portal_url}}\n\nViel Erfolg!\n{{location.name}}';
@@ -213,8 +216,8 @@ async function sendWelcome(app: App, locationId: string, course: any, contactId:
     await sendToContact(app, locationId, {
       contactId,
       channel: 'email',
-      subject: render(course.access.welcome_subject || DEFAULT_WELCOME_SUBJECT, vars),
-      body: render(course.access.welcome_body || DEFAULT_WELCOME_BODY, vars),
+      subject: render(course.access.welcome_subject || (locationEnglish(app, locationId) ? EN_WELCOME_SUBJECT : DEFAULT_WELCOME_SUBJECT), vars),
+      body: render(course.access.welcome_body || (locationEnglish(app, locationId) ? EN_WELCOME_BODY : DEFAULT_WELCOME_BODY), vars),
       source: 'Kurse',
       // Access details are transactional: sent even with „Nicht stören“.
       ignoreDnd: true,

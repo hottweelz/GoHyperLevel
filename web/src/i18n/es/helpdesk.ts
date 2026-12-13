@@ -411,4 +411,8 @@ export default {
   'Jede Einsendung als Ticket anlegen (Service)': 'Crear un ticket por cada envío (servicio)',
   'Ein Feld „Betreff“ (oder „Anliegen“) wird zum Ticket-Betreff, alle Antworten zur Beschreibung. Das Formular braucht ein E-Mail- oder Telefon-Feld.':
     'Un campo “Asunto” (o “Motivo”) se convierte en el asunto del ticket y todas las respuestas, en la descripción. El formulario necesita un campo de correo o de teléfono.',
+  "Allgemein": "General",
+  "Technik": "Técnico",
+  "Rechnung": "Facturación",
+  "Reklamation": "Reclamación",
 } satisfies Catalog;

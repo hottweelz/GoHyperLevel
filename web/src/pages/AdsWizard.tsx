@@ -1,3 +1,4 @@
+import { locationCurrency } from '../i18n/currency';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, money } from '../api';
 import { Icon } from '../icons';
@@ -106,7 +107,7 @@ export function AdsWizard({ draftId }: { draftId?: string }) {
       )}
 
       {step === 0 && <StepGoal spec={spec} setSpec={setSpec} set={set} ov={ov} />}
-      {step === 1 && <StepBudget spec={spec} set={set} ov={ov} currency={account?.currency ?? 'EUR'} />}
+      {step === 1 && <StepBudget spec={spec} set={set} ov={ov} currency={account?.currency ?? locationCurrency()} />}
       {step === 2 && <StepAudience spec={spec} setAud={setAud} />}
       {step === 3 && <StepCreative spec={spec} set={set} setCre={setCre} ov={ov} />}
       {step === 4 && <StepReview review={review.data} loading={review.loading} error={review.error} />}

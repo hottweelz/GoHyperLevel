@@ -2,9 +2,11 @@ import type { Module } from '../core/app.js';
 import { HttpError, bad, notFound, str } from '../core/http.js';
 import { id, now } from '../core/util.js';
 import { designPatch } from '../services/email-design.js';
+import { usGalleryTemplate } from '../services/us-templates.js';
 import { CATEGORIES, TEMPLATES, categoryLabel, metaOf, preview, searchTemplates, templateByKey } from '../services/mk-gallery.js';
 import type { GalleryTemplate } from '../services/mk-gallery-kit.js';
 import { dataLang, dataText, localizeData } from '../i18n/data.js';
+import { locationEnglish, locationCurrency } from '../services/location-money.js';
 import { EMAIL_TEMPLATE_TEXTS } from '../i18n/data/templates-email.js';
 import type { Tool } from './mcp.js';
 
@@ -51,18 +53,18 @@ export const mkGalleryModule: Module = {
       const q = (ctx.query.get('q') ?? '').slice(0, 100);
       const category = ctx.query.get('category') ?? '';
       // In the web app's language a template is also found by its translated name, description and category.
-      const lang = dataLang(ctx.req);
+      const lang = dataLang(ctx.req) ?? (!ctx.req?.headers['x-pghl-lang'] && locationEnglish(app, ctx.locationId) ? 'en' : null);
       const tr = (s: string) => dataText(s, lang, EMAIL_TEMPLATE_TEXTS);
       const also = lang ? (t: GalleryTemplate) => ({ name: tr(t.name), rest: `${tr(t.description)} ${tr(categoryLabel(t.category))}` }) : undefined;
       const found = searchTemplates(q, category, also);
       // The counts per category belong to the search (without the category filter), so the chips show what a click would give.
       const all = searchTemplates(q, '', also);
-      // Shown: chip labels and hints, names, descriptions, category badges. Keys, subjects and preheaders stay as they are.
+      // Translate built-in metadata and English subjects while preserving template keys.
       return localizeData(
         {
           total: TEMPLATES.length,
           categories: CATEGORIES.map((c) => ({ ...c, count: all.filter((t) => t.category === c.key).length })),
-          templates: found.map(metaOf),
+          templates: found.map((t) => { const meta = metaOf(t); const us = lang === 'en' ? usGalleryTemplate(t, locationCurrency(app, ctx.locationId)) : undefined; return us ? { ...meta, subject: us.subject, preheader: us.preheader } : meta; }),
         },
         lang,
         EMAIL_TEMPLATE_TEXTS,
@@ -74,13 +76,14 @@ export const mkGalleryModule: Module = {
     router.get('/api/email-gallery/:key', 'location', (ctx) => {
       const t = templateByKey(ctx.params.key);
       if (!t) throw notFound('Vorlage nicht gefunden');
-      const design = t.build();
+      const english = (dataLang(ctx.req) === 'en' || (!ctx.req?.headers['x-pghl-lang'] && locationEnglish(app, ctx.locationId))) ? usGalleryTemplate(t, locationCurrency(app, ctx.locationId)) : undefined;
+      const design = english?.design ?? t.build();
       const loc = app.location(ctx.locationId);
-      // The name stays German here: the web app names a new campaign after it (the list sends it translated for display).
+      // Use the English built-in name when a new campaign starts from this design.
       const meta = metaOf(t);
-      const lang = dataLang(ctx.req);
+      const lang = dataLang(ctx.req) ?? (!ctx.req?.headers['x-pghl-lang'] && locationEnglish(app, ctx.locationId) ? 'en' : null);
       const shown = lang ? { category_label: dataText(meta.category_label, lang, EMAIL_TEMPLATE_TEXTS), description: dataText(meta.description, lang, EMAIL_TEMPLATE_TEXTS) } : {};
-      return { ...meta, ...shown, design, ...preview(design, { name: loc?.name, address: loc?.address }, t.subject) };
+      return { ...meta, ...shown, ...(english ? { name: english.name, subject: english.subject, preheader: english.preheader } : {}), design, ...preview(design, { name: loc?.name, address: loc?.address }, english?.subject ?? t.subject, !!english) };
     });
 
     /**
@@ -90,7 +93,8 @@ export const mkGalleryModule: Module = {
     router.post('/api/email-gallery/:key/use', 'location', (ctx) => {
       const t = templateByKey(ctx.params.key);
       if (!t) throw notFound('Vorlage nicht gefunden');
-      const design = t.build();
+      const english = (dataLang(ctx.req) === 'en' || (!ctx.req?.headers['x-pghl-lang'] && locationEnglish(app, ctx.locationId))) ? usGalleryTemplate(t, locationCurrency(app, ctx.locationId)) : undefined;
+      const design = english?.design ?? t.build();
       if (ctx.body?.target === 'campaign' || ctx.body?.campaign_id) {
         const cid = str(ctx.body.campaign_id, 'Kampagne', { required: true });
         const c = db.get<any>('SELECT * FROM campaigns WHERE id = ? AND location_id = ?', cid, ctx.locationId);
@@ -98,12 +102,12 @@ export const mkGalleryModule: Module = {
         if (c.channel !== 'email') throw bad('Vorlagen aus der Galerie gibt es nur für E-Mail-Kampagnen');
         if (!['draft', 'scheduled'].includes(c.status)) throw new HttpError(400, 'Versendete Kampagnen lassen sich nicht ändern');
         const patch: Record<string, any> = { updated_at: now(), ...designPatch({ design }, { design: c.design }) };
-        if (!c.subject || ctx.body.replace_subject) patch.subject = t.subject;
+        if (!c.subject || ctx.body.replace_subject) patch.subject = english?.subject ?? t.subject;
         db.update('campaigns', c.id, patch, ctx.locationId);
         return { campaign: { id: c.id, subject: patch.subject ?? c.subject }, template: metaOf(t) };
       }
-      const name = str(ctx.body?.name, 'Name', { max: 200 }) || `${t.name} (${categoryLabel(t.category)})`;
-      const row = { id: id(), location_id: ctx.locationId, name, channel: 'email', subject: t.subject, body: '', is_html: 1, created_at: now(), updated_at: now(), ...designPatch({ design }) };
+      const name = str(ctx.body?.name, 'Name', { max: 200 }) || `${english?.name ?? t.name} (${english ? dataText(categoryLabel(t.category), 'en', EMAIL_TEMPLATE_TEXTS) : categoryLabel(t.category)})`;
+      const row = { id: id(), location_id: ctx.locationId, name, channel: 'email', subject: english?.subject ?? t.subject, body: '', is_html: 1, created_at: now(), updated_at: now(), ...designPatch({ design }) };
       db.insert('templates', row);
       return { template: { id: row.id, name: row.name, subject: row.subject }, from: metaOf(t) };
     });

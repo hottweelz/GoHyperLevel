@@ -5,7 +5,8 @@ import { render } from '../core/template.js';
 import { contactVars, getContact } from './contacts.js';
 import { sendToContact } from './messaging.js';
 import { DEFAULT_FOLLOWUP, DEFAULT_NOSHOW, DEFAULT_SMS_REMINDER, type AfterMessage, type Reminder } from './booking-rules.js';
-import { DEFAULT_SETTINGS, apptVars, type CalendarRow } from '../modules/calendars.js';
+import { locationEnglish } from './location-money.js';
+import { EN_SETTINGS, DEFAULT_SETTINGS, apptVars, type CalendarRow } from '../modules/calendars.js';
 
 /**
  * Sends what the calendars promise around an appointment: several reminders (e-mail and/or SMS), the follow-up after it
@@ -56,12 +57,14 @@ async function deliver(app: App, a: any, cal: CalendarRow, t: Template, defaults
   if (!contact) return;
   const vars: any = { contact: contactVars(contact), ...apptVars(app, a, cal) };
   vars.appointment.booking_url = `${app.baseUrl()}/book/${cal.slug}`;
+  const en = locationEnglish(app, a.location_id);
+  const chosen = en && defaults === DEFAULT_FOLLOWUP ? { subject: 'Thank you for your appointment: {{calendar.name}}', body: 'Hello {{contact.first_name|}},\n\nThank you for meeting with us on {{appointment.start_text}}. If you have questions, reply to this message.\n\n{{location.name}}', sms_body: 'Thank you for your appointment on {{appointment.start_text}}. Contact us with any questions. {{location.name}}' } : en && defaults === DEFAULT_NOSHOW ? { subject: 'We missed you', body: 'Hello {{contact.first_name|}},\n\nWe missed you at your appointment on {{appointment.start_text}}. Book a new appointment here: {{appointment.booking_url}}\n\n{{location.name}}', sms_body: 'We missed you at your appointment on {{appointment.start_text}}. Book again: {{appointment.booking_url}} – {{location.name}}' } : defaults;
   if (t.email && contact.email) {
-    await sendToContact(app, a.location_id, { contactId: contact.id, channel: 'email', subject: render(t.subject || defaults.subject, vars), body: render(t.body || defaults.body, vars), source: o.source, ignoreDnd: o.ignoreDnd });
+    await sendToContact(app, a.location_id, { contactId: contact.id, channel: 'email', subject: render(t.subject || chosen.subject, vars), body: render(t.body || chosen.body, vars), source: o.source, ignoreDnd: o.ignoreDnd });
   }
   // SMS only when a provider is set up and the contact has a number; it follows "Nicht stören" (E-Mail-Bestätigungen sind Pflichtmails, SMS nicht).
   if (t.sms && contact.phone && smsReady(app, a.location_id)) {
-    await sendToContact(app, a.location_id, { contactId: contact.id, channel: 'sms', body: render(t.sms_body || defaults.sms_body, vars).slice(0, 480), source: o.source, ignoreDnd: false });
+    await sendToContact(app, a.location_id, { contactId: contact.id, channel: 'sms', body: render(t.sms_body || chosen.sms_body, vars).slice(0, 480), source: o.source, ignoreDnd: false });
   }
 }
 
@@ -95,7 +98,7 @@ export async function sendReminders(app: App, at = new Date()): Promise<number> 
     for (const x of due) mark(app, a, x.id);
     const rem = fresh[0];
     if (!rem) continue;
-    await deliver(app, a, cal, rem, { subject: cal.settings.reminder_subject || DEFAULT_SETTINGS.reminder_subject, body: cal.settings.reminder_body || DEFAULT_SETTINGS.reminder_body, sms_body: cal.settings.reminder_sms_body || DEFAULT_SMS_REMINDER }, { source: 'Terminerinnerung', ignoreDnd: true });
+    await deliver(app, a, cal, rem, { subject: cal.settings.reminder_subject || (locationEnglish(app, a.location_id) ? EN_SETTINGS : DEFAULT_SETTINGS).reminder_subject, body: cal.settings.reminder_body || (locationEnglish(app, a.location_id) ? EN_SETTINGS : DEFAULT_SETTINGS).reminder_body, sms_body: cal.settings.reminder_sms_body || (locationEnglish(app, a.location_id) ? 'Reminder: {{calendar.name}} on {{appointment.start_text}}. Cancel or reschedule: {{appointment.manage_url}} – {{location.name}}' : DEFAULT_SMS_REMINDER) }, { source: 'Terminerinnerung', ignoreDnd: true });
     sent++;
   }
   return sent;

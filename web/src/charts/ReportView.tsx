@@ -55,10 +55,10 @@ export function DataTable({ r, maxRows = 500, height }: { r: ReportResult; maxRo
                 ))}
                 {row.v.map((v, j) => (
                   <td key={`v${j}`} className="num">
-                    {fmt(v, r.measures[j].format)}
+                    {fmt(v, r.measures[j].format, r.currency)}
                   </td>
                 ))}
-                {cmp && <td className="num muted">{fmt(row.p?.[0] ?? null, r.measures[0].format)}</td>}
+                {cmp && <td className="num muted">{fmt(row.p?.[0] ?? null, r.measures[0].format, r.currency)}</td>}
                 {cmp && <td className={`num ${good === null ? 'muted' : good ? 'good' : 'bad'}`}>{d === null ? '–' : `${d >= 0 ? '▲' : '▼'} ${percentText(Math.abs(d).toLocaleString(intlLocale(), { maximumFractionDigits: 1 }))}`}</td>}
               </tr>
             );
@@ -70,10 +70,10 @@ export function DataTable({ r, maxRows = 500, height }: { r: ReportResult; maxRo
               <td colSpan={nd}>{tc('Gesamt')}</td>
               {r.totals.v.map((v, j) => (
                 <td key={j} className="num">
-                  {fmt(v, r.measures[j].format)}
+                  {fmt(v, r.measures[j].format, r.currency)}
                 </td>
               ))}
-              {cmp && <td className="num muted">{fmt(r.totals.p?.[0] ?? null, r.measures[0].format)}</td>}
+              {cmp && <td className="num muted">{fmt(r.totals.p?.[0] ?? null, r.measures[0].format, r.currency)}</td>}
               {cmp && <td />}
             </tr>
           </tfoot>
@@ -99,6 +99,16 @@ export function vizHint(viz: Viz, r: ReportResult): string {
 /** Draws a result as the chosen visualisation; `table` flips any chart to its table. */
 export function ReportView({ r, viz, height, table }: { r: ReportResult; viz: Viz; height: number; table?: boolean }) {
   const shaped = useMemo(() => shape(r), [r]);
+  if (r.currencyBreakdown?.length) return (
+    <div style={{ maxHeight: height, overflowY: 'auto' }}>
+      {r.currencyBreakdown.map((part) => (
+        <section key={part.currency}>
+          <strong>{part.currency}</strong>
+          <ReportView r={part} viz={viz} height={height} table={table} />
+        </section>
+      ))}
+    </div>
+  );
   if (table || viz === 'table') return <DataTable r={r} height={height} />;
   if (viz === 'kpi' || (r.dims.length === 0 && viz !== 'heatmap')) {
     const hint = viz !== 'kpi' ? vizHint(viz, r) : '';

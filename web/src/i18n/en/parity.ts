@@ -68,7 +68,7 @@ export default {
   Stufe: 'Tier',
   Stufen: 'Tiers',
   'Stufen und Prämien': 'Tiers and rewards',
-  'Treueprogramm eingeschaltet': 'Loyalty programme on',
+  'Treueprogramm eingeschaltet': 'Loyalty program on',
   Treuepunkte: 'Loyalty points',
   'Wert in Cent': 'Value in cents',
   Zeitraum: 'Period',

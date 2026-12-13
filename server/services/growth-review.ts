@@ -22,6 +22,7 @@ export interface Deal {
   id: string;
   name: string;
   value: number;
+  currency?: string | null;
   status: string;
   created_at: string;
   updated_at?: string | null;
@@ -38,6 +39,7 @@ export interface Invoice {
   contact_id: string | null;
   name: string;
   total_cents: number;
+  currency?: string | null;
   open_cents: number;
   days_overdue: number;
   status: string;
@@ -50,6 +52,7 @@ export interface Quote {
   number: string;
   status: string;
   total_cents: number;
+  currency?: string | null;
   sent_at?: string | null;
   deal_id?: string | null;
   contact_id?: string | null;
@@ -69,6 +72,7 @@ export interface SourceStat {
   won: number;
 }
 export interface GrowthData {
+  currency?: string;
   now: number;
   deals: Deal[];
   invoices: Invoice[];
@@ -127,6 +131,8 @@ export interface GrowthItem {
   update?: boolean;
 }
 export interface GrowthReview {
+  currency?: string;
+  currency_breakdown?: GrowthReview[];
   kind: GrowthKind;
   at: string;
   kpis: Kpis;
@@ -179,7 +185,7 @@ const clip = (s: unknown, n: number) => {
   return v.length > n ? `${v.slice(0, n - 1)}…` : v;
 };
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
-export const euro = (v: number, lang: Lang) => new Intl.NumberFormat(lang === 'en' ? 'en-GB' : lang === 'es' ? 'es-ES' : 'de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(Math.round(v || 0));
+export const euro = (v: number, lang: Lang, currency = 'EUR') => new Intl.NumberFormat(lang === 'en' && currency === 'USD' ? 'en-US' : lang === 'en' ? 'en-GB' : lang === 'es' ? 'es-ES' : 'de-DE', { style: 'currency', currency, maximumFractionDigits: 0 }).format(Math.round(v || 0));
 /** Rounded for signatures: 1 240 € and 1 260 € are "the same numbers", 2 000 € is not. */
 const bucket = (v: number) => (v < 100 ? Math.round(v / 10) : Math.round(Math.log(v) * 8));
 
@@ -269,8 +275,8 @@ function staleDeals({ d, L, lang, wr }: Env): GrowthItem | null {
     key: 'opp:stale_deals',
     kind: 'opportunity',
     area: 'pipeline',
-    title: L(`${list.length} ${plural(list.length, 'Deal liegt', 'Deals liegen')} seit 14+ Tagen still · ${euro(total, lang)}`, `${list.length} ${plural(list.length, 'deal has', 'deals have')} been idle for 14+ days · ${euro(total, lang)}`, `${list.length} ${plural(list.length, 'oportunidad sin movimiento', 'oportunidades sin movimiento')} desde hace 14+ días · ${euro(total, lang)}`),
-    detail: L(`Größter: „${name}“ (${euro(Number(top.value), lang)}, seit ${idle(top)} Tagen unberührt)`, `Biggest: “${name}” (${euro(Number(top.value), lang)}, untouched for ${idle(top)} days)`, `La mayor: “${name}” (${euro(Number(top.value), lang)}, sin tocar desde hace ${idle(top)} días)`),
+    title: L(`${list.length} ${plural(list.length, 'Deal liegt', 'Deals liegen')} seit 14+ Tagen still · ${euro(total, lang, d.currency)}`, `${list.length} ${plural(list.length, 'deal has', 'deals have')} been idle for 14+ days · ${euro(total, lang, d.currency)}`, `${list.length} ${plural(list.length, 'oportunidad sin movimiento', 'oportunidades sin movimiento')} desde hace 14+ días · ${euro(total, lang, d.currency)}`),
+    detail: L(`Größter: „${name}“ (${euro(Number(top.value), lang, d.currency)}, seit ${idle(top)} Tagen unberührt)`, `Biggest: “${name}” (${euro(Number(top.value), lang, d.currency)}, untouched for ${idle(top)} days)`, `La mayor: “${name}” (${euro(Number(top.value), lang, d.currency)}, sin tocar desde hace ${idle(top)} días)`),
     impact_eur: Math.round(total * wr),
     estimate: true,
     count: list.length,
@@ -278,7 +284,7 @@ function staleDeals({ d, L, lang, wr }: Env): GrowthItem | null {
     sig: `${list.length}:${top.id}:${bucket(total)}`,
     action: {
       label: L(`„${clip(top.name, 30)}“ nachfassen`, `Follow up “${clip(top.name, 30)}”`, `Dar seguimiento a “${clip(top.name, 30)}”`),
-      prompt: L(`Hilf mir, den ausgewählten Deal (${euro(Number(top.value), lang)}, seit ${idle(top)} Tagen unberührt) nachzufassen: Fasse den Stand zusammen und entwirf eine kurze Nachricht an den Kontakt – noch nicht senden.`, `Help me follow up the selected deal (${euro(Number(top.value), lang)}, untouched for ${idle(top)} days): summarise where it stands and draft a short message to the contact – do not send it yet.`, `Ayúdame a dar seguimiento a la oportunidad seleccionada (${euro(Number(top.value), lang)}, sin tocar desde hace ${idle(top)} días): resume en qué punto está y redacta un mensaje breve para el contacto – no lo envíes todavía.`),
+      prompt: L(`Hilf mir, den ausgewählten Deal (${euro(Number(top.value), lang, d.currency)}, seit ${idle(top)} Tagen unberührt) nachzufassen: Fasse den Stand zusammen und entwirf eine kurze Nachricht an den Kontakt – noch nicht senden.`, `Help me follow up the selected deal (${euro(Number(top.value), lang, d.currency)}, untouched for ${idle(top)} days): summarize where it stands and draft a short message to the contact – do not send it yet.`, `Ayúdame a dar seguimiento a la oportunidad seleccionada (${euro(Number(top.value), lang, d.currency)}, sin tocar desde hace ${idle(top)} días): resume en qué punto está y redacta un mensaje breve para el contacto – no lo envíes todavía.`),
       draft_type: top.contact_id ? 'email' : 'none',
       draft: top.contact_id
         ? L(`Hallo ${first(who)},\n\nich wollte kurz nachhaken, wie es bei Ihnen mit „${name}“ aussieht. Wenn noch Fragen offen sind, klären wir sie gern in einem kurzen Gespräch – passt Ihnen ein Termin diese oder nächste Woche?\n\nViele Grüße`, `Hi ${first(who)},\n\nI wanted to check in on “${name}”. If anything is still open, happy to clear it up in a short call – would this or next week work for you?\n\nBest regards`, `Hola ${first(who)}:\n\nQuería saber cómo va todo con “${name}”. Si queda alguna duda, con gusto la resolvemos en una breve llamada. ¿Le viene bien esta semana o la próxima?\n\nUn saludo cordial`)
@@ -298,8 +304,8 @@ function pastClose({ d, L, lang, today }: Env): GrowthItem | null {
     key: 'risk:past_close',
     kind: 'risk',
     area: 'pipeline',
-    title: L(`${list.length} ${plural(list.length, 'Deal hat', 'Deals haben')} das Abschlussdatum überschritten · ${euro(total, lang)}`, `${list.length} ${plural(list.length, 'deal is', 'deals are')} past the close date · ${euro(total, lang)}`, `${list.length} ${plural(list.length, 'oportunidad ha superado', 'oportunidades han superado')} la fecha de cierre · ${euro(total, lang)}`),
-    detail: L(`Größter: „${name}“ (${euro(Number(top.value), lang)}, geplant bis ${String(top.expected_close_date).slice(0, 10)})`, `Biggest: “${name}” (${euro(Number(top.value), lang)}, planned for ${String(top.expected_close_date).slice(0, 10)})`, `La mayor: “${name}” (${euro(Number(top.value), lang)}, prevista para el ${String(top.expected_close_date).slice(0, 10)})`),
+    title: L(`${list.length} ${plural(list.length, 'Deal hat', 'Deals haben')} das Abschlussdatum überschritten · ${euro(total, lang, d.currency)}`, `${list.length} ${plural(list.length, 'deal is', 'deals are')} past the close date · ${euro(total, lang, d.currency)}`, `${list.length} ${plural(list.length, 'oportunidad ha superado', 'oportunidades han superado')} la fecha de cierre · ${euro(total, lang, d.currency)}`),
+    detail: L(`Größter: „${name}“ (${euro(Number(top.value), lang, d.currency)}, geplant bis ${String(top.expected_close_date).slice(0, 10)})`, `Biggest: “${name}” (${euro(Number(top.value), lang, d.currency)}, planned for ${String(top.expected_close_date).slice(0, 10)})`, `La mayor: “${name}” (${euro(Number(top.value), lang, d.currency)}, prevista para el ${String(top.expected_close_date).slice(0, 10)})`),
     impact_eur: Math.round(total),
     estimate: false,
     count: list.length,
@@ -307,7 +313,7 @@ function pastClose({ d, L, lang, today }: Env): GrowthItem | null {
     sig: `${list.length}:${top.id}:${bucket(total)}`,
     action: {
       label: L(`„${clip(top.name, 30)}“ retten`, `Rescue “${clip(top.name, 30)}”`, `Rescatar “${clip(top.name, 30)}”`),
-      prompt: L(`Der ausgewählte Deal (${euro(Number(top.value), lang)}) hat sein Abschlussdatum überschritten. Fasse den Stand zusammen, schlag ein realistisches neues Datum vor und entwirf eine Nachricht an den Kontakt – Änderungen nur über die Bestätigungskarte.`, `The selected deal (${euro(Number(top.value), lang)}) is past its close date. Summarise where it stands, suggest a realistic new date and draft a message to the contact – changes only through the confirmation card.`, `La oportunidad seleccionada (${euro(Number(top.value), lang)}) ha superado su fecha de cierre. Resume en qué punto está, sugiere una nueva fecha realista y redacta un mensaje para el contacto – cambios solo mediante la tarjeta de confirmación.`),
+      prompt: L(`Der ausgewählte Deal (${euro(Number(top.value), lang, d.currency)}) hat sein Abschlussdatum überschritten. Fasse den Stand zusammen, schlag ein realistisches neues Datum vor und entwirf eine Nachricht an den Kontakt – Änderungen nur über die Bestätigungskarte.`, `The selected deal (${euro(Number(top.value), lang, d.currency)}) is past its close date. Summarise where it stands, suggest a realistic new date and draft a message to the contact – changes only through the confirmation card.`, `La oportunidad seleccionada (${euro(Number(top.value), lang, d.currency)}) ha superado su fecha de cierre. Resume en qué punto está, sugiere una nueva fecha realista y redacta un mensaje para el contacto – cambios solo mediante la tarjeta de confirmación.`),
       draft_type: 'none',
       draft: '',
       entity: { type: 'opportunity', id: top.id, label: name },
@@ -325,8 +331,8 @@ function openQuotes({ d, L, lang, wr }: Env): GrowthItem | null {
     key: 'opp:open_quotes',
     kind: 'opportunity',
     area: 'pipeline',
-    title: L(`${list.length} ${plural(list.length, 'Angebot wartet', 'Angebote warten')} auf Antwort · ${euro(total, lang)}`, `${list.length} ${plural(list.length, 'quote awaits', 'quotes await')} an answer · ${euro(total, lang)}`, `${list.length} ${plural(list.length, 'presupuesto espera', 'presupuestos esperan')} respuesta · ${euro(total, lang)}`),
-    detail: L(`Größtes: ${clip(top.number, 30) || 'ohne Nummer'}${who ? ` an ${who}` : ''} (${euro(Number(top.total_cents) / 100, lang)}, seit ${ageDays(top.sent_at, d.now)} Tagen offen)`, `Biggest: ${clip(top.number, 30) || 'no number'}${who ? ` to ${who}` : ''} (${euro(Number(top.total_cents) / 100, lang)}, open for ${ageDays(top.sent_at, d.now)} days)`, `El mayor: ${clip(top.number, 30) || 'sin número'}${who ? ` para ${who}` : ''} (${euro(Number(top.total_cents) / 100, lang)}, pendiente desde hace ${ageDays(top.sent_at, d.now)} días)`),
+    title: L(`${list.length} ${plural(list.length, 'Angebot wartet', 'Angebote warten')} auf Antwort · ${euro(total, lang, d.currency)}`, `${list.length} ${plural(list.length, 'quote awaits', 'quotes await')} an answer · ${euro(total, lang, d.currency)}`, `${list.length} ${plural(list.length, 'presupuesto espera', 'presupuestos esperan')} respuesta · ${euro(total, lang, d.currency)}`),
+    detail: L(`Größtes: ${clip(top.number, 30) || 'ohne Nummer'}${who ? ` an ${who}` : ''} (${euro(Number(top.total_cents) / 100, lang, d.currency)}, seit ${ageDays(top.sent_at, d.now)} Tagen offen)`, `Biggest: ${clip(top.number, 30) || 'no number'}${who ? ` to ${who}` : ''} (${euro(Number(top.total_cents) / 100, lang, d.currency)}, open for ${ageDays(top.sent_at, d.now)} days)`, `El mayor: ${clip(top.number, 30) || 'sin número'}${who ? ` para ${who}` : ''} (${euro(Number(top.total_cents) / 100, lang, d.currency)}, pendiente desde hace ${ageDays(top.sent_at, d.now)} días)`),
     impact_eur: Math.round(total * Math.max(wr, 0.4)),
     estimate: true,
     count: list.length,
@@ -334,7 +340,7 @@ function openQuotes({ d, L, lang, wr }: Env): GrowthItem | null {
     sig: `${list.length}:${top.id}:${bucket(total)}`,
     action: {
       label: L(`Angebote nachfassen (${list.length})`, `Follow up quotes (${list.length})`, `Dar seguimiento a los presupuestos (${list.length})`),
-      prompt: L(`Es warten ${list.length} gesendete Angebote seit mindestens 5 Tagen auf Antwort (zusammen ${euro(total, lang)}). Liste sie auf und entwirf je eine kurze, freundliche Nachfass-Nachricht – noch nichts senden.`, `${list.length} sent quotes have been waiting at least 5 days for an answer (${euro(total, lang)} in total). List them and draft a short, friendly follow-up for each – do not send anything yet.`, `Hay ${list.length} presupuestos enviados que llevan al menos 5 días esperando respuesta (${euro(total, lang)} en total). Enuméralos y redacta para cada uno un mensaje de seguimiento breve y amable – no envíes nada todavía.`),
+      prompt: L(`Es warten ${list.length} gesendete Angebote seit mindestens 5 Tagen auf Antwort (zusammen ${euro(total, lang, d.currency)}). Liste sie auf und entwirf je eine kurze, freundliche Nachfass-Nachricht – noch nichts senden.`, `${list.length} sent quotes have been waiting at least 5 days for an answer (${euro(total, lang, d.currency)} in total). List them and draft a short, friendly follow-up for each – do not send anything yet.`, `Hay ${list.length} presupuestos enviados que llevan al menos 5 días esperando respuesta (${euro(total, lang, d.currency)} en total). Enuméralos y redacta para cada uno un mensaje de seguimiento breve y amable – no envíes nada todavía.`),
       draft_type: top.contact_id ? 'email' : 'none',
       draft: top.contact_id ? L(`Hallo ${first(who)},\n\nhaben Sie unser Angebot ${clip(top.number, 30)} schon ansehen können? Gern beantworte ich offene Fragen oder passe es an – ein kurzer Anruf genügt.\n\nViele Grüße`, `Hi ${first(who)},\n\nhave you had a chance to look at our quote ${clip(top.number, 30)}? Happy to answer questions or adjust it – a short call is enough.\n\nBest regards`, `Hola ${first(who)}:\n\n¿Ha podido revisar nuestro presupuesto ${clip(top.number, 30)}? Con gusto respondo a sus preguntas o lo ajusto; basta con una breve llamada.\n\nUn saludo cordial`) : '',
       entity: top.contact_id ? { type: 'contact', id: String(top.contact_id), label: who } : null,
@@ -371,7 +377,7 @@ function dormant({ d, L, lang }: Env): GrowthItem | null {
     kind: 'growth',
     area: 'customers',
     title: L(`Reaktivierung: ${list.length} ${plural(list.length, 'Kunde hat', 'Kunden haben')} seit 90+ Tagen nichts gekauft`, `Reactivation: ${list.length} ${plural(list.length, 'customer has', 'customers have')} not bought for 90+ days`, `Reactivación: ${list.length} ${plural(list.length, 'cliente no ha comprado', 'clientes no han comprado')} nada desde hace 90+ días`),
-    detail: L(`Ø ${euro(ticket, lang)} je Kauf – holt eine Kampagne ${Math.round(REACTIVATION_RATE * 100)} % zurück, sind das rund ${euro(impact, lang)}. Größter: ${top.name || 'ohne Namen'} (${euro(top.paid, lang)} gesamt)`, `Avg. ${euro(ticket, lang)} per purchase – if a campaign wins back ${Math.round(REACTIVATION_RATE * 100)} %, that is about ${euro(impact, lang)}. Biggest: ${top.name || 'unnamed'} (${euro(top.paid, lang)} in total)`, `Media de ${euro(ticket, lang)} por compra – si una campaña recupera el ${Math.round(REACTIVATION_RATE * 100)} %, son unos ${euro(impact, lang)}. El mayor: ${top.name || 'sin nombre'} (${euro(top.paid, lang)} en total)`),
+    detail: L(`Ø ${euro(ticket, lang, d.currency)} je Kauf – holt eine Kampagne ${Math.round(REACTIVATION_RATE * 100)} % zurück, sind das rund ${euro(impact, lang, d.currency)}. Größter: ${top.name || 'ohne Namen'} (${euro(top.paid, lang, d.currency)} gesamt)`, `Avg. ${euro(ticket, lang, d.currency)} per purchase – if a campaign wins back ${Math.round(REACTIVATION_RATE * 100)} %, that is about ${euro(impact, lang, d.currency)}. Biggest: ${top.name || 'unnamed'} (${euro(top.paid, lang, d.currency)} in total)`, `Media de ${euro(ticket, lang, d.currency)} por compra – si una campaña recupera el ${Math.round(REACTIVATION_RATE * 100)} %, son unos ${euro(impact, lang, d.currency)}. El mayor: ${top.name || 'sin nombre'} (${euro(top.paid, lang, d.currency)} en total)`),
     impact_eur: impact,
     estimate: true,
     count: list.length,
@@ -402,7 +408,7 @@ function upsell({ d, L, lang }: Env): GrowthItem | null {
     kind: 'opportunity',
     area: 'customers',
     title: L(`Upsell: ${top.length} ${plural(top.length, 'Top-Kunde', 'Top-Kunden')} mit hohem Umsatz`, `Upsell: ${top.length} top ${plural(top.length, 'customer', 'customers')} with high revenue`, `Upsell: ${top.length} ${plural(top.length, 'cliente principal', 'clientes principales')} con muchos ingresos`),
-    detail: L(`${best.name || 'Bester Kunde'}: ${euro(best.paid365, lang)} in 12 Monaten – ein Folgeangebot bringt geschätzt ${euro(impact, lang)}`, `${best.name || 'Best customer'}: ${euro(best.paid365, lang)} in 12 months – a follow-up offer is worth about ${euro(impact, lang)}`, `${best.name || 'Mejor cliente'}: ${euro(best.paid365, lang)} en 12 meses – una oferta de seguimiento aportaría unos ${euro(impact, lang)}`),
+    detail: L(`${best.name || 'Bester Kunde'}: ${euro(best.paid365, lang, d.currency)} in 12 Monaten – ein Folgeangebot bringt geschätzt ${euro(impact, lang, d.currency)}`, `${best.name || 'Best customer'}: ${euro(best.paid365, lang, d.currency)} in 12 months – a follow-up offer is worth about ${euro(impact, lang, d.currency)}`, `${best.name || 'Mejor cliente'}: ${euro(best.paid365, lang, d.currency)} en 12 meses – una oferta de seguimiento aportaría unos ${euro(impact, lang, d.currency)}`),
     impact_eur: impact,
     estimate: true,
     count: top.length,
@@ -410,7 +416,7 @@ function upsell({ d, L, lang }: Env): GrowthItem | null {
     sig: `${top.length}:${best.id}:${bucket(best.paid365)}`,
     action: {
       label: L(`Folgeangebot für ${clip(best.name, 28) || 'Top-Kunden'} vorbereiten`, `Prepare a follow-up offer for ${clip(best.name, 28) || 'top customer'}`, `Preparar una oferta de seguimiento para ${clip(best.name, 28) || 'el cliente principal'}`),
-      prompt: L(`Der ausgewählte Kontakt ist einer unserer umsatzstärksten Kunden (${euro(best.paid365, lang)} in 12 Monaten). Schau dir seine Käufe an, schlag ein passendes Upsell- oder Cross-Sell-Angebot vor und entwirf eine persönliche E-Mail – noch nicht senden.`, `The selected contact is one of our top customers (${euro(best.paid365, lang)} in 12 months). Look at their purchases, suggest a fitting upsell or cross-sell offer and draft a personal e-mail – do not send it yet.`, `El contacto seleccionado es uno de nuestros clientes con más ingresos (${euro(best.paid365, lang)} en 12 meses). Revisa sus compras, sugiere una oferta de upsell o cross-sell adecuada y redacta un e-mail personal – no lo envíes todavía.`),
+      prompt: L(`Der ausgewählte Kontakt ist einer unserer umsatzstärksten Kunden (${euro(best.paid365, lang, d.currency)} in 12 Monaten). Schau dir seine Käufe an, schlag ein passendes Upsell- oder Cross-Sell-Angebot vor und entwirf eine persönliche E-Mail – noch nicht senden.`, `The selected contact is one of our top customers (${euro(best.paid365, lang, d.currency)} in 12 months). Look at their purchases, suggest a fitting upsell or cross-sell offer and draft a personal e-mail – do not send it yet.`, `El contacto seleccionado es uno de nuestros clientes con más ingresos (${euro(best.paid365, lang, d.currency)} en 12 meses). Revisa sus compras, sugiere una oferta de upsell o cross-sell adecuada y redacta un e-mail personal – no lo envíes todavía.`),
       draft_type: 'email',
       draft: L(`Hallo ${first(best.name)},\n\ndanke für die gute Zusammenarbeit in den letzten Monaten! Weil Sie schon einiges mit uns umgesetzt haben, hätte ich eine Idee für den nächsten Schritt – darf ich sie Ihnen in 15 Minuten vorstellen?\n\nViele Grüße`, `Hi ${first(best.name)},\n\nthank you for the great work together over the last months! Since you have already done quite a bit with us, I have an idea for the next step – may I show it to you in 15 minutes?\n\nBest regards`, `Hola ${first(best.name)}:\n\n¡Gracias por la buena colaboración de los últimos meses! Como ya hemos hecho bastante juntos, tengo una idea para el siguiente paso. ¿Me permite presentársela en 15 minutos?\n\nUn saludo cordial`),
       entity: { type: 'contact', id: best.id, label: best.name },
@@ -459,7 +465,7 @@ function bestSource({ d, L, lang, avg }: Env): GrowthItem | null {
     kind: 'growth',
     area: 'leads',
     title: L(`Mehr Leads aus „${clip(best.source, 30)}“ – ${pct} % werden Kunden`, `More leads from “${clip(best.source, 30)}” – ${pct} % become customers`, `Más leads de “${clip(best.source, 30)}” – el ${pct} % se convierte en cliente`),
-    detail: L(`${best.won} von ${best.leads} Leads in 90 Tagen gewonnen – fünf Leads mehr bringen geschätzt ${euro(impact, lang)}`, `${best.won} of ${best.leads} leads won in 90 days – five more leads are worth about ${euro(impact, lang)}`, `${best.won} de ${best.leads} leads ganados en 90 días – cinco leads más aportarían unos ${euro(impact, lang)}`),
+    detail: L(`${best.won} von ${best.leads} Leads in 90 Tagen gewonnen – fünf Leads mehr bringen geschätzt ${euro(impact, lang, d.currency)}`, `${best.won} of ${best.leads} leads won in 90 days – five more leads are worth about ${euro(impact, lang, d.currency)}`, `${best.won} de ${best.leads} leads ganados en 90 días – cinco leads más aportarían unos ${euro(impact, lang, d.currency)}`),
     impact_eur: impact,
     estimate: true,
     count: best.leads,
@@ -514,7 +520,7 @@ function unansweredLeads({ d, L, lang, wr, avg }: Env): GrowthItem | null {
     kind: 'opportunity',
     area: 'leads',
     title: L(`${n} ${plural(n, 'neuer Lead wartet', 'neue Leads warten')} auf eine erste Antwort`, `${n} new ${plural(n, 'lead waits', 'leads wait')} for a first answer`, `${n} ${plural(n, 'lead nuevo espera', 'leads nuevos esperan')} una primera respuesta`),
-    detail: L(`Bei Ø ${euro(avg, lang)} je Deal und ${Math.round(wr * 100)} % Abschlussquote rund ${euro(impact, lang)} Potenzial${top ? ` · zuerst: ${clip(top.name, 40)}` : ''}`, `At avg. ${euro(avg, lang)} per deal and a ${Math.round(wr * 100)} % win rate about ${euro(impact, lang)}${top ? ` · first: ${clip(top.name, 40)}` : ''}`, `Con una media de ${euro(avg, lang)} por oportunidad y una tasa de cierre del ${Math.round(wr * 100)} %, unos ${euro(impact, lang)} de potencial${top ? ` · primero: ${clip(top.name, 40)}` : ''}`),
+    detail: L(`Bei Ø ${euro(avg, lang, d.currency)} je Deal und ${Math.round(wr * 100)} % Abschlussquote rund ${euro(impact, lang, d.currency)} Potenzial${top ? ` · zuerst: ${clip(top.name, 40)}` : ''}`, `At avg. ${euro(avg, lang, d.currency)} per deal and a ${Math.round(wr * 100)} % win rate about ${euro(impact, lang, d.currency)}${top ? ` · first: ${clip(top.name, 40)}` : ''}`, `Con una media de ${euro(avg, lang, d.currency)} por oportunidad y una tasa de cierre del ${Math.round(wr * 100)} %, unos ${euro(impact, lang, d.currency)} de potencial${top ? ` · primero: ${clip(top.name, 40)}` : ''}`),
     impact_eur: impact,
     estimate: true,
     count: n,
@@ -540,8 +546,8 @@ function overdueInvoices({ d, L, lang }: Env): GrowthItem | null {
     key: 'risk:overdue_invoices',
     kind: 'risk',
     area: 'cash',
-    title: L(`${late.length} überfällige ${plural(late.length, 'Rechnung', 'Rechnungen')} · ${euro(total, lang)} offen`, `${late.length} overdue ${plural(late.length, 'invoice', 'invoices')} · ${euro(total, lang)} open`, `${late.length} ${plural(late.length, 'factura vencida', 'facturas vencidas')} · ${euro(total, lang)} pendiente`),
-    detail: L(`Größte: ${clip(top.number, 30) || 'ohne Nummer'}${who ? ` von ${who}` : ''} (${euro(Number(top.open_cents) / 100, lang)}, ${top.days_overdue} Tage drüber)`, `Biggest: ${clip(top.number, 30) || 'no number'}${who ? ` from ${who}` : ''} (${euro(Number(top.open_cents) / 100, lang)}, ${top.days_overdue} days late)`, `La mayor: ${clip(top.number, 30) || 'sin número'}${who ? ` de ${who}` : ''} (${euro(Number(top.open_cents) / 100, lang)}, ${top.days_overdue} días de retraso)`),
+    title: L(`${late.length} überfällige ${plural(late.length, 'Rechnung', 'Rechnungen')} · ${euro(total, lang, d.currency)} offen`, `${late.length} overdue ${plural(late.length, 'invoice', 'invoices')} · ${euro(total, lang, d.currency)} open`, `${late.length} ${plural(late.length, 'factura vencida', 'facturas vencidas')} · ${euro(total, lang, d.currency)} pendiente`),
+    detail: L(`Größte: ${clip(top.number, 30) || 'ohne Nummer'}${who ? ` von ${who}` : ''} (${euro(Number(top.open_cents) / 100, lang, d.currency)}, ${top.days_overdue} Tage drüber)`, `Biggest: ${clip(top.number, 30) || 'no number'}${who ? ` from ${who}` : ''} (${euro(Number(top.open_cents) / 100, lang, d.currency)}, ${top.days_overdue} days late)`, `La mayor: ${clip(top.number, 30) || 'sin número'}${who ? ` de ${who}` : ''} (${euro(Number(top.open_cents) / 100, lang, d.currency)}, ${top.days_overdue} días de retraso)`),
     impact_eur: Math.round(total),
     estimate: false,
     count: late.length,
@@ -549,7 +555,7 @@ function overdueInvoices({ d, L, lang }: Env): GrowthItem | null {
     sig: `${late.length}:${top.id}:${bucket(total)}`,
     action: {
       label: L(`Zahlungserinnerung an ${clip(who, 28) || 'den Kunden'}`, `Payment reminder to ${clip(who, 28) || 'the customer'}`, `Recordatorio de pago a ${clip(who, 28) || 'el cliente'}`),
-      prompt: L(`Schick dem Kunden der ausgewählten Rechnung (${euro(Number(top.open_cents) / 100, lang)}, ${top.days_overdue} Tage überfällig) eine freundliche Zahlungserinnerung – über die Bestätigungskarte.`, `Send the customer of the selected invoice (${euro(Number(top.open_cents) / 100, lang)}, ${top.days_overdue} days overdue) a friendly payment reminder – through the confirmation card.`, `Envía al cliente de la factura seleccionada (${euro(Number(top.open_cents) / 100, lang)}, ${top.days_overdue} días vencida) un recordatorio de pago amable – mediante la tarjeta de confirmación.`),
+      prompt: L(`Schick dem Kunden der ausgewählten Rechnung (${euro(Number(top.open_cents) / 100, lang, d.currency)}, ${top.days_overdue} Tage überfällig) eine freundliche Zahlungserinnerung – über die Bestätigungskarte.`, `Send the customer of the selected invoice (${euro(Number(top.open_cents) / 100, lang, d.currency)}, ${top.days_overdue} days overdue) a friendly payment reminder – through the confirmation card.`, `Envía al cliente de la factura seleccionada (${euro(Number(top.open_cents) / 100, lang, d.currency)}, ${top.days_overdue} días vencida) un recordatorio de pago amable – mediante la tarjeta de confirmación.`),
       draft_type: 'none',
       draft: '',
       entity: { type: 'invoice', id: top.id, label: clip(top.number, 40) || who },
@@ -566,7 +572,7 @@ function leadDrop({ d, L, lang, wr, avg }: Env, cur: Kpis, prev: Kpis): GrowthIt
     kind: 'risk',
     area: 'leads',
     title: L(`Lead-Fluss bricht ein: ${cur.leads} statt ${prev.leads} neue Leads`, `Lead flow drops: ${cur.leads} instead of ${prev.leads} new leads`, `El flujo de leads cae: ${cur.leads} en lugar de ${prev.leads} leads nuevos`),
-    detail: L(`${missing} Leads weniger als in der Vorwoche – rund ${euro(impact, lang)} weniger Pipeline-Wert`, `${missing} fewer leads than last week – about ${euro(impact, lang)} less pipeline value`, `${missing} leads menos que la semana anterior – unos ${euro(impact, lang)} menos de valor en el pipeline`),
+    detail: L(`${missing} Leads weniger als in der Vorwoche – rund ${euro(impact, lang, d.currency)} weniger Pipeline-Wert`, `${missing} fewer leads than last week – about ${euro(impact, lang, d.currency)} less pipeline value`, `${missing} leads menos que la semana anterior – unos ${euro(impact, lang, d.currency)} menos de valor en el pipeline`),
     impact_eur: impact,
     estimate: true,
     count: missing,
@@ -582,15 +588,15 @@ function leadDrop({ d, L, lang, wr, avg }: Env, cur: Kpis, prev: Kpis): GrowthIt
   };
 }
 
-function revenueDrop({ L, lang }: Env, cur: Kpis, prev: Kpis): GrowthItem | null {
+function revenueDrop({ d, L, lang }: Env, cur: Kpis, prev: Kpis): GrowthItem | null {
   if (prev.revenue < 500 || cur.revenue >= prev.revenue * 0.7) return null;
   const gap = prev.revenue - cur.revenue;
   return {
     key: 'risk:revenue_drop',
     kind: 'risk',
     area: 'cash',
-    title: L(`Umsatz ${euro(cur.revenue, lang)} statt ${euro(prev.revenue, lang)} in der Vorwoche`, `Revenue ${euro(cur.revenue, lang)} instead of ${euro(prev.revenue, lang)} last week`, `Ingresos de ${euro(cur.revenue, lang)} en lugar de ${euro(prev.revenue, lang)} la semana anterior`),
-    detail: L(`${euro(gap, lang)} weniger Zahlungseingang in 7 Tagen`, `${euro(gap, lang)} less cash in over 7 days`, `${euro(gap, lang)} menos de cobros en 7 días`),
+    title: L(`Umsatz ${euro(cur.revenue, lang, d.currency)} statt ${euro(prev.revenue, lang, d.currency)} in der Vorwoche`, `Revenue ${euro(cur.revenue, lang, d.currency)} instead of ${euro(prev.revenue, lang, d.currency)} last week`, `Ingresos de ${euro(cur.revenue, lang, d.currency)} en lugar de ${euro(prev.revenue, lang, d.currency)} la semana anterior`),
+    detail: L(`${euro(gap, lang, d.currency)} weniger Zahlungseingang in 7 Tagen`, `${euro(gap, lang, d.currency)} less cash in over 7 days`, `${euro(gap, lang, d.currency)} menos de cobros en 7 días`),
     impact_eur: Math.round(gap),
     estimate: false,
     count: 1,
@@ -598,7 +604,7 @@ function revenueDrop({ L, lang }: Env, cur: Kpis, prev: Kpis): GrowthItem | null
     sig: `${bucket(cur.revenue)}:${bucket(prev.revenue)}`,
     action: {
       label: L('Umsatzlücke schließen', 'Close the revenue gap', 'Cerrar la brecha de ingresos'),
-      prompt: L(`Der Zahlungseingang der letzten 7 Tage liegt ${euro(gap, lang)} unter der Vorwoche. Zeig mir offene Rechnungen, Angebote und Deals kurz vor Abschluss, mit denen wir die Lücke schließen können, sortiert nach Betrag.`, `Cash in over the last 7 days is ${euro(gap, lang)} below last week. Show me open invoices, quotes and deals close to closing that could close the gap, sorted by amount.`, `Los cobros de los últimos 7 días están ${euro(gap, lang)} por debajo de la semana anterior. Muéstrame facturas pendientes, presupuestos y oportunidades a punto de cerrarse con los que podamos cerrar la brecha, ordenados por importe.`),
+      prompt: L(`Der Zahlungseingang der letzten 7 Tage liegt ${euro(gap, lang, d.currency)} unter der Vorwoche. Zeig mir offene Rechnungen, Angebote und Deals kurz vor Abschluss, mit denen wir die Lücke schließen können, sortiert nach Betrag.`, `Cash in over the last 7 days is ${euro(gap, lang, d.currency)} below last week. Show me open invoices, quotes and deals close to closing that could close the gap, sorted by amount.`, `Los cobros de los últimos 7 días están ${euro(gap, lang, d.currency)} por debajo de la semana anterior. Muéstrame facturas pendientes, presupuestos y oportunidades a punto de cerrarse con los que podamos cerrar la brecha, ordenados por importe.`),
       draft_type: 'none',
       draft: '',
       entity: null,
@@ -718,26 +724,26 @@ const NOTHING = {
 const short = (it: GrowthItem) => it.title.replace(/ · .*$/, '');
 
 /** The spoken words: opener, the top opportunity, the top risk, the idea, a closing question – phrased per day and person. Pure. */
-export function sayReview(r: Pick<GrowthReview, 'kind' | 'kpis' | 'prev' | 'opportunities' | 'risks' | 'idea'>, o: { lang: Lang; seed: string; lastSay?: string }): string {
+export function sayReview(r: Pick<GrowthReview, 'kind' | 'kpis' | 'prev' | 'opportunities' | 'risks' | 'idea' | 'currency'>, o: { lang: Lang; seed: string; lastSay?: string }): string {
   const lang = o.lang;
   const op = vary(`${o.seed}:open`, OPENERS[r.kind][lang], (s) => !!o.lastSay?.startsWith(s));
   const parts: string[] = [op];
   if (r.kind === 'weekly') {
     const k = r.kpis;
     const p = r.prev;
-    const wonEs = k.won_count ? `${k.won_count} ${plural(k.won_count, 'oportunidad ganada', 'oportunidades ganadas')} por ${euro(k.won_value, lang)}` : 'ninguna oportunidad ganada';
-    const won = lang === 'es' ? wonEs : k.won_count ? (lang === 'en' ? `${k.won_count} ${plural(k.won_count, 'deal', 'deals')} won worth ${euro(k.won_value, lang)}` : `${k.won_count} ${plural(k.won_count, 'gewonnener Deal', 'gewonnene Deals')} über ${euro(k.won_value, lang)}`) : lang === 'en' ? 'no deal won' : 'kein Deal gewonnen';
+    const wonEs = k.won_count ? `${k.won_count} ${plural(k.won_count, 'oportunidad ganada', 'oportunidades ganadas')} por ${euro(k.won_value, lang, r.currency)}` : 'ninguna oportunidad ganada';
+    const won = lang === 'es' ? wonEs : k.won_count ? (lang === 'en' ? `${k.won_count} ${plural(k.won_count, 'deal', 'deals')} won worth ${euro(k.won_value, lang, r.currency)}` : `${k.won_count} ${plural(k.won_count, 'gewonnener Deal', 'gewonnene Deals')} über ${euro(k.won_value, lang, r.currency)}`) : lang === 'en' ? 'no deal won' : 'kein Deal gewonnen';
     parts.push(
       lang === 'en'
-        ? `${euro(k.revenue, lang)} revenue (${deltaText(k.revenue, p.revenue, lang)}), ${k.leads} new leads (${deltaText(k.leads, p.leads, lang)}), ${won}${k.win_rate !== null ? `, win rate ${Math.round(k.win_rate * 100)} %` : ''}.`
+        ? `${euro(k.revenue, lang, r.currency)} revenue (${deltaText(k.revenue, p.revenue, lang)}), ${k.leads} new leads (${deltaText(k.leads, p.leads, lang)}), ${won}${k.win_rate !== null ? `, win rate ${Math.round(k.win_rate * 100)} %` : ''}.`
         : lang === 'es'
-          ? `${euro(k.revenue, lang)} de ingresos (${deltaText(k.revenue, p.revenue, lang)}), ${k.leads} leads nuevos (${deltaText(k.leads, p.leads, lang)}), ${won}${k.win_rate !== null ? `, tasa de cierre del ${Math.round(k.win_rate * 100)} %` : ''}.`
-          : `${euro(k.revenue, lang)} Umsatz (${deltaText(k.revenue, p.revenue, lang)}), ${k.leads} neue Leads (${deltaText(k.leads, p.leads, lang)}), ${won}${k.win_rate !== null ? `, Abschlussquote ${Math.round(k.win_rate * 100)} %` : ''}.`,
+          ? `${euro(k.revenue, lang, r.currency)} de ingresos (${deltaText(k.revenue, p.revenue, lang)}), ${k.leads} leads nuevos (${deltaText(k.leads, p.leads, lang)}), ${won}${k.win_rate !== null ? `, tasa de cierre del ${Math.round(k.win_rate * 100)} %` : ''}.`
+          : `${euro(k.revenue, lang, r.currency)} Umsatz (${deltaText(k.revenue, p.revenue, lang)}), ${k.leads} neue Leads (${deltaText(k.leads, p.leads, lang)}), ${won}${k.win_rate !== null ? `, Abschlussquote ${Math.round(k.win_rate * 100)} %` : ''}.`,
     );
   }
   const upd = (it: GrowthItem) => (it.update ? vary(`${o.seed}:${it.key}:u`, UPDATE[lang]) : '');
   const o1 = r.opportunities[0];
-  if (o1) parts.push(upd(o1) + fill(vary(`${o.seed}:${o1.key}`, o1.impact_eur > 0 ? OPP[lang] : OPP_NOEUR[lang]), { t: short(o1), e: euro(o1.impact_eur, lang) }));
+  if (o1) parts.push(upd(o1) + fill(vary(`${o.seed}:${o1.key}`, o1.impact_eur > 0 ? OPP[lang] : OPP_NOEUR[lang]), { t: short(o1), e: euro(o1.impact_eur, lang, r.currency) }));
   const r1 = r.risks[0];
   if (r1) parts.push(upd(r1) + fill(vary(`${o.seed}:${r1.key}`, RISK[lang]), { t: r1.title }));
   if (r.idea) parts.push(upd(r.idea) + fill(vary(`${o.seed}:${r.idea.key}`, IDEA[lang]), { t: short(r.idea) }));
@@ -756,6 +762,18 @@ const IDEA_ORDER = ['growth:reactivation', 'growth:reviews', 'growth:best_source
  * `memory` it leaves out what was said lately with the same numbers (`fresh` = something is left). Pure.
  */
 export function computeReview(d: GrowthData, o: { lang: Lang; kind: GrowthKind; memory?: MemoryRow[]; seed?: string; lastSay?: string }): GrowthReview {
+  const preferred = d.currency || 'EUR';
+  const code = (value?: string | null) => value && /^[a-z]{3}$/i.test(value) ? value.toUpperCase() : preferred;
+  const currencies = [...new Set([...d.deals, ...d.invoices, ...d.quotes].map((x) => code(x.currency)))];
+  if (currencies.length > 1) {
+    const ordered = currencies.sort((a, b) => a === preferred ? -1 : b === preferred ? 1 : a.localeCompare(b));
+    const slices = ordered.map((currency) => computeReview({ ...d, currency, deals: d.deals.filter((x) => code(x.currency) === currency), invoices: d.invoices.filter((x) => code(x.currency) === currency), quotes: d.quotes.filter((x) => code(x.currency) === currency) }, o));
+    const primary = slices[0];
+    const notice = o.lang === 'en' ? `Amounts are separated by currency (${ordered.join(', ')}); the summary below is ${primary.currency}.` : o.lang === 'es' ? `Los importes se separan por moneda (${ordered.join(', ')}); el resumen siguiente usa ${primary.currency}.` : `Beträge sind nach Währung getrennt (${ordered.join(', ')}); die folgende Zusammenfassung zeigt ${primary.currency}.`;
+    return { ...primary, currency_breakdown: slices, sig: slices.map((x) => `${x.currency}:${x.sig}`).join('|'), fresh: slices.some((x) => x.fresh), say: `${notice} ${primary.say}` };
+  }
+  const currency = currencies[0] || preferred;
+  d = { ...d, currency };
   const L = (de: string, en: string, es: string) => (o.lang === 'en' ? en : o.lang === 'es' ? es : de);
   const kpis = kpisFor(d, d.now);
   const prev = kpisFor(d, d.now - 7 * DAY);
@@ -775,7 +793,7 @@ export function computeReview(d: GrowthData, o: { lang: Lang; kind: GrowthKind; 
   const actions: GrowthAction[] = [];
   for (const it of [opportunities[0], risks[0], idea, opportunities[1], risks[1]]) if (it && actions.length < 3 && !actions.some((a) => a.label === it.action.label)) actions.push(it.action);
   const seed = o.seed ?? new Date(d.now).toISOString().slice(0, 10);
-  const base = { kind: o.kind, kpis, prev, opportunities, risks, idea };
+  const base = { kind: o.kind, currency, kpis, prev, opportunities, risks, idea };
   const deltas = Object.fromEntries((Object.keys(kpis) as (keyof Kpis)[]).map((k) => [k, delta(kpis[k] as number | null, prev[k] as number | null)])) as Record<keyof Kpis, number | null>;
   const sig = [...opportunities, ...risks, ...(idea ? [idea] : [])].map((x) => `${x.key}=${x.sig}`).join('|');
   return {
@@ -795,9 +813,9 @@ export function computeReview(d: GrowthData, o: { lang: Lang; kind: GrowthKind; 
 export function reviewFacts(r: GrowthReview, lang: Lang): string {
   const k = r.kpis;
   return [
-    `Umsatz ${k.revenue} (${euro(k.revenue, lang)}), Vorwoche ${r.prev.revenue} (${euro(r.prev.revenue, lang)}); Leads ${k.leads}, Vorwoche ${r.prev.leads}; gewonnen ${k.won_count} über ${k.won_value} (${euro(k.won_value, lang)}); Abschlussquote ${k.win_rate !== null ? Math.round(k.win_rate * 100) : '–'} %; Ø Deal ${k.avg_deal} (${euro(k.avg_deal, lang)}); Pipeline ${k.pipeline} (${euro(k.pipeline, lang)}); überfällig ${k.overdue} (${euro(k.overdue, lang)})`,
+    `Umsatz ${k.revenue} (${euro(k.revenue, lang, r.currency)}), Vorwoche ${r.prev.revenue} (${euro(r.prev.revenue, lang, r.currency)}); Leads ${k.leads}, Vorwoche ${r.prev.leads}; gewonnen ${k.won_count} über ${k.won_value} (${euro(k.won_value, lang, r.currency)}); Abschlussquote ${k.win_rate !== null ? Math.round(k.win_rate * 100) : '–'} %; Ø Deal ${k.avg_deal} (${euro(k.avg_deal, lang, r.currency)}); Pipeline ${k.pipeline} (${euro(k.pipeline, lang, r.currency)}); überfällig ${k.overdue} (${euro(k.overdue, lang, r.currency)})`,
     ...Object.entries(r.deltas).map(([key, v]) => `${key} ${v ?? '–'} %`),
-    ...[...r.opportunities, ...r.risks, ...(r.idea ? [r.idea] : [])].map((x) => `${x.title} – ${x.detail} – ${euro(x.impact_eur, lang)} (${x.impact_eur})`),
+    ...[...r.opportunities, ...r.risks, ...(r.idea ? [r.idea] : [])].map((x) => `${x.title} – ${x.detail} – ${euro(x.impact_eur, lang, r.currency)} (${x.impact_eur})`),
     ...(r.goals ? [`Ziele und Angebot (Steckbrief): ${r.goals}`] : []),
   ].join('\n');
 }
@@ -855,25 +873,27 @@ const AREA_WORDS: [Area, RegExp][] = [
  */
 export function rulesAnswer(r: GrowthReview, o: { lang: Lang; question: string; seed: string }): string {
   const lang = o.lang;
+  if (r.currency_breakdown) return r.currency_breakdown.map((slice) => `**${slice.currency}**\n\n${rulesAnswer(slice, o)}`).join('\n\n');
   const area = AREA_WORDS.find(([, re]) => re.test(o.question))?.[0];
   const items = [...r.opportunities, ...r.risks, ...(r.idea ? [r.idea] : [])];
   const ranked = area ? [...items.filter((x) => x.area === area), ...items.filter((x) => x.area !== area)] : items.sort((a, b) => b.impact_eur - a.impact_eur);
   const top = ranked.slice(0, 3);
   const lines = [vary(`${o.seed}:${o.question}:rules`, RULE_OPEN[lang])];
+  if (r.currency_breakdown) lines.push(lang === 'en' ? `Amounts are separated by currency; this summary is ${r.currency}.` : lang === 'es' ? `Importes separados por moneda; este resumen usa ${r.currency}.` : `Beträge nach Währung getrennt; diese Zusammenfassung zeigt ${r.currency}.`);
   if (!top.length) {
     const k = r.kpis;
     lines.push(
       lang === 'en'
-        ? `This week: ${euro(k.revenue, lang)} revenue, ${k.leads} new leads, ${euro(k.pipeline, lang)} in the open pipeline. Nothing is burning.`
+        ? `This week: ${euro(k.revenue, lang, r.currency)} revenue, ${k.leads} new leads, ${euro(k.pipeline, lang, r.currency)} in the open pipeline. Nothing is burning.`
         : lang === 'es'
-          ? `Esta semana: ${euro(k.revenue, lang)} de ingresos, ${k.leads} leads nuevos, ${euro(k.pipeline, lang)} en el pipeline abierto. Ahora mismo no hay nada urgente.`
-          : `Diese Woche: ${euro(k.revenue, lang)} Umsatz, ${k.leads} neue Leads, ${euro(k.pipeline, lang)} in der offenen Pipeline. Gerade brennt nichts.`,
+          ? `Esta semana: ${euro(k.revenue, lang, r.currency)} de ingresos, ${k.leads} leads nuevos, ${euro(k.pipeline, lang, r.currency)} en el pipeline abierto. Ahora mismo no hay nada urgente.`
+          : `Diese Woche: ${euro(k.revenue, lang, r.currency)} Umsatz, ${k.leads} neue Leads, ${euro(k.pipeline, lang, r.currency)} in der offenen Pipeline. Gerade brennt nichts.`,
     );
     return lines.join('\n\n');
   }
   const about = lang === 'en' ? 'about ' : lang === 'es' ? 'aprox. ' : 'ca. ';
   const nextSteps = lang === 'en' ? 'Next steps I can prepare' : lang === 'es' ? 'Siguientes pasos que puedo preparar' : 'Nächste Schritte, die ich vorbereiten kann';
-  lines.push(top.map((x) => `- **${x.title}**${x.impact_eur > 0 ? ` (${x.estimate ? about : ''}${euro(x.impact_eur, lang)})` : ''}: ${x.detail}`).join('\n'));
+  lines.push(top.map((x) => `- **${x.title}**${x.impact_eur > 0 ? ` (${x.estimate ? about : ''}${euro(x.impact_eur, lang, r.currency)})` : ''}: ${x.detail}`).join('\n'));
   lines.push(`${nextSteps}:\n${top.map((x, i) => `${i + 1}. ${x.action.label}`).join('\n')}`);
   lines.push(vary(`${o.seed}:${o.question}:close`, CLOSE[lang]));
   return lines.join('\n\n');

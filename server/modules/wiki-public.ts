@@ -2,6 +2,8 @@ import type { Module } from '../core/app.js';
 import { notFound, type RawResult } from '../core/http.js';
 import { escapeHtml as esc } from '../core/template.js';
 import { now, sha256, slugify } from '../core/util.js';
+import { englishRequest } from '../services/status-page.js';
+import { locationEnglish } from '../services/location-money.js';
 import { renderMarkdown } from '../services/wiki-markdown.js';
 import type { PageRow, SpaceRow } from '../services/wiki-store.js';
 
@@ -42,12 +44,12 @@ h1.title{margin:0 0 4px;font-size:clamp(26px,4vw,34px);line-height:1.2}.meta{col
 @media print{body{background:#fff}header,.foot{display:none}article{border:0;padding:0}}
 `;
 
-export function publicPage(o: { title: string; html: string; brand: string; updated: string; pdfUrl?: string; status?: number }): RawResult {
-  const doc = `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
+export function publicPage(o: { title: string; html: string; brand: string; updated: string; pdfUrl?: string; status?: number; en?: boolean }): RawResult {
+  const doc = `<!doctype html><html lang="${o.en ? 'en' : 'de'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
 <title>${esc(o.title)} – ${esc(o.brand)}</title><style>${PUBLIC_CSS}</style></head><body>
-<header><div class="in"><span>${esc(o.brand)}</span><span class="badge">Nur ansehen</span></div></header>
-<main><article><h1 class="title">${esc(o.title)}</h1>${o.updated ? `<div class="meta">Aktualisiert am ${esc(o.updated)}</div>` : ''}<div class="wk">${o.html}</div></article>
-<div class="foot">Geteilt aus ${esc(o.brand)}${o.pdfUrl ? ` · <a href="${esc(o.pdfUrl)}">Als PDF laden</a>` : ''}</div></main></body></html>`;
+<header><div class="in"><span>${esc(o.brand)}</span><span class="badge">${o.en ? 'View only' : 'Nur ansehen'}</span></div></header>
+<main><article><h1 class="title">${esc(o.title)}</h1>${o.updated ? `<div class="meta">${o.en ? 'Updated' : 'Aktualisiert am'} ${esc(o.updated)}</div>` : ''}<div class="wk">${o.html}</div></article>
+<div class="foot">${o.en ? 'Shared from' : 'Geteilt aus'} ${esc(o.brand)}${o.pdfUrl ? ` · <a href="${esc(o.pdfUrl)}">${o.en ? 'Download PDF' : 'Als PDF laden'}</a>` : ''}</div></main></body></html>`;
   return {
     __raw: true,
     status: o.status ?? 200,
@@ -76,26 +78,26 @@ export const wikiPublicModule: Module = {
       const sp = p && db.get<SpaceRow>('SELECT * FROM wiki_spaces WHERE id = ?', p.space_id);
       return s && p && sp ? { share: s, page: p, space: sp } : undefined;
     };
-    const day = (iso: string, loc: string) => new Date(iso).toLocaleDateString('de-DE', { timeZone: app.location(loc)?.timezone || 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric' });
+    const day = (iso: string, loc: string) => new Date(iso).toLocaleDateString(locationEnglish(app, loc) ? 'en-US' : 'de-DE', { timeZone: app.location(loc)?.timezone || 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric' });
 
     router.get('/wiki/s/:token', 'public', (ctx) => {
       const hit = shared(ctx.params.token);
-      if (!hit) return publicPage({ title: 'Link ungültig', html: '<p>Dieser Link ist abgelaufen oder wurde widerrufen.</p>', brand: brand(), updated: '', status: 404 });
+      if (!hit) { const en = englishRequest(ctx.req.headers['accept-language']); return publicPage({ title: en ? 'Invalid link' : 'Link ungültig', html: en ? '<p>This link has expired or was revoked.</p>' : '<p>Dieser Link ist abgelaufen oder wurde widerrufen.</p>', brand: brand(), updated: '', status: 404, en }); }
       db.run('UPDATE wiki_shares SET views = views + 1, last_used_at = ? WHERE id = ?', now(), hit.share.id);
       const r = renderMarkdown(hit.page.body, { publicView: true, baseLevel: 2 });
-      return publicPage({ title: hit.page.title, html: r.html, brand: brand(), updated: day(hit.page.updated_at, hit.page.location_id), pdfUrl: `/api/public/wiki/${ctx.params.token}/pdf` });
+      return publicPage({ title: hit.page.title, html: r.html, brand: brand(), updated: day(hit.page.updated_at, hit.page.location_id), pdfUrl: `/api/public/wiki/${ctx.params.token}/pdf`, en: locationEnglish(app, hit.page.location_id) });
     });
 
     router.get('/api/public/wiki/:token', 'public', (ctx) => {
       const hit = shared(ctx.params.token);
-      if (!hit) throw notFound('Link ungültig oder widerrufen');
+      if (!hit) throw notFound(englishRequest(ctx.req.headers['accept-language']) ? 'Link invalid or revoked' : 'Link ungültig oder widerrufen');
       const r = renderMarkdown(hit.page.body, { publicView: true, baseLevel: 2 });
       return { title: hit.page.title, html: r.html, toc: r.toc, updated_at: hit.page.updated_at };
     });
 
     router.get('/api/public/wiki/:token/pdf', 'public', (ctx) => {
       const hit = shared(ctx.params.token);
-      if (!hit) throw notFound('Link ungültig oder widerrufen');
+      if (!hit) throw notFound(englishRequest(ctx.req.headers['accept-language']) ? 'Link invalid or revoked' : 'Link ungültig oder widerrufen');
       const make = app.services.wikiPdf as ((a: unknown, p: PageRow[], opts: { space: string; baseUrl: string; author: string; publicView?: boolean }) => Uint8Array) | undefined;
       if (!make) throw notFound();
       const bytes = make(app, [hit.page], { space: hit.space.name, baseUrl: app.baseUrl(), author: hit.page.updated_by_name, publicView: true });

@@ -9,6 +9,7 @@ import { isBot } from '../services/ab-stats.js';
 import { parseTouch } from '../services/attribution.js';
 import { boardWidgets, type View } from '../services/boards-widgets.js';
 import { callRoute } from '../services/route-call.js';
+import { locationCurrency, locationMoney } from '../services/location-money.js';
 import { DEVICES, beaconScript, beatToken, buildSteps, deviceOf, rangeOf, readBeat, sourceWord, totalsOf, visitorKey, type ConvRow, type StepRow } from '../services/site-analytics.js';
 import { pageUrl } from '../services/site-url.js';
 import type { Tool } from './mcp.js';
@@ -144,9 +145,9 @@ export const siteAnalyticsModule: Module = {
       return page ? { funnel_id: funnel.id, page_id: page.id } : undefined;
     }
     const countable = (funnelId: string) => parseJson(db.get('SELECT settings FROM funnels WHERE id = ?', funnelId), ['settings'])?.settings?.analytics?.enabled !== false;
-    function convert(loc: string, where: { funnel_id: string; page_id: string }, kind: string, ref: string, cents = 0, currency = 'EUR') {
+    function convert(loc: string, where: { funnel_id: string; page_id: string }, kind: string, ref: string, cents = 0, currency?: string) {
       if (!countable(where.funnel_id)) return;
-      db.insert('site_conversions', { id: id(), location_id: loc, funnel_id: where.funnel_id, page_id: where.page_id, kind, ref_id: String(ref ?? '').slice(0, 80), amount_cents: Math.max(0, Math.round(cents || 0)), currency: String(currency || 'EUR').toUpperCase().slice(0, 3), day: today(loc), created_at: now() });
+      db.insert('site_conversions', { id: id(), location_id: loc, funnel_id: where.funnel_id, page_id: where.page_id, kind, ref_id: String(ref ?? '').slice(0, 80), amount_cents: Math.max(0, Math.round(cents || 0)), currency: String(currency || locationCurrency(app, loc)).toUpperCase().slice(0, 3), day: today(loc), created_at: now() });
     }
 
     app.events.on('form.submitted', (e) => {
@@ -172,6 +173,7 @@ export const siteAnalyticsModule: Module = {
     function report(f: any, from: string, to: string) {
       const pages = db.all<{ id: string; name: string; slug: string; position: number }>('SELECT id, name, slug, position FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at', f.id);
       const q = [f.id, from, to];
+      const currency = locationCurrency(app, f.location_id);
       const counts = new Map(
         db
           .all(
@@ -206,9 +208,17 @@ export const siteAnalyticsModule: Module = {
         return { page_id: p.id, name: p.name, slug: p.slug, position: p.position, views: Number(c.views ?? 0), visitors: Number(c.visitors ?? 0), entries: entries.get(p.id) ?? 0, continued: continued.get(p.id) ?? 0, seconds: Number(c.seconds ?? 0), seconds_n: Number(c.seconds_n ?? 0), scroll: Number(c.scroll ?? 0), scroll_n: Number(c.scroll_n ?? 0) };
       });
       const convs: ConvRow[] = db
-        .all(`SELECT page_id, kind, COUNT(*) AS n, COALESCE(SUM(amount_cents), 0) AS cents FROM site_conversions WHERE funnel_id = ? AND day BETWEEN ? AND ? GROUP BY page_id, kind`, ...q)
+        .all(`SELECT page_id, kind, COUNT(*) AS n, COALESCE(SUM(CASE WHEN UPPER(COALESCE(NULLIF(currency, ''), ?)) = ? THEN amount_cents ELSE 0 END), 0) AS cents FROM site_conversions WHERE funnel_id = ? AND day BETWEEN ? AND ? GROUP BY page_id, kind`, currency, currency, ...q)
         .map((r) => ({ page_id: r.page_id, kind: r.kind, n: Number(r.n), cents: Number(r.cents) }));
-      const steps = buildSteps(rows, convs);
+      const byPage = new Map<string, Record<string, number>>();
+      const revenue_by_currency: Record<string, number> = {};
+      for (const r of db.all(`SELECT page_id, UPPER(COALESCE(NULLIF(currency, ''), ?)) AS currency, SUM(amount_cents) AS cents FROM site_conversions WHERE funnel_id = ? AND day BETWEEN ? AND ? AND amount_cents != 0 GROUP BY page_id, 2`, currency, ...q)) {
+        const page = byPage.get(r.page_id) ?? {};
+        page[r.currency] = Number(r.cents);
+        byPage.set(r.page_id, page);
+        revenue_by_currency[r.currency] = (revenue_by_currency[r.currency] || 0) + Number(r.cents);
+      }
+      const steps = buildSteps(rows, convs).map((s) => ({ ...s, revenue_by_currency: byPage.get(s.page_id) ?? {} }));
       const unique = Number(db.get('SELECT COUNT(*) AS n FROM (SELECT DISTINCT visitor, day FROM site_hits WHERE funnel_id = ? AND day BETWEEN ? AND ?)', ...q)?.n ?? 0);
       const devices = Object.fromEntries(DEVICES.map((d) => [d, 0])) as Record<string, number>;
       for (const r of db.all(`SELECT device, COUNT(*) AS n FROM (SELECT DISTINCT visitor, day, device FROM site_hits WHERE funnel_id = ? AND day BETWEEN ? AND ?) GROUP BY device`, ...q)) if (r.device in devices) devices[r.device] = Number(r.n);
@@ -222,7 +232,7 @@ export const siteAnalyticsModule: Module = {
           ...q,
         )
         .map((r) => ({ day: r.day, visitors: Number(r.visitors), conversions: Number(r.conversions) }));
-      return { steps, totals: totalsOf(steps, unique), devices, sources, daily };
+      return { currency, steps, totals: { ...totalsOf(steps, unique), revenue_by_currency }, devices, sources, daily };
     }
 
     /** The A/B test of each step (the running one, else the latest): numbers per variant from the A/B module. */
@@ -259,7 +269,7 @@ export const siteAnalyticsModule: Module = {
       const toIso = new Date(zonedToUtc(to, '00:00', tz).getTime() + 864e5).toISOString();
       const pick = (model: 'first' | 'last') => {
         const r = fn(loc, { fromIso, toIso, group: 'funnel', model }).rows.find((x) => x.funnel_id === fid);
-        return { leads: Number(r?.leads ?? 0), customers: Number(r?.customers ?? 0), revenue_cents: Number(r?.revenue_cents ?? 0), deals_won: Number(r?.deals_won ?? 0) };
+        return { leads: Number(r?.leads ?? 0), customers: Number(r?.customers ?? 0), revenue_cents: Number(r?.revenue_cents ?? 0), revenue_by_currency: r?.revenue_by_currency ?? {}, deals_won: Number(r?.deals_won ?? 0) };
       };
       return { first: pick('first'), last: pick('last') };
     }
@@ -287,8 +297,8 @@ export const siteAnalyticsModule: Module = {
       const { from, to } = rangeFrom(ctx, f.location_id);
       const { steps } = report(f, from, to);
       const csv = toCsv([
-        ['Schritt', 'Seite', 'Aufrufe', 'Besucher', 'Weiter zum nächsten Schritt', 'Absprung', 'Formulare', 'Termine', 'Käufe', 'Conversion', 'Umsatz (EUR)', 'Ø Sekunden', 'Ø Scroll %'],
-        ...steps.map((s, i) => [i + 1, s.name, s.views, s.visitors, s.continued, `${Math.round(s.drop_off * 100)} %`, s.conversions.form, s.conversions.booking, s.conversions.purchase, `${(s.conv_rate * 100).toFixed(1).replace('.', ',')} %`, (s.revenue_cents / 100).toFixed(2).replace('.', ','), s.avg_seconds, s.avg_scroll]),
+        ['Schritt', 'Seite', 'Aufrufe', 'Besucher', 'Weiter zum nächsten Schritt', 'Absprung', 'Formulare', 'Termine', 'Käufe', 'Conversion', 'Umsatz nach Währung', 'Ø Sekunden', 'Ø Scroll %'],
+        ...steps.map((s, i) => [i + 1, s.name, s.views, s.visitors, s.continued, `${Math.round(s.drop_off * 100)} %`, s.conversions.form, s.conversions.booking, s.conversions.purchase, `${(s.conv_rate * 100).toFixed(1).replace('.', ',')} %`, Object.entries(s.revenue_by_currency).map(([code, cents]) => `${code} ${(Number(cents) / 100).toFixed(2)}`).join(' | '), s.avg_seconds, s.avg_scroll]),
       ]);
       const r = text(`﻿${csv}`, 'text/csv; charset=utf-8');
       r.headers['content-disposition'] = `attachment; filename="funnel-${f.slug}-${from}-${to}.csv"`;
@@ -303,7 +313,7 @@ export const siteAnalyticsModule: Module = {
         return db.all('SELECT * FROM funnels WHERE location_id = ? ORDER BY updated_at DESC LIMIT 30', loc).map((raw) => {
           const f = parseJson(raw, ['settings']);
           const r = report(f, from, to);
-          return { id: f.id, name: f.name, kind: f.kind, pages: r.steps.length, visitors: r.totals.visitors, views: r.totals.views, conversions: r.totals.conversions, conv_rate: r.totals.conv_rate, reach_last: r.totals.reach_last, revenue_cents: r.totals.revenue_cents };
+          return { id: f.id, name: f.name, kind: f.kind, pages: r.steps.length, visitors: r.totals.visitors, views: r.totals.views, conversions: r.totals.conversions, conv_rate: r.totals.conv_rate, reach_last: r.totals.reach_last, currency: r.currency, revenue_cents: r.totals.revenue_cents, revenue_by_currency: r.totals.revenue_by_currency };
         });
       });
     }
@@ -332,7 +342,6 @@ export const siteAnalyticsModule: Module = {
     });
 
     // --- board widget -----------------------------------------------------------------------------------------------------------
-    const euro = (c: number) => new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(c / 100);
     const rate = (v: number) => `${(v * 100).toFixed(1).replace('.', ',')} %`;
     try {
       boardWidgets(app).register({
@@ -360,7 +369,7 @@ export const siteAnalyticsModule: Module = {
               { key: 'conv', label: 'Conversion', align: 'right' },
               { key: 'revenue', label: 'Umsatz', align: 'right' },
             ],
-            rows: rows.map((r) => ({ name: r.name, visitors: r.visitors, reach: r.pages > 1 ? rate(r.reach_last) : '–', conv: rate(r.conv_rate), revenue: euro(r.revenue_cents) })),
+            rows: rows.map((r) => ({ name: r.name, visitors: r.visitors, reach: r.pages > 1 ? rate(r.reach_last) : '–', conv: rate(r.conv_rate), revenue: Object.entries(r.revenue_by_currency).map(([code, cents]) => locationMoney(app, w.locationId, Number(cents), code)).join(' · ') || locationMoney(app, w.locationId, 0, r.currency) })),
             empty: 'Noch keine Besucher gezählt – sobald deine Seiten aufgerufen werden, erscheinen sie hier.',
             url: 'funnels',
           };

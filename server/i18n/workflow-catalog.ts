@@ -27,15 +27,21 @@ export function catalogText(text: string, lang: CatalogLang | null): string {
 }
 
 /** A copy of a catalogue entry (or the whole catalogue) with its texts translated; unknown texts stay German. */
-export function localizeCatalog<T>(value: T, lang: CatalogLang | null): T {
+export function localizeCatalog<T>(value: T, lang: CatalogLang | null, currency?: string): T {
   if (!lang) return value;
+  const symbol = currency && new Intl.NumberFormat(lang === 'en' ? 'en-US' : 'es-ES', { style: 'currency', currency })
+    .formatToParts(0).find(p => p.type === 'currency')?.value;
   const walk = (v: unknown): unknown => {
     if (Array.isArray(v)) return v.map(walk);
     if (!v || typeof v !== 'object') return v;
     const out: Record<string, unknown> = {};
     for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
       if (k === 'sample') out[k] = x;
-      else if (typeof x === 'string' && TEXT_KEYS.has(k)) out[k] = catalogText(x, lang);
+      else if (typeof x === 'string' && TEXT_KEYS.has(k)) {
+        const translated = catalogText(x, lang);
+        out[k] = currency && x === 'EUR' && k === 'placeholder' ? currency
+          : symbol && translated !== x ? translated.replaceAll('€', () => symbol) : translated;
+      }
       else out[k] = walk(x);
     }
     return out;

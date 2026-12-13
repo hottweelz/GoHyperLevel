@@ -1,3 +1,4 @@
+import { locationCurrency, locationEnglish, locationMoney } from './location-money.js';
 import { randomInt } from 'node:crypto';
 import type { App } from '../core/app.js';
 import { HttpError, bad } from '../core/http.js';
@@ -134,7 +135,7 @@ export interface IssueInput {
 export function issue(app: App, locationId: string, o: IssueInput): GiftCard {
   const amount = Math.round(o.amount_cents);
   if (!Number.isInteger(amount) || amount < 100 || amount > 1_000_000_00) throw bad('Betrag: 1 € bis 1.000.000 €');
-  const currency = /^[A-Z]{3}$/.test(o.currency ?? '') ? o.currency! : 'EUR';
+  const currency = /^[A-Z]{3}$/.test(o.currency ?? '') ? o.currency! : locationCurrency(app, locationId);
   let code = o.code ? normCode(o.code) : '';
   if (code && !/^[A-Z0-9-]{6,32}$/.test(code)) throw bad('Code: 6 bis 32 Buchstaben und Ziffern');
   if (code && cardByCode(app, locationId, code)) throw bad('Diesen Code gibt es schon');
@@ -167,8 +168,13 @@ export function issue(app: App, locationId: string, o: IssueInput): GiftCard {
 }
 
 /** The text of the mail with the code (buyer or recipient). */
-export function giftMailText(c: GiftCard, shop: string, from = ''): { subject: string; body: string } {
-  const value = centsToMoney(c.initial_cents, c.currency);
+export function giftMailText(c: GiftCard, shop: string, from = '', app?: App): { subject: string; body: string } {
+  const english = app ? locationEnglish(app, c.location_id) : false;
+  const value = app ? locationMoney(app, c.location_id, c.initial_cents, c.currency) : centsToMoney(c.initial_cents, c.currency);
+  if (english) {
+    const until = c.expires_at ? `\nValid until: ${new Date(c.expires_at).toLocaleDateString('en-US', { timeZone: 'UTC' })}` : '';
+    return { subject: `Your ${value} gift card from ${shop}`, body: `Hello${c.recipient_name ? ` ${c.recipient_name}` : ''},\n\n${from ? `${from} sent you a gift card` : 'Here is your gift card'} for ${value} at ${shop}.${c.message ? `\n\n“${c.message}”` : ''}\n\nGift card code: ${c.code}${until}\n\nYou can redeem it in the online store, on invoices, and when booking appointments.\n\nBest,\n${shop}` };
+  }
   const until = c.expires_at ? `\nGültig bis: ${new Date(c.expires_at).toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin' })}` : '';
   return {
     subject: `Dein Gutschein über ${value} von ${shop}`,

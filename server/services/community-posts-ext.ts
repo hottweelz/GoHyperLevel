@@ -1,3 +1,4 @@
+import { locationEnglish } from './location-money.js';
 import { appendFileSync, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { App } from '../core/app.js';
@@ -24,15 +25,15 @@ export interface PollInput {
 }
 
 /** Reads a poll from form fields or the API; null when none was asked for. */
-export function cleanPoll(input: { question?: unknown; options?: unknown; multi?: unknown; days?: unknown } | null | undefined): PollInput | null {
+export function cleanPoll(input: { question?: unknown; options?: unknown; multi?: unknown; days?: unknown } | null | undefined, en = false): PollInput | null {
   if (!input) return null;
   const question = String(input.question ?? '').replace(/\s+/g, ' ').trim();
   const options = [...new Set((Array.isArray(input.options) ? input.options : []).map((o) => String(o ?? '').replace(/\s+/g, ' ').trim().slice(0, 80)).filter(Boolean))];
   if (!question && !options.length) return null;
-  if (question.length < 3) throw bad('Umfrage: bitte eine Frage stellen');
-  if (question.length > 200) throw bad('Umfrage: die Frage ist zu lang');
-  if (options.length < 2) throw bad('Umfrage: mindestens zwei Antworten');
-  if (options.length > POLL_OPTIONS_MAX) throw bad(`Umfrage: höchstens ${POLL_OPTIONS_MAX} Antworten`);
+  if (question.length < 3) throw bad(en ? 'Poll: enter a question' : 'Umfrage: bitte eine Frage stellen');
+  if (question.length > 200) throw bad(en ? 'Poll: the question is too long' : 'Umfrage: die Frage ist zu lang');
+  if (options.length < 2) throw bad(en ? 'Poll: enter at least two answers' : 'Umfrage: mindestens zwei Antworten');
+  if (options.length > POLL_OPTIONS_MAX) throw bad(en ? `Poll: at most ${POLL_OPTIONS_MAX} answers` : `Umfrage: höchstens ${POLL_OPTIONS_MAX} Antworten`);
   const days = Math.min(Math.max(Math.round(Number(input.days) || 0), 0), 30);
   return { question, options, multi: input.multi === true || input.multi === '1' || input.multi === 'on' || input.multi === 'true', days };
 }
@@ -86,11 +87,11 @@ export function pollOf(app: App, postId: string, contactId?: string | null): Pol
 export function castVote(app: App, pollId: string, contactId: string, optionIds: string[]): void {
   const row = app.db.get<any>('SELECT * FROM community_polls WHERE id = ?', pollId);
   if (!row) throw new HttpError(404, 'Umfrage nicht gefunden');
-  if (row.closes_at && row.closes_at <= now()) throw bad('Diese Umfrage ist beendet.');
+  if (row.closes_at && row.closes_at <= now()) throw bad(locationEnglish(app, row.location_id) ? 'This poll is closed.' : 'Diese Umfrage ist beendet.');
   const valid = new Set((JSON.parse(row.options) as { id: string }[]).map((o) => o.id));
   const picked = [...new Set(optionIds.filter((o) => valid.has(o)))];
-  if (!picked.length) throw bad('Bitte eine Antwort wählen.');
-  if (picked.length > 1 && !row.multi) throw bad('Bei dieser Umfrage ist nur eine Antwort möglich.');
+  if (!picked.length) throw bad(locationEnglish(app, row.location_id) ? 'Please choose an answer.' : 'Bitte eine Antwort wählen.');
+  if (picked.length > 1 && !row.multi) throw bad(locationEnglish(app, row.location_id) ? 'Only one answer is allowed in this poll.' : 'Bei dieser Umfrage ist nur eine Antwort möglich.');
   app.db.tx(() => {
     app.db.run('DELETE FROM community_poll_votes WHERE poll_id = ? AND contact_id = ?', pollId, contactId);
     for (const o of picked) app.db.run('INSERT INTO community_poll_votes (poll_id, contact_id, option_id, created_at) VALUES (?, ?, ?, ?)', pollId, contactId, o, now());
@@ -103,18 +104,18 @@ export function castVote(app: App, pollId: string, contactId: string, optionIds:
 export const GIF_HOSTS = ['media.giphy.com', 'media0.giphy.com', 'media1.giphy.com', 'media2.giphy.com', 'media3.giphy.com', 'media4.giphy.com', 'i.giphy.com', 'media.tenor.com', 'c.tenor.com', 'i.imgur.com', 'upload.wikimedia.org'];
 const GIF_EXT = /\.(gif|webp|png|jpe?g|avif)$/i;
 
-export function cleanGifUrl(v: unknown, opts: { extraHosts?: string[]; ownHost?: string } = {}): string {
+export function cleanGifUrl(v: unknown, opts: { extraHosts?: string[]; ownHost?: string; en?: boolean } = {}): string {
   let s = String(v ?? '').trim();
   if (!s) return '';
-  if (s.length > 500) throw bad('GIF: der Link ist zu lang');
+  if (s.length > 500) throw bad(opts.en ? 'GIF: the link is too long' : 'GIF: der Link ist zu lang');
   let u: URL;
   try {
     u = new URL(s);
   } catch {
-    throw bad('GIF: bitte den Link zu einem GIF angeben (https://…)');
+    throw bad(opts.en ? 'GIF: enter a link to a GIF (https://…)' : 'GIF: bitte den Link zu einem GIF angeben (https://…)');
   }
-  if (u.protocol !== 'https:') throw bad('GIF: nur https://-Links sind erlaubt');
-  if (u.username || u.password) throw bad('GIF: Links ohne Zugangsdaten bitte');
+  if (u.protocol !== 'https:') throw bad(opts.en ? 'GIF: only https:// links are allowed' : 'GIF: nur https://-Links sind erlaubt');
+  if (u.username || u.password) throw bad(opts.en ? 'GIF: links cannot contain credentials' : 'GIF: Links ohne Zugangsdaten bitte');
   // A Giphy page link becomes the image behind it.
   const page = /^(?:www\.)?giphy\.com$/.test(u.hostname) ? /\/(?:gifs|stickers|embed)\/(?:[\w-]*-)?([A-Za-z0-9]{8,24})\/?$/.exec(u.pathname) : null;
   if (page) {
@@ -122,8 +123,8 @@ export function cleanGifUrl(v: unknown, opts: { extraHosts?: string[]; ownHost?:
     u = new URL(s);
   }
   const allowed = [...GIF_HOSTS, ...(opts.extraHosts ?? []).map((h) => h.toLowerCase()), ...(opts.ownHost ? [opts.ownHost.toLowerCase()] : [])];
-  if (!allowed.includes(u.hostname.toLowerCase())) throw bad(`GIF: dieser Anbieter ist nicht freigegeben (erlaubt: Giphy, Tenor, Imgur – oder ein Link zu einem GIF auf dieser Website)`);
-  if (!GIF_EXT.test(u.pathname)) throw bad('GIF: der Link muss direkt auf eine Bilddatei zeigen (.gif, .webp …)');
+  if (!allowed.includes(u.hostname.toLowerCase())) throw bad(opts.en ? 'GIF: this provider is not allowed (use Giphy, Tenor, Imgur, or a GIF hosted on this website)' : `GIF: dieser Anbieter ist nicht freigegeben (erlaubt: Giphy, Tenor, Imgur – oder ein Link zu einem GIF auf dieser Website)`);
+  if (!GIF_EXT.test(u.pathname)) throw bad(opts.en ? 'GIF: the link must point directly to an image file (.gif, .webp …)' : 'GIF: der Link muss direkt auf eine Bilddatei zeigen (.gif, .webp …)');
   return u.href;
 }
 
@@ -131,11 +132,11 @@ export function cleanGifUrl(v: unknown, opts: { extraHosts?: string[]; ownHost?:
 
 export type PostVideo = { kind: 'link'; url: string } | { kind: 'upload'; upload_id: string; name: string };
 
-export function cleanVideoLink(v: unknown): PostVideo | null {
+export function cleanVideoLink(v: unknown, en = false): PostVideo | null {
   const s = String(v ?? '').trim();
   if (!s) return null;
-  if (!/^https:\/\//i.test(s) || s.length > 500) throw bad('Video: bitte einen Link mit https:// angeben (YouTube, Vimeo, Loom oder eine MP4-Datei)');
-  if (!videoEmbed(s)) throw bad('Video: YouTube, Vimeo, Loom oder eine direkte MP4-/WebM-Datei – anderen Links fehlt ein Player');
+  if (!/^https:\/\//i.test(s) || s.length > 500) throw bad(en ? 'Video: enter an https:// link (YouTube, Vimeo, Loom, or an MP4 file)' : 'Video: bitte einen Link mit https:// angeben (YouTube, Vimeo, Loom oder eine MP4-Datei)');
+  if (!videoEmbed(s)) throw bad(en ? 'Video: use YouTube, Vimeo, Loom, or a direct MP4/WebM file' : 'Video: YouTube, Vimeo, Loom oder eine direkte MP4-/WebM-Datei – anderen Links fehlt ein Player');
   return { kind: 'link', url: s };
 }
 
@@ -158,17 +159,17 @@ export interface VideoUpload {
 
 export function startVideoUpload(app: App, g: { id: string; location_id: string }, contactId: string | null, name: string, size: number): VideoUpload {
   const n = String(name ?? '').trim().slice(0, 200);
-  if (!VIDEO_EXT.includes(extOf(n))) throw bad(`Nur Videodateien (${VIDEO_EXT.join(', ')})`);
-  if (!(size > 0)) throw bad('Dateigröße fehlt');
-  if (size > maxVideoMb() * 1024 * 1024) throw bad(`Video größer als ${maxVideoMb()} MB (Grenze einstellbar mit PGHL_COMMUNITY_VIDEO_MB)`);
+  if (!VIDEO_EXT.includes(extOf(n))) throw bad(locationEnglish(app, g.location_id) ? `Only video files (${VIDEO_EXT.join(', ')})` : `Nur Videodateien (${VIDEO_EXT.join(', ')})`);
+  if (!(size > 0)) throw bad(locationEnglish(app, g.location_id) ? 'File size is required' : 'Dateigröße fehlt');
+  if (size > maxVideoMb() * 1024 * 1024) throw bad(locationEnglish(app, g.location_id) ? `Video exceeds ${maxVideoMb()} MB` : `Video größer als ${maxVideoMb()} MB (Grenze einstellbar mit PGHL_COMMUNITY_VIDEO_MB)`);
   // A few unfinished uploads per person, never more.
   const open = app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM community_videos WHERE group_id = ? AND status = 'open' AND COALESCE(contact_id, '') = ?`, g.id, contactId ?? '')!.n;
-  if (open >= 2) throw new HttpError(429, 'Es laufen schon zwei Uploads – bitte warten.');
+  if (open >= 2) throw new HttpError(429, locationEnglish(app, g.location_id) ? 'Two uploads are already in progress. Please wait.' : 'Es laufen schon zwei Uploads – bitte warten.');
   // A member (anybody who joined) may not fill the disk with videos nobody attaches to a post: three videos' worth per day, the team is not limited.
   if (contactId) {
     const today = new Date(Date.now() - 864e5).toISOString();
     const used = Number(app.db.get<{ n: number }>(`SELECT COALESCE(SUM(size), 0) AS n FROM community_videos WHERE group_id = ? AND contact_id = ? AND created_at >= ?`, g.id, contactId, today)?.n ?? 0);
-    if (used + size > 3 * maxVideoMb() * 1024 * 1024) throw new HttpError(429, 'Du hast heute schon viele Videos hochgeladen – bitte morgen noch einmal.');
+    if (used + size > 3 * maxVideoMb() * 1024 * 1024) throw new HttpError(429, locationEnglish(app, g.location_id) ? 'You have uploaded many videos today. Please try again tomorrow.' : 'Du hast heute schon viele Videos hochgeladen – bitte morgen noch einmal.');
   }
   app.services.storageGate?.(g.location_id, size);
   mkdirSync(videoDir(app), { recursive: true });
@@ -181,17 +182,17 @@ export function startVideoUpload(app: App, g: { id: string; location_id: string 
 /** Appends one part; returns the new state. The first part must look like a video container. */
 export function appendVideoChunk(app: App, up: VideoUpload, offset: number, buf: Buffer): { id: string; received: number; complete: boolean } {
   if (up.status !== 'open') return { id: up.id, received: up.received, complete: true };
-  if (!buf?.length) throw bad('Daten fehlen');
-  if (buf.length > CHUNK) throw bad(`Höchstens ${CHUNK / 1024 / 1024} MB pro Teil`);
+  if (!buf?.length) throw bad(locationEnglish(app, up.location_id) ? 'Data is required' : 'Daten fehlen');
+  if (buf.length > CHUNK) throw bad(locationEnglish(app, up.location_id) ? `At most ${CHUNK / 1024 / 1024} MB per chunk` : `Höchstens ${CHUNK / 1024 / 1024} MB pro Teil`);
   if (offset !== up.received) {
     if (offset + buf.length === up.received) return { id: up.id, received: up.received, complete: false };
-    throw new HttpError(409, `Erwartet wird der Teil ab Byte ${up.received}`);
+    throw new HttpError(409, locationEnglish(app, up.location_id) ? `Expected chunk starting at byte ${up.received}` : `Erwartet wird der Teil ab Byte ${up.received}`);
   }
-  if (offset + buf.length > up.size) throw bad('Mehr Daten als angekündigt');
+  if (offset + buf.length > up.size) throw bad(locationEnglish(app, up.location_id) ? 'More data than expected' : 'Mehr Daten als angekündigt');
   if (offset === 0 && !looksLikeVideo(buf)) {
     rmSync(join(videoDir(app), up.file), { force: true });
     app.db.run('DELETE FROM community_videos WHERE id = ?', up.id);
-    throw bad('Das ist keine Videodatei (MP4, MOV, WebM, MKV, Ogg)');
+    throw bad(locationEnglish(app, up.location_id) ? 'This is not a video file (MP4, MOV, WebM, MKV, Ogg)' : 'Das ist keine Videodatei (MP4, MOV, WebM, MKV, Ogg)');
   }
   appendFileSync(join(videoDir(app), up.file), buf);
   const received = offset + buf.length;

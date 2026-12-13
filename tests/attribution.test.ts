@@ -227,15 +227,26 @@ describe('report, filters and export', () => {
     expect(byFunnel.rows.find((r: any) => r.funnel_id === funnel.id)).toMatchObject({ label: 'Sommer', leads: 1 });
     // Outside the range: nothing.
     const old = (await t.api.get('/api/attribution/report?from=2020-01-01&to=2020-01-31')).data;
-    expect(old.totals).toEqual({ leads: 0, deals_won: 0, deal_value: 0, revenue_cents: 0, customers: 0 });
+    expect(old.totals).toMatchObject({ leads: 0, deals_won: 0, deal_value: 0, revenue_cents: 0, customers: 0, revenue_by_currency: {}, deal_value_by_currency: {} });
     expect((await t.api.get('/api/attribution/report?from=2026-02-01&to=2026-01-01')).status).toBe(400);
 
     const bytes = Buffer.from(await (await t.api.raw(`/api/attribution/report.csv?group=source_medium&locationId=${loc}`, { headers: { cookie: t.api.cookie } })).arrayBuffer());
     // UTF-8 BOM so Excel opens umlauts correctly.
     expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     const csv = bytes.subarray(3).toString('utf8');
-    expect(csv.split('\r\n')[0]).toBe('Quelle,Medium,Kampagne,Leads,Gewonnene Deals,Deal-Wert (EUR),Kunden,Umsatz (EUR)');
-    expect(csv).toContain('google,cpc,,1,1,1500,1,"119,00"');
+    expect(csv.split('\r\n')[0]).toBe('Quelle,Medium,Kampagne,Leads,Gewonnene Deals,Deal-Wert nach Währung,Kunden,Umsatz nach Währung');
+    expect(csv).toContain('google,cpc,,1,1,EUR 1500.00,1,EUR 119.00');
+    const usd = (await t.api.post('/api/invoices', { contact_id: ben, currency: 'USD', items: [{ name: 'USD', qty: 1, price_cents: 10000, tax_rate: 19 }] })).data;
+    await t.api.patch(`/api/invoices/${usd.id}`, { status: 'paid' });
+    t.app.db.run("UPDATE opportunities SET currency = 'USD' WHERE id = ?", opp.id);
+    const mixed = (await t.api.get('/api/attribution/report?group=source')).data;
+    expect(mixed.totals.revenue_by_currency).toMatchObject({ EUR: 23800, USD: 11900 });
+    expect(mixed.totals.revenue_cents).toBe(23800);
+    expect(mixed.totals.deal_value_by_currency).toMatchObject({ USD: 1500 });
+    expect(mixed.totals.deal_value).toBe(0);
+    const mixedCsv = await (await t.api.raw(`/api/attribution/report.csv?group=source&locationId=${loc}`, { headers: { cookie: t.api.cookie } })).text();
+    expect(mixedCsv).toContain('USD 119.00');
+    t.app.db.run("UPDATE opportunities SET currency = 'EUR' WHERE id = ?", opp.id);
   });
 
   it('filters contacts and smart lists by source and campaign', async () => {

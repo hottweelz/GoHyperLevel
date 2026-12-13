@@ -123,6 +123,10 @@ export interface RunContext {
   now?: Date;
   timeoutMs?: number;
   maxRows?: number;
+  /** Internal per-currency slice of a monetary report. */
+  currencyFilter?: string;
+  /** Issuing currency by location, used only when a record has no currency. */
+  locationCurrencies?: Record<string, string>;
   /** Narrows a source's rows to what the caller may see (record-access rules, docs/sales.md): a SQL condition over the source's aliases. */
   rowScope?: (src: ReportSource) => { sql: string; params: Param[] } | undefined;
 }
@@ -143,6 +147,8 @@ export interface ReportResult {
   measures: { key: string; label: string; format: Format }[];
   rows: ResultRow[];
   totals: { v: (number | null)[]; p?: (number | null)[] };
+  currency?: string;
+  currencyBreakdown?: ReportResult[];
   /** Time axis (every bucket of the range) when the first group is a date. */
   axis?: { k: string; l: string }[];
   range: RangeInfo;
@@ -655,6 +661,8 @@ function plan(rc: RunContext, q: ReportQuery): Plan {
   };
 }
 
+const CURRENCY_COLUMNS: Record<string, string> = { opportunities: 'o.currency', invoices: 'i.currency', invoice_items: 'i.currency', subscriptions: 's.currency', affiliate_commissions: 'ac.currency' };
+
 /** Builds the statement for one period. Exported for tests (the SQL text never contains user values). */
 export function buildSql(rc: RunContext, q: ReportQuery, range: RangeInfo, opts: { grouped: boolean; limit?: number }): { sql: string; params: Param[] } {
   const p = plan(rc, q);
@@ -663,6 +671,9 @@ export function buildSql(rc: RunContext, q: ReportQuery, range: RangeInfo, opts:
   const need = (j?: string) => j && joins.add(j);
   const selectParams: Param[] = [];
   const whereParams: Param[] = [];
+  const currencyColumn = CURRENCY_COLUMNS[p.src.key];
+  const currencySql = currencyColumn ? (rc.locationCurrencies ? `COALESCE(NULLIF(${currencyColumn}, ''), (SELECT value FROM json_each(?) WHERE key = ${p.src.location}), 'XXX')` : `COALESCE(NULLIF(${currencyColumn}, ''), 'EUR')`) : '';
+  const bindCurrency = (params: Param[]) => { if (rc.locationCurrencies) params.push(JSON.stringify(rc.locationCurrencies)); };
   const dims = opts.grouped ? p.dims : [];
   const select = dims.map((d, i) => {
     need(d.f.join);
@@ -670,12 +681,17 @@ export function buildSql(rc: RunContext, q: ReportQuery, range: RangeInfo, opts:
       selectParams.push(rc.tz);
       return `rpt_bucket(${d.f.sql}, '${d.bucket}', ?) AS d${i}`;
     }
+    if (d.f.key === 'currency' && currencyColumn) { bindCurrency(selectParams); return `${currencySql} AS d${i}`; }
     return `${d.f.sql} AS d${i}`;
   });
   p.measures.forEach((m, i) => {
     need(m.join);
     select.push(`${m.sql} AS m${i}`);
   });
+  if (currencyColumn && p.measures.some((m) => m.format === 'money')) {
+    bindCurrency(selectParams);
+    select.push(`json_group_array(DISTINCT ${currencySql}) AS report_currencies`);
+  }
   const where: string[] = [];
   if (!rc.locations.length) where.push('0');
   else {
@@ -683,6 +699,11 @@ export function buildSql(rc: RunContext, q: ReportQuery, range: RangeInfo, opts:
     whereParams.push(...rc.locations);
   }
   if (p.src.where) where.push(`(${p.src.where})`);
+  if (currencyColumn && rc.currencyFilter && p.measures.some((m) => m.format === 'money')) {
+    where.push(`${currencySql} = ?`);
+    bindCurrency(whereParams);
+    whereParams.push(rc.currencyFilter);
+  }
   const scoped = rc.rowScope?.(p.src);
   if (scoped) {
     where.push(`(${scoped.sql})`);
@@ -701,7 +722,11 @@ export function buildSql(rc: RunContext, q: ReportQuery, range: RangeInfo, opts:
   for (const flt of q.filters) {
     const f = p.fields.get(flt.field)!;
     need(f.join);
-    where.push(`(${filterSql(f, flt, whereParams, rc.tz, now)})`);
+    if (f.key === 'currency' && currencyColumn) {
+      bindCurrency(whereParams);
+      if (['neq', 'not_in', 'not_contains', 'empty', 'not_empty'].includes(flt.op)) bindCurrency(whereParams);
+    }
+    where.push(`(${filterSql(f.key === 'currency' && currencyColumn ? { ...f, sql: currencySql } : f, flt, whereParams, rc.tz, now)})`);
   }
   where.push('rpt_tick() = 1');
   const joinSql = [...joins].map((j) => p.src.joins?.[j]?.sql ?? '').join(' ');
@@ -757,6 +782,14 @@ export function runReport(rc: RunContext, input: any): ReportResult {
   if (previous) {
     prevTotals = run(previous, false)[0] ?? {};
     totals.p = p.measures.map((_, i) => numOrNull(prevTotals![`m${i}`]));
+  }
+
+  const currencies = [...new Set([totalsRow.report_currencies, prevTotals?.report_currencies].flatMap((x) => x ? JSON.parse(String(x)) as string[] : []))].sort();
+  if (!currencies.length && p.measures.some((m) => m.format === 'money') && rc.locations.length === 1 && rc.locationCurrencies?.[rc.locations[0]]) currencies.push(rc.locationCurrencies[rc.locations[0]]);
+  if (!rc.currencyFilter && currencies.length > 1) {
+    const currencyBreakdown = currencies.map((currency) => runReport({ ...rc, currencyFilter: currency }, input));
+    const first = currencyBreakdown[0];
+    return { ...first, currency: undefined, currencyBreakdown, rows: [], totals: { v: first.measures.map(() => null), ...(previous ? { p: first.measures.map(() => null) } : {}) } };
   }
 
   let rows: ResultRow[] = [];
@@ -854,6 +887,7 @@ export function runReport(rc: RunContext, input: any): ReportResult {
 
   return {
     source: { key: p.src.key, label: p.src.label },
+    ...(rc.currencyFilter || currencies[0] ? { currency: rc.currencyFilter || currencies[0] } : {}),
     dims: p.dims.map((d, i) => ({ field: d.f.key, label: d.f.label, type: d.f.type, ...(d.bucket ? { bucket: d.bucket } : {}), values: dimValues[i] ?? [] })),
     measures: p.measures.map((m) => ({ key: m.key, label: m.label, format: m.format })),
     rows,
@@ -878,32 +912,35 @@ export function fieldValues(rc: RunContext, sourceKey: string, fieldKey: string,
   if (!rc.locations.length) return [];
   const loc = `${src.location} IN (${rc.locations.map(() => '?').join(', ')})`;
   const join = f.join ? src.joins?.[f.join]?.sql ?? '' : '';
-  const base = f.type === 'tags' ? `SELECT DISTINCT tg.value AS v FROM ${src.from} ${join}, json_each(CASE WHEN json_valid(${f.sql}) THEN ${f.sql} ELSE '[]' END) tg` : `SELECT DISTINCT ${f.sql} AS v FROM ${src.from} ${join}`;
+  const currencyColumn = fieldKey === 'currency' ? CURRENCY_COLUMNS[src.key] : undefined;
+  const currencySql = currencyColumn && rc.locationCurrencies ? `COALESCE(NULLIF(${currencyColumn}, ''), (SELECT value FROM json_each(?) WHERE key = ${src.location}), 'XXX')` : f.sql;
+  const base = f.type === 'tags' ? `SELECT DISTINCT tg.value AS v FROM ${src.from} ${join}, json_each(CASE WHEN json_valid(${f.sql}) THEN ${f.sql} ELSE '[]' END) tg` : `SELECT DISTINCT ${currencySql} AS v FROM ${src.from} ${join}`;
   const scoped = rc.rowScope?.(src);
   const sql = `${base} WHERE ${loc}${src.where ? ` AND (${src.where})` : ''}${scoped ? ` AND (${scoped.sql})` : ''} AND rpt_tick() = 1 AND v IS NOT NULL AND v != '' LIMIT ?`;
-  const keys = guarded(rc.timeoutMs ?? 8000, () => rc.db.all(sql, ...rc.locations, ...(scoped?.params ?? []), limit), localDayStart(rc.tz, rc.now ?? new Date())).map((r) => String(r.v));
+  const keys = guarded(rc.timeoutMs ?? 8000, () => rc.db.all(sql, ...(currencyColumn && rc.locationCurrencies ? [JSON.stringify(rc.locationCurrencies)] : []), ...rc.locations, ...(scoped?.params ?? []), limit), localDayStart(rc.tz, rc.now ?? new Date())).map((r) => String(r.v));
   const labels = f.lookup ? f.lookup(rc.db, keys) : new Map();
   return keys.map((value) => ({ value, label: labels.get(value)?.label ?? value })).sort((a, b) => a.label.localeCompare(b.label, 'de'));
 }
 
 // --- output -------------------------------------------------------------------------------------
 
-const nf = (digits: number) => new Intl.NumberFormat('de-DE', { maximumFractionDigits: digits, minimumFractionDigits: 0 });
+const nf = (digits: number, locale = 'de-DE') => new Intl.NumberFormat(locale, { maximumFractionDigits: digits, minimumFractionDigits: 0 });
 
 /** de-DE display of a measure value. */
-export function formatValue(v: number | null | undefined, format: Format): string {
+export function formatValue(v: number | null | undefined, format: Format, currency = 'EUR', locale = 'de-DE'): string {
   if (v === null || v === undefined || Number.isNaN(v)) return '–';
   switch (format) {
     case 'money':
-      return new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: Math.abs(v) >= 1000 ? 0 : 2 }).format(v);
+      if (currency === 'XXX') return `${nf(2, locale).format(v)} XXX`;
+      try { return new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: Math.abs(v) >= 1000 ? 0 : 2 }).format(v); } catch { return `${nf(2, locale).format(v)} ${currency}`; }
     case 'percent':
-      return `${nf(1).format(v)} %`;
+      return `${nf(1, locale).format(v)} %`;
     case 'days':
-      return `${nf(1).format(v)} Tage`;
+      return `${nf(1, locale).format(v)} ${locale === 'en-US' ? 'days' : 'Tage'}`;
     case 'minutes':
-      return `${nf(1).format(v)} Min.`;
+      return `${nf(1, locale).format(v)} Min.`;
     default:
-      return nf(Number.isInteger(v) ? 0 : 2).format(v);
+      return nf(Number.isInteger(v) ? 0 : 2, locale).format(v);
   }
 }
 
@@ -923,10 +960,14 @@ const csvCell = (raw: string) => {
 const csvNum = (v: number | null) => (v === null || v === undefined ? '' : String(Math.round(v * 100) / 100).replace('.', ','));
 
 /** CSV for Excel (semicolon, decimal comma, BOM). */
-export function toCsv(r: ReportResult): string {
-  const head = [...r.dims.map((d) => d.label), ...r.measures.map((m) => m.label), ...(r.previous ? r.measures.map((m) => `${m.label} (Vorperiode)`) : [])];
+export function toCsv(r: ReportResult, includeCurrency = false): string {
+  const slices = r.currencyBreakdown ?? [r];
+  const withCurrency = !!r.currencyBreakdown || (includeCurrency && !!r.currency);
+  const head = [...(withCurrency ? ['Currency'] : []), ...r.dims.map((d) => d.label), ...r.measures.map((m) => m.label), ...(r.previous ? r.measures.map((m) => `${m.label} (Vorperiode)`) : [])];
   const lines = [head.map(csvCell).join(';')];
-  const rows = r.dims.length ? r.rows : [{ k: [], l: [], v: r.totals.v, p: r.totals.p }];
-  for (const row of rows) lines.push([...row.l.map(csvCell), ...row.v.map(csvNum), ...(r.previous ? (row.p ?? []).map(csvNum) : [])].join(';'));
+  for (const slice of slices) {
+    const rows = slice.dims.length ? slice.rows : [{ k: [], l: [], v: slice.totals.v, p: slice.totals.p }];
+    for (const row of rows) lines.push([...(withCurrency ? [csvCell(slice.currency ?? '')] : []), ...row.l.map(csvCell), ...row.v.map(csvNum), ...(slice.previous ? (row.p ?? []).map(csvNum) : [])].join(';'));
+  }
   return `﻿${lines.join('\r\n')}\r\n`;
 }

@@ -1,3 +1,4 @@
+import { currencySymbol } from '../i18n/currency';
 import { useState } from 'react';
 import { api, dt } from '../api';
 import { Badge, Check, Empty, Field, Input, Select, Spinner, act, confirmAsk, useLoad } from '../ui';
@@ -8,10 +9,10 @@ import { intlLocale, useT } from '../i18n';
 /** Regeln: "pause when the cost per lead is above X" – checked every 30 minutes; a rule can only pause or notify. */
 
 const METRICS: [string, string, string][] = [
-  ['cpl', 'Kosten pro Lead', '€'],
-  ['cpc', 'Kosten pro Klick', '€'],
+  ['cpl', 'Kosten pro Lead', 'money'],
+  ['cpc', 'Kosten pro Klick', 'money'],
   ['ctr', 'Klickrate (CTR)', '%'],
-  ['spend', 'Ausgaben', '€'],
+  ['spend', 'Ausgaben', 'money'],
   ['leads', 'Leads', 'Stück'],
 ];
 
@@ -148,7 +149,8 @@ function RuleModal({ rule, onClose, onDone }: { rule: any; onClose: () => void; 
     enabled: rule.enabled !== false,
   });
   const set = (k: keyof typeof f, v: any) => setF({ ...f, [k]: v });
-  const unit = METRICS.find((m) => m[0] === f.metric)![2];
+  const metricUnit = METRICS.find((m) => m[0] === f.metric)![2];
+  const unit = metricUnit === 'money' ? currencySymbol() : metricUnit;
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);

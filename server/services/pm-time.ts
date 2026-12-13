@@ -1,6 +1,7 @@
+import { locationCurrency, locationMoney } from './location-money.js';
 import type { App } from '../core/app.js';
 import { HttpError, bad, notFound, str } from '../core/http.js';
-import { centsToMoney, id as newId, now } from '../core/util.js';
+import { id as newId, now } from '../core/util.js';
 import { createInvoice } from '../modules/payments.js';
 import { invoiceLabel } from './invoice-model.js';
 import {
@@ -778,7 +779,7 @@ export function invoiceFromTime(app: App, locationId: string, b: BillingInput, a
     const days = [...l.days].sort();
     return {
       name: l.name.slice(0, 300),
-      description: `${days.length > 1 ? `${stamp(days[0])} – ${stamp(days[days.length - 1])}` : stamp(days[0])} · ${hours2(l.seconds).toLocaleString('de-DE')} Std. à ${centsToMoney(l.rate, 'EUR')}`,
+      description: `${days.length > 1 ? `${stamp(days[0])} – ${stamp(days[days.length - 1])}` : stamp(days[0])} · ${hours2(l.seconds).toLocaleString('de-DE')} Std. à ${locationMoney(app, locationId, l.rate)}`,
       // four decimals (what an invoice line takes): 20 minutes are 0,3333 h – rounded to 0,33 h every such line lost 18 seconds of pay
       qty: Math.round((l.seconds / 3600) * 10000) / 10000,
       price_cents: l.rate,
@@ -789,7 +790,7 @@ export function invoiceFromTime(app: App, locationId: string, b: BillingInput, a
   if (!items.some((i) => i.price_cents > 0)) throw bad('Es ist kein Stundensatz hinterlegt (Projekt, Person oder Standard) – bitte zuerst einen Satz festlegen');
   const range = [b.from, b.to].filter(Boolean).map((d) => stamp(String(d)));
   const title = str(b.title, 'Titel', { max: 300 }) || `${project?.name ?? 'Leistungen'}${range.length ? ` (${range.join(' – ')})` : ''}`;
-  const invoice = createInvoice(app, locationId, { contact_id: contactId, title, items, notes: str(b.notes, 'Hinweise', { max: 5000 }), currency: 'EUR' });
+  const invoice = createInvoice(app, locationId, { contact_id: contactId, title, items, notes: str(b.notes, 'Hinweise', { max: 5000 }), currency: locationCurrency(app, locationId) });
   const t = now();
   try {
     app.db.tx(() => {

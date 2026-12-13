@@ -124,7 +124,7 @@ export type View = { title?: string } & (
   | { kind: 'report'; viz: string; result: any; url?: string }
   | { kind: 'list'; rows: ListRow[]; total?: number; empty?: string; url?: string }
   | { kind: 'table'; columns: { key: string; label: string; align?: 'right' }[]; rows: Record<string, string | number | null>[]; total?: number; empty?: string; url?: string }
-  | { kind: 'kanban'; columns: { id: string; title: string; count: number; sum?: number; cards: { id: string; title: string; subtitle?: string; meta?: string; url?: string }[] }[]; url?: string; empty?: string }
+  | { kind: 'kanban'; columns: { id: string; title: string; count: number; sum?: number; sums_by_currency?: { currency: string; value: number }[]; cards: { id: string; title: string; subtitle?: string; meta?: string; url?: string }[] }[]; url?: string; empty?: string }
   | { kind: 'agenda'; days: { date: string; label: string; items: { id: string; time: string; title: string; subtitle?: string; url?: string; tone?: Tone }[] }[]; empty?: string; url?: string }
   | { kind: 'markdown'; text: string; url?: string }
   | { kind: 'embed'; url: string }

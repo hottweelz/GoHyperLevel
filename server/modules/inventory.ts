@@ -2,7 +2,7 @@ import type { App, Module } from '../core/app.js';
 import { bad, clampLimit, notFound, num, str, type Ctx } from '../core/http.js';
 import { addDaysYmd, zonedToUtc } from '../core/time.js';
 import { id, now } from '../core/util.js';
-import { centsToMoney } from '../core/util.js';
+import { locationEnglish, locationMoney } from '../services/location-money.js';
 import { q3, semicolonCsv, moneyDe, today } from '../services/bo-common.js';
 import { sendToContact } from '../services/messaging.js';
 import {
@@ -558,9 +558,9 @@ export const inventoryModule: Module = {
       if (!o.contact_email) throw bad('Der Lieferant hat keine E-Mail-Adresse');
       if (o.status === 'cancelled' || o.status === 'received') throw bad('Diese Bestellung ist abgeschlossen');
       const loc = app.location(ctx.locationId)!;
-      const list = o.lines.map((l: any, i: number) => `${i + 1}. ${l.sku} – ${l.name}: ${q3(l.qty)} ${l.unit}${l.unit_cost_cents ? ` à ${centsToMoney(l.unit_cost_cents, 'EUR')}` : ''}`).join('\n');
-      const body = str(ctx.body?.body, 'Text', { max: 5000 }) || `Guten Tag,\n\nwir bestellen bei Ihnen (Bestellung ${o.number}):\n\n${list}\n${o.expected_at ? `\nGewünschter Liefertermin: ${o.expected_at}\n` : ''}${o.notes ? `\n${o.notes}\n` : ''}\nBitte bestätigen Sie die Bestellung kurz.\n\nViele Grüße\n${loc.name}`;
-      const m = await sendToContact(app, ctx.locationId, { contactId: o.contact_id, channel: 'email', subject: str(ctx.body?.subject, 'Betreff', { max: 200 }) || `Bestellung ${o.number} von ${loc.name}`, body, source: 'Bestellung', ignoreDnd: true, userId: userId(ctx) ?? undefined });
+      const list = o.lines.map((l: any, i: number) => `${i + 1}. ${l.sku} – ${l.name}: ${q3(l.qty)} ${l.unit}${l.unit_cost_cents ? ` à ${locationMoney(app, ctx.locationId, l.unit_cost_cents)}` : ''}`).join('\n');
+      const body = str(ctx.body?.body, 'Text', { max: 5000 }) || (locationEnglish(app, ctx.locationId) ? `Hello,\n\nWe would like to place order ${o.number}:\n\n${list}\n${o.expected_at ? `\nRequested delivery date: ${o.expected_at}\n` : ''}${o.notes ? `\n${o.notes}\n` : ''}\nPlease confirm this order.\n\nBest regards,\n${loc.name}` : `Guten Tag,\n\nwir bestellen bei Ihnen (Bestellung ${o.number}):\n\n${list}\n${o.expected_at ? `\nGewünschter Liefertermin: ${o.expected_at}\n` : ''}${o.notes ? `\n${o.notes}\n` : ''}\nBitte bestätigen Sie die Bestellung kurz.\n\nViele Grüße\n${loc.name}`);
+      const m = await sendToContact(app, ctx.locationId, { contactId: o.contact_id, channel: 'email', subject: str(ctx.body?.subject, 'Betreff', { max: 200 }) || (locationEnglish(app, ctx.locationId) ? `Order ${o.number} from ${loc.name}` : `Bestellung ${o.number} von ${loc.name}`), body, source: 'Bestellung', ignoreDnd: true, userId: userId(ctx) ?? undefined });
       if (m.status === 'failed') throw bad(m.error);
       if (o.status === 'draft') db.run(`UPDATE inv_orders SET status = 'ordered', ordered_at = ?, updated_at = ? WHERE id = ?`, now(), now(), o.id);
       return orderOut(ctx.locationId, o.id);

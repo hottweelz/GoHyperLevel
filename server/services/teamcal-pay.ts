@@ -1,3 +1,4 @@
+import { locationEnglish, locationMoney } from './location-money.js';
 import type { App } from '../core/app.js';
 import { parseJson } from '../core/db.js';
 import { HttpError } from '../core/http.js';
@@ -90,9 +91,10 @@ export async function startHold(
   app.db.insert('teamcal_holds', hold);
   const base = app.baseUrl();
   const title = cfg.payment.title || cal.name;
-  const when = `${formatInTz(hold.start_at, cal.timezone)} (${cal.timezone})`;
+  const en = locationEnglish(app, hold.location_id);
+  const when = `${en ? new Date(hold.start_at).toLocaleString('en-US', { timeZone: cal.timezone, dateStyle: 'full', timeStyle: 'short' }) : formatInTz(hold.start_at, cal.timezone)} (${cal.timezone})`;
   const label = hold.mode === 'deposit' ? `Anzahlung: ${title}` : title;
-  const description = [when, hold.mode === 'deposit' ? `Restbetrag ${centsToMoney(hold.amount_cents - hold.due_cents, hold.currency)} wird vor Ort bezahlt.` : ''].filter(Boolean).join(' · ');
+  const description = [when, hold.mode === 'deposit' ? (en ? `Remaining balance ${locationMoney(app, hold.location_id, hold.amount_cents - hold.due_cents, hold.currency)} is due on site.` : `Restbetrag ${centsToMoney(hold.amount_cents - hold.due_cents, hold.currency)} wird vor Ort bezahlt.`) : ''].filter(Boolean).join(' · ');
   if (viaRegistry) {
     try {
       const s = registry.start({

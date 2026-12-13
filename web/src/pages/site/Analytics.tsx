@@ -4,10 +4,12 @@ import { Badge, Empty, Spinner, Stat, useLoad } from '../../ui';
 import './site.css';
 import { getLocale, intlLocale, useT } from '../../i18n';
 import { SOURCE_LOCALE } from '../../i18n/registry';
+import { locationCurrency } from '../../i18n/currency';
 import { SortableGrid } from '../../sortable/Sortable';
 
 // Numbers in the UI language (German as before: "12,5 %", English "12.5%").
-const eur = (c: number) => new Intl.NumberFormat(intlLocale(), { style: 'currency', currency: 'EUR', maximumFractionDigits: 2 }).format(c / 100);
+const money = (c: number, currency: string) => new Intl.NumberFormat(intlLocale(), { style: 'currency', currency, maximumFractionDigits: 2 }).format(c / 100);
+const breakdown = (values: Record<string, number> | undefined, fallback: number, currency: string) => Object.entries(values ?? {}).map(([code, cents]) => money(Number(cents), code)).join(' · ') || money(fallback, currency);
 const pct = (v: number, d = 1) => (getLocale() === SOURCE_LOCALE ? `${(v * 100).toFixed(d).replace('.', ',')} %` : `${(v * 100).toFixed(d)}%`);
 const num = (n: number) => new Intl.NumberFormat(intlLocale()).format(n);
 const secs = (s: number) => (s >= 90 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)} s` : `${Math.round(s)} s`);
@@ -51,7 +53,7 @@ export function AnalyticsTab({ funnel }: { funnel: any }) {
         <Stat label={t('Besucher')} value={num(d.totals.visitors)} sub={t.plural(d.totals.views, { other: '{n} Aufrufe' }, { n: num(d.totals.views) })} />
         <Stat label={t('Conversions')} value={num(d.totals.conversions)} sub={t('{pct} der Besucher', { pct: pct(d.totals.conv_rate) })} />
         <Stat label={t('Erreichen den letzten Schritt')} value={d.steps.length > 1 ? pct(d.totals.reach_last) : '–'} sub={d.steps.length > 1 ? t('von der ersten Seite') : t('nur eine Seite')} />
-        <Stat label={t('Umsatz (Käufe auf den Seiten)')} value={eur(d.totals.revenue_cents)} sub={d.attribution ? t('Attribution: {amount} (letzter Kontakt)', { amount: eur(d.attribution.last.revenue_cents) }) : undefined} />
+        <Stat label={t('Umsatz (Käufe auf den Seiten)')} value={breakdown(d.totals.revenue_by_currency, d.totals.revenue_cents, d.currency || locationCurrency())} sub={d.attribution ? t('Attribution: {amount} (letzter Kontakt)', { amount: breakdown(d.attribution.last.revenue_by_currency, d.attribution.last.revenue_cents, d.currency || locationCurrency()) }) : undefined} />
       </SortableGrid>
 
       {none ? (
@@ -87,7 +89,7 @@ export function AnalyticsTab({ funnel }: { funnel: any }) {
                       {s.avg_scroll > 0 && <span>{t('Ø {n} % gescrollt', { n: Math.round(s.avg_scroll) })}</span>}
                       {(['form', 'booking', 'purchase'] as const).map((k) => s.conversions[k] > 0 && <span key={k}>{t(KIND[k])}: <b>{s.conversions[k]}</b></span>)}
                       {s.conversions.total > 0 && <Badge tone="green">{pct(s.conv_rate)} {t('Conversion')}</Badge>}
-                      {s.revenue_cents > 0 && <Badge tone="purple">{eur(s.revenue_cents)}</Badge>}
+                      {Object.keys(s.revenue_by_currency ?? {}).length > 0 && <Badge tone="purple">{breakdown(s.revenue_by_currency, s.revenue_cents, d.currency || locationCurrency())}</Badge>}
                     </div>
                     {s.ab && (
                       <details className="an-ab">
@@ -192,7 +194,7 @@ export function AnalyticsTab({ funnel }: { funnel: any }) {
                   <td>{d.attribution[m].leads}</td>
                   <td>{d.attribution[m].customers}</td>
                   <td>{d.attribution[m].deals_won}</td>
-                  <td>{eur(d.attribution[m].revenue_cents)}</td>
+                  <td>{breakdown(d.attribution[m].revenue_by_currency, d.attribution[m].revenue_cents, d.currency || locationCurrency())}</td>
                 </tr>
               ))}
             </tbody>

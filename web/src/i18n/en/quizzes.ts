@@ -2,6 +2,8 @@ import type { Catalog } from '../registry';
 
 /** English – pages/Quizzes.tsx, pages/Certificates.tsx, pages/QuizReviews.tsx, pages/Surveys.tsx. */
 export default {
+  'Zufriedenheit (CSAT)': 'Satisfaction (CSAT)',
+  'Weiterempfehlung (NPS)': 'Recommendations (NPS)',
   'Eine richtige Antwort': 'One correct answer',
   'Mehrere richtige Antworten': 'Several correct answers',
   'Wahr oder falsch': 'True or false',
@@ -104,7 +106,7 @@ export default {
   'Aussteller (Firma)': 'Issuer (company)',
   'Unterschrift: Name': 'Signature: name',
   'Unterschrift: Funktion': 'Signature: role',
-  'Akzentfarbe': 'Accent colour',
+  'Akzentfarbe': 'Accent color',
   'Format': 'Format',
   'Querformat': 'Landscape',
   'Hochformat': 'Portrait',

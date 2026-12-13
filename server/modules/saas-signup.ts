@@ -1,3 +1,4 @@
+import { locationEnglish } from '../services/location-money.js';
 import { SESSION_COOKIE, type LocationRow, type Module } from '../core/app.js';
 import { HttpError, bad, html, notFound, redirect, type Ctx } from '../core/http.js';
 import { publicPage } from '../core/page.js';
@@ -38,11 +39,11 @@ function throttled(key: string, max: number, windowMs = 60 * 60_000): boolean {
   return list.length > max;
 }
 
-const euro = (cents: number, currency: string) => {
-  const s = new Intl.NumberFormat('de-DE', { style: 'currency', currency, minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 }).format(cents / 100);
+const euro = (cents: number, currency: string, en = false) => {
+  const s = new Intl.NumberFormat(en ? 'en-US' : 'de-DE', { style: 'currency', currency, minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 }).format(cents / 100);
   return s;
 };
-const n = (v: number) => v.toLocaleString('de-DE');
+const n = (v: number, en = false) => v.toLocaleString(en ? 'en-US' : 'de-DE');
 
 const SIGNUP_CSS = `<style>
 .saas { max-width: 1040px; margin: 0 auto; padding: 36px 16px 56px; }
@@ -91,13 +92,15 @@ const SIGNUP_CSS = `<style>
 </style>`;
 
 /** "1.000 Kontakte", "E-Mails pro Monat: unbegrenzt" … – funnels/courses only when the plan has that area. */
-function limitLines(p: Plan): string[] {
+function limitLines(p: Plan, en = false): string[] {
+  const labels: Record<LimitKey, string> = { contacts: 'Contacts', users: 'Users', emails: 'Emails per month', sms: 'SMS per month', ai: 'AI calls per month', funnels: 'Funnels & websites', courses: 'Courses' };
   const order: LimitKey[] = ['contacts', 'users', 'emails', 'sms', 'ai', 'funnels', 'courses'];
   return order
     .filter((k) => (k === 'funnels' || k === 'courses' ? p.features.includes(k) : true))
     .map((k) => {
       const l = limitOf(p, k);
-      return l === null ? `${LIMITS[k]}: unbegrenzt` : `${n(l)} ${LIMITS[k]}`;
+      const label = en ? labels[k] : LIMITS[k];
+      return l === null ? `${label}: ${en ? 'unlimited' : 'unbegrenzt'}` : `${n(l, en)} ${label}`;
     });
 }
 
@@ -124,6 +127,9 @@ export const saasSignupModule: Module = {
   ],
   register(app) {
     const { db, router } = app;
+    // The agency selects the location that sends its signup mail. It supplies the public signup locale.
+    const signupEnglish = () => { const locationId = saasSettings(app).mail_location_id; return !!locationId && locationEnglish(app, locationId); };
+    const tr = (de: string, en: string) => signupEnglish() ? en : de;
     const mailer = (loc: LocationRow, mail: OutMail): Promise<{ status: string }> => (app.services.saasMailer ?? deliverEmail)(loc, mail);
 
     const brandColor = () => {
@@ -133,7 +139,7 @@ export const saasSignupModule: Module = {
     const page = (title: string, body: string, opts: { status?: number; head?: string } = {}) => {
       const b = getBranding(app);
       const bar = `<div class="brandbar">${b.logo_url ? `<img src="${escapeHtml(b.logo_url)}" alt="${escapeHtml(b.name)}">` : `<span class="dot">${escapeHtml(b.name.slice(0, 1).toUpperCase())}</span> ${escapeHtml(b.name)}`}</div>`;
-      return html(publicPage({ title: `${title} – ${b.name}`, body: `<div class="saas">${bar}${body}</div>`, color: brandColor(), head: SIGNUP_CSS + (opts.head ?? '') }), opts.status ?? 200);
+      return html(publicPage({ title: `${title} – ${b.name}`, body: `<div class="saas">${bar}${body}</div>`, color: brandColor(), lang: signupEnglish() ? 'en' : 'de', head: SIGNUP_CSS + (opts.head ?? '') }), opts.status ?? 200);
     };
     const message = (title: string, text: string, opts: { status?: number; head?: string; action?: [string, string] } = {}) =>
       page(title, `<div class="card" style="max-width:620px"><h1 style="font-size:26px">${escapeHtml(title)}</h1><p class="lead" style="font-size:16px">${escapeHtml(text)}</p>${opts.action ? `<p><a class="btn" href="${escapeHtml(opts.action[0])}">${escapeHtml(opts.action[1])}</a></p>` : ''}</div>`, opts);
@@ -156,12 +162,15 @@ export const saasSignupModule: Module = {
       const b = getBranding(app);
       const sender = (s.mail_location_id && app.location(s.mail_location_id)) || app.location(r.loc.id);
       if (!sender) return;
+      const en = signupEnglish() || locationEnglish(app, r.loc.id);
       const link = r.isNew ? createInvite(r.user.id, r.loc.id) : `${app.baseUrl()}/app`;
-      const text = r.isNew
+      const text = en ? (r.isNew
+        ? `Hello ${r.user.name || ''},\n\nYour account “${r.loc.name}” at ${b.name} is ready (plan “${r.plan.name}”).\n\nSet your password here. This link is valid for ${INVITE_DAYS} days:\n${link}\n\nThen sign in at ${app.baseUrl()}/app with ${r.user.email}.\n${b.support_email ? `\nQuestions? ${b.support_email}\n` : ''}\nBest,\n${b.name}`
+        : `Hello ${r.user.name || ''},\n\nYour new account “${r.loc.name}” at ${b.name} is ready (plan “${r.plan.name}”). Sign in at ${link}.\n\nBest,\n${b.name}`) : r.isNew
         ? `Hallo ${r.user.name || ''},\n\ndein Konto „${r.loc.name}“ bei ${b.name} ist bereit (Tarif „${r.plan.name}“).\n\nLege hier dein Passwort fest – der Link ist ${INVITE_DAYS} Tage gültig:\n${link}\n\nDanach meldest du dich unter ${app.baseUrl()}/app mit ${r.user.email} an.\n${b.support_email ? `\nFragen? ${b.support_email}\n` : ''}\nViele Grüße\n${b.name}`
         : `Hallo ${r.user.name || ''},\n\ndein neues Konto „${r.loc.name}“ bei ${b.name} ist bereit (Tarif „${r.plan.name}“). Du findest es nach dem Login unter ${link}.\n\nViele Grüße\n${b.name}`;
       // The agency's own wording, if set (modules/system-mails.ts).
-      const builtIn = { subject: r.isNew ? `Willkommen bei ${b.name} – lege dein Passwort fest` : `Dein neues Konto bei ${b.name}`, text };
+      const builtIn = { subject: en ? (r.isNew ? `Welcome to ${b.name} – set your password` : `Your new account at ${b.name}`) : (r.isNew ? `Willkommen bei ${b.name} – lege dein Passwort fest` : `Dein neues Konto bei ${b.name}`), text };
       const m = app.services.systemMail?.(r.isNew ? 'saas_welcome' : 'saas_new_account', builtIn, { brand: b, link, user: r.user, location: r.loc, plan: r.plan, days: INVITE_DAYS, app_url: `${app.baseUrl()}/app` }) ?? builtIn;
       const htmlBody = `<!doctype html><html><body style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#1f2937">${escapeHtml(m.text)
         .replace(/\n/g, '<br>')
@@ -241,9 +250,10 @@ export const saasSignupModule: Module = {
     function signupPage(ctx: Ctx, opts: { error?: string; values?: Record<string, string>; status?: number } = {}) {
       const s = saasSettings(app);
       const b = getBranding(app);
+      const en = signupEnglish();
       const want = String(opts.values?.plan ?? ctx.query.get('plan') ?? '');
       const plans = signupPlans(want);
-      if (!s.signup_enabled || !plans.length) return message('Anmeldung geschlossen', 'Neue Konten können gerade nicht online angelegt werden. Bitte melde dich direkt bei uns.', { status: 404, action: b.support_email ? [`mailto:${b.support_email}`, 'Kontakt aufnehmen'] : undefined });
+      if (!s.signup_enabled || !plans.length) return message(tr('Anmeldung geschlossen', 'Signups are closed'), tr('Neue Konten können gerade nicht online angelegt werden. Bitte melde dich direkt bei uns.', 'New accounts cannot be created online right now. Please contact us.'), { status: 404, action: b.support_email ? [`mailto:${b.support_email}`, tr('Kontakt aufnehmen', 'Contact us')] : undefined });
       const v = opts.values ?? {};
       const chosen = plans.find((p) => p.id === want) ?? plans[0];
       const anyYear = plans.some((p) => p.price_year_cents > 0 && p.price_month_cents > 0);
@@ -253,49 +263,50 @@ export const saasSignupModule: Module = {
         .map((p) => {
           const ints = intervalsOf(p);
           const free = isFree(p);
-          const m = p.price_month_cents ? `${euro(p.price_month_cents, p.currency)}<small> / Monat</small>` : free ? 'Kostenlos' : '';
-          const y = p.price_year_cents ? `${euro(p.price_year_cents, p.currency)}<small> / Jahr</small>` : free ? 'Kostenlos' : '';
-          const monthBlock = m ? `<div class="price">${m}</div><div class="alt">${p.price_year_cents ? `oder ${euro(p.price_year_cents, p.currency)} pro Jahr` : ''}</div>` : `<div class="price">${y}</div><div class="alt">nur jährlich</div>`;
-          const yearBlock = y ? `<div class="price">${y}</div><div class="alt">${p.price_month_cents ? `entspricht ${euro(Math.round(p.price_year_cents / 12), p.currency)} pro Monat` : ''}</div>` : `<div class="price">${m}</div><div class="alt">nur monatlich</div>`;
-          const areas = (Object.keys(PERMISSIONS) as (keyof typeof PERMISSIONS)[]).filter((k) => p.features.includes(k) && k !== 'settings').map((k) => `<span>${escapeHtml(PERMISSIONS[k])}</span>`);
+          const m = p.price_month_cents ? `${euro(p.price_month_cents, p.currency, en)}<small> / ${en ? 'month' : 'Monat'}</small>` : free ? (en ? 'Free' : 'Kostenlos') : '';
+          const y = p.price_year_cents ? `${euro(p.price_year_cents, p.currency, en)}<small> / ${en ? 'year' : 'Jahr'}</small>` : free ? (en ? 'Free' : 'Kostenlos') : '';
+          const monthBlock = m ? `<div class="price">${m}</div><div class="alt">${p.price_year_cents ? `${en ? 'or' : 'oder'} ${euro(p.price_year_cents, p.currency, en)} ${en ? 'per year' : 'pro Jahr'}` : ''}</div>` : `<div class="price">${y}</div><div class="alt">${en ? 'yearly only' : 'nur jährlich'}</div>`;
+          const yearBlock = y ? `<div class="price">${y}</div><div class="alt">${p.price_month_cents ? `${en ? 'equivalent to' : 'entspricht'} ${euro(Math.round(p.price_year_cents / 12), p.currency, en)} ${en ? 'per month' : 'pro Monat'}` : ''}</div>` : `<div class="price">${m}</div><div class="alt">${en ? 'monthly only' : 'nur monatlich'}</div>`;
+          const englishAreas: Partial<Record<keyof typeof PERMISSIONS, string>> = { conversations: 'Conversations', calendars: 'Calendars', contacts: 'Contacts', tasks: 'Tasks & projects', campaigns: 'Campaigns & templates', workflows: 'Automations', courses: 'Courses & memberships', forms: 'Forms', payments: 'Invoices & products', reviews: 'Reviews', helpdesk: 'Service', accounting: 'Accounting', inventory: 'Inventory & purchasing', personal: 'Staff', wiki: 'Wiki & documents', teamchat: 'Team chat', office: 'Office' };
+          const areas = (Object.keys(PERMISSIONS) as (keyof typeof PERMISSIONS)[]).filter((k) => p.features.includes(k) && k !== 'settings').map((k) => `<span>${escapeHtml(en ? (englishAreas[k] ?? PERMISSIONS[k]) : PERMISSIONS[k])}</span>`);
           return `<label class="plan"><input type="radio" name="plan" value="${escapeHtml(p.id)}" ${p.id === chosen.id ? 'checked' : ''} data-intervals="${ints.join(',')}">
   <div class="plan-body">
     <div class="plan-name">${escapeHtml(p.name)} <span class="pick"></span></div>
     <div class="p-month">${monthBlock}</div><div class="p-year">${yearBlock}</div>
-    ${p.trial_days && !free ? `<div class="trial">${p.trial_days} Tage kostenlos testen</div>` : ''}
+    ${p.trial_days && !free ? `<div class="trial">${p.trial_days} ${en ? 'days free trial' : 'Tage kostenlos testen'}</div>` : ''}
     ${p.description ? `<p class="desc">${escapeHtml(p.description)}</p>` : ''}
-    <ul class="limits">${limitLines(p).map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>
+    <ul class="limits">${limitLines(p, en).map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>
     ${areas.length ? `<div class="areas">${areas.join('')}</div>` : ''}
   </div></label>`;
         })
         .join('');
       const field = (name: string, label: string, type = 'text', extra = '') =>
         `<label for="f-${name}">${label}</label><input id="f-${name}" name="${name}" type="${type}" value="${escapeHtml(v[name] ?? '')}" ${extra}>`;
-      const body = `<h1>${escapeHtml(s.signup_title || `${b.name} jetzt starten`)}</h1>
-<p class="lead">${escapeHtml(s.signup_text || 'Wähle deinen Tarif, lege dein Konto an und leg direkt los – in zwei Minuten.')}</p>
+      const body = `<h1>${escapeHtml(s.signup_title || (en ? `Get started with ${b.name}` : `${b.name} jetzt starten`))}</h1>
+<p class="lead">${escapeHtml(s.signup_text || (en ? 'Choose your plan, create your account, and get started in two minutes.' : 'Wähle deinen Tarif, lege dein Konto an und leg direkt los – in zwei Minuten.'))}</p>
 ${opts.error ? `<div class="error" role="alert">${escapeHtml(opts.error)}</div>` : ''}
 <form method="post" action="/signup">
-  ${anyYear ? `<div class="interval" role="radiogroup" aria-label="Abrechnung"><label><input type="radio" name="interval" value="month" ${interval === 'month' ? 'checked' : ''}> Monatlich</label><label><input type="radio" name="interval" value="year" ${interval === 'year' ? 'checked' : ''}> Jährlich ${maxSave > 0 ? `<span class="save">bis ${maxSave} % sparen</span>` : ''}</label></div>` : `<input type="hidden" name="interval" value="${plans.every((p) => !p.price_month_cents && p.price_year_cents) ? 'year' : 'month'}">`}
+  ${anyYear ? `<div class="interval" role="radiogroup" aria-label="${en ? 'Billing' : 'Abrechnung'}"><label><input type="radio" name="interval" value="month" ${interval === 'month' ? 'checked' : ''}> ${en ? 'Monthly' : 'Monatlich'}</label><label><input type="radio" name="interval" value="year" ${interval === 'year' ? 'checked' : ''}> ${en ? 'Yearly' : 'Jährlich'} ${maxSave > 0 ? `<span class="save">${en ? `save up to ${maxSave}%` : `bis ${maxSave} % sparen`}</span>` : ''}</label></div>` : `<input type="hidden" name="interval" value="${plans.every((p) => !p.price_month_cents && p.price_year_cents) ? 'year' : 'month'}">`}
   <div class="plans">${cards}</div>
   <div class="account">
     <div class="card">
-      <h2>Dein Konto</h2>
-      ${field('company', 'Firmenname', 'text', 'required maxlength="120" autocomplete="organization"')}
-      <div class="row"><div>${field('name', 'Dein Name', 'text', 'maxlength="120" autocomplete="name"')}</div><div>${field('phone', 'Telefon (optional)', 'tel', 'maxlength="40" autocomplete="tel"')}</div></div>
-      ${field('email', 'E-Mail (dein Login)', 'email', 'required maxlength="200" autocomplete="email"')}
+      <h2>${en ? 'Your account' : 'Dein Konto'}</h2>
+      ${field('company', en ? 'Company name' : 'Firmenname', 'text', 'required maxlength="120" autocomplete="organization"')}
+      <div class="row"><div>${field('name', en ? 'Your name' : 'Dein Name', 'text', 'maxlength="120" autocomplete="name"')}</div><div>${field('phone', en ? 'Phone (optional)' : 'Telefon (optional)', 'tel', 'maxlength="40" autocomplete="tel"')}</div></div>
+      ${field('email', en ? 'Email (your login)' : 'E-Mail (dein Login)', 'email', 'required maxlength="200" autocomplete="email"')}
       <div class="hp" aria-hidden="true"><label for="f-website">Website</label><input id="f-website" name="website" tabindex="-1" autocomplete="off"></div>
-      ${s.terms_url ? `<label class="check"><input type="checkbox" name="terms" value="1" required ${v.terms ? 'checked' : ''}> <span>Ich akzeptiere die <a href="${escapeHtml(s.terms_url)}" target="_blank" rel="noopener">AGB</a>.</span></label>` : ''}
-      <button type="submit">Konto anlegen</button>
-      <p class="muted small" style="text-align:center;margin-bottom:0">Bezahlung sicher über Stripe (Karte, SEPA, Apple Pay …). Jederzeit kündbar.</p>
+      ${s.terms_url ? `<label class="check"><input type="checkbox" name="terms" value="1" required ${v.terms ? 'checked' : ''}> <span>${en ? 'I accept the ' : 'Ich akzeptiere die '}<a href="${escapeHtml(s.terms_url)}" target="_blank" rel="noopener">${en ? 'terms' : 'AGB'}</a>.</span></label>` : ''}
+      <button type="submit">${en ? 'Create account' : 'Konto anlegen'}</button>
+      <p class="muted small" style="text-align:center;margin-bottom:0">${en ? 'Secure payment through Stripe. Cancel at any time.' : 'Bezahlung sicher über Stripe (Karte, SEPA, Apple Pay …). Jederzeit kündbar.'}</p>
     </div>
     <div class="side">
-      <h3>So geht's weiter</h3>
-      <ul><li>Tarif wählen und Konto anlegen</li><li>Bei Stripe bezahlen – ${plans.some((p) => p.trial_days) ? 'in der Testphase wird noch nichts abgebucht' : 'Karte oder SEPA'}</li><li>Passwort festlegen – du landest direkt in deinem Konto</li></ul>
-      <p style="margin-top:14px">Schon Kunde? <a href="/app">Zum Login</a>${b.support_email ? ` · Fragen: <a href="mailto:${escapeHtml(b.support_email)}">${escapeHtml(b.support_email)}</a>` : ''}</p>
+      <h3>${en ? "What happens next" : "So geht's weiter"}</h3>
+      <ul><li>${en ? 'Choose a plan and create an account' : 'Tarif wählen und Konto anlegen'}</li><li>${en ? 'Pay with Stripe' : 'Bei Stripe bezahlen'} – ${plans.some((p) => p.trial_days) ? (en ? 'no charge during the trial' : 'in der Testphase wird noch nichts abgebucht') : (en ? 'secure payment' : 'Karte oder SEPA')}</li><li>${en ? 'Set your password and access your account' : 'Passwort festlegen – du landest direkt in deinem Konto'}</li></ul>
+      <p style="margin-top:14px">${en ? 'Already a customer?' : 'Schon Kunde?'} <a href="/app">${en ? 'Sign in' : 'Zum Login'}</a>${b.support_email ? ` · ${en ? 'Questions:' : 'Fragen:'} <a href="mailto:${escapeHtml(b.support_email)}">${escapeHtml(b.support_email)}</a>` : ''}</p>
     </div>
   </div>
 </form>`;
-      return page(s.signup_title || 'Konto anlegen', body, { status: opts.status });
+      return page(s.signup_title || (en ? 'Create account' : 'Konto anlegen'), body, { status: opts.status });
     }
 
     // A link to a cloud plan (/signup?plan=cloud-team) leads to the cloud's own pricing page (in waitlist mode: the waitlist).
@@ -309,22 +320,22 @@ ${opts.error ? `<div class="error" role="alert">${escapeHtml(opts.error)}</div>`
       const fail = (error: string, status = 400) => signupPage(ctx, { error, values, status });
       if (!s.signup_enabled) return signupPage(ctx);
       // Bots fill the hidden field: answer like a success, do nothing.
-      if (String(b.website ?? '').trim()) return message('Fast geschafft', 'Bitte prüfe dein E-Mail-Postfach.');
-      if (throttled(`signup:${ctx.ip}`, 10)) return fail('Zu viele Versuche – bitte in ein paar Minuten noch einmal.', 429);
+      if (String(b.website ?? '').trim()) return message(tr('Fast geschafft', 'Almost done'), tr('Bitte prüfe dein E-Mail-Postfach.', 'Please check your email inbox.'));
+      if (throttled(`signup:${ctx.ip}`, 10)) return fail(tr('Zu viele Versuche – bitte in ein paar Minuten noch einmal.', 'Too many attempts. Please try again in a few minutes.'), 429);
       const plan = planById(app, values.plan);
-      if (!plan || !plan.active || isCloudPlanId(plan.id)) return fail('Bitte einen Tarif wählen.');
+      if (!plan || !plan.active || isCloudPlanId(plan.id)) return fail(tr('Bitte einen Tarif wählen.', 'Please choose a plan.'));
       const interval: Interval = values.interval === 'year' ? 'year' : 'month';
-      if (!intervalsOf(plan).includes(interval)) return fail(`„${plan.name}“ gibt es nur ${intervalsOf(plan)[0] === 'year' ? 'jährlich' : 'monatlich'}.`);
+      if (!intervalsOf(plan).includes(interval)) return fail(signupEnglish() ? `${plan.name} is only available ${intervalsOf(plan)[0] === 'year' ? 'yearly' : 'monthly'}.` : `„${plan.name}“ gibt es nur ${intervalsOf(plan)[0] === 'year' ? 'jährlich' : 'monatlich'}.`);
       const company = values.company;
-      if (!company) return fail('Bitte den Firmennamen angeben.');
-      if (company.length > 120 || values.name.length > 120) return fail('Name ist zu lang.');
+      if (!company) return fail(tr('Bitte den Firmennamen angeben.', 'Please enter your company name.'));
+      if (company.length > 120 || values.name.length > 120) return fail(tr('Name ist zu lang.', 'The name is too long.'));
       const email = normalizeEmail(values.email);
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) return fail('Bitte eine gültige E-Mail-Adresse angeben.');
-      if (s.terms_url && !values.terms) return fail('Bitte die AGB akzeptieren.');
-      if (db.get('SELECT id FROM users WHERE email = ?', email)) return fail('Für diese E-Mail gibt es schon ein Konto. Bitte melde dich an (Zum Login) oder nimm eine andere Adresse.');
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) return fail(tr('Bitte eine gültige E-Mail-Adresse angeben.', 'Please enter a valid email address.'));
+      if (s.terms_url && !values.terms) return fail(tr('Bitte die AGB akzeptieren.', 'Please accept the terms.'));
+      if (db.get('SELECT id FROM users WHERE email = ?', email)) return fail(tr('Für diese E-Mail gibt es schon ein Konto. Bitte melde dich an (Zum Login) oder nimm eine andere Adresse.', 'An account already exists for this email. Please sign in or use another address.'));
       const free = isFree(plan);
-      if (free && throttled(`free:${ctx.ip}`, 3)) return fail('Zu viele neue Konten von hier – bitte später noch einmal.', 429);
-      if (!free && !stripeKeyOf(app)) return fail('Die Online-Bezahlung ist gerade nicht eingerichtet – bitte melde dich direkt bei uns.', 503);
+      if (free && throttled(`free:${ctx.ip}`, 3)) return fail(tr('Zu viele neue Konten von hier – bitte später noch einmal.', 'Too many new accounts from here. Please try again later.'), 429);
+      if (!free && !stripeKeyOf(app)) return fail(tr('Die Online-Bezahlung ist gerade nicht eingerichtet – bitte melde dich direkt bei uns.', 'Online payment is not configured. Please contact us.'), 503);
 
       const browser = token(24);
       const signup = { id: id(), plan_id: plan.id, interval, company, name: values.name, email, phone: values.phone.slice(0, 40), browser_hash: sha256(browser), status: 'pending', ip: ctx.ip, created_at: now() };
@@ -351,12 +362,12 @@ ${opts.error ? `<div class="error" role="alert">${escapeHtml(opts.error)}</div>`
           subscription_data: { metadata: meta, ...(plan.trial_days ? { trial_period_days: plan.trial_days } : {}) },
           allow_promotion_codes: true,
         });
-        if (!session?.id || !session?.url) throw new HttpError(502, 'Stripe hat keine Bezahlseite geliefert');
+        if (!session?.id || !session?.url) throw new HttpError(502, tr('Stripe hat keine Bezahlseite geliefert', 'Stripe did not provide a checkout page'));
         db.run('UPDATE saas_signups SET session_id = ? WHERE id = ?', session.id, signup.id);
         return redirect(session.url, 303);
       } catch (e) {
         db.run(`UPDATE saas_signups SET status = 'failed', error = ? WHERE id = ?`, (e as Error).message.slice(0, 300), signup.id);
-        return fail(`Bezahlung gerade nicht möglich: ${(e as Error).message}`, 502);
+        return fail(`${tr('Bezahlung gerade nicht möglich', 'Payment is unavailable')}: ${(e as Error).message}`, 502);
       }
     });
 
@@ -364,7 +375,7 @@ ${opts.error ? `<div class="error" role="alert">${escapeHtml(opts.error)}</div>`
     router.get('/signup/done', 'public', async (ctx) => {
       const sid = String(ctx.query.get('session_id') ?? '');
       let signup = /^cs_[A-Za-z0-9_]+$/.test(sid) ? db.get('SELECT * FROM saas_signups WHERE session_id = ?', sid) : undefined;
-      if (!signup) return message('Danke!', 'Wir richten dein Konto ein. Du bekommst gleich eine E-Mail mit deinem Zugang.');
+      if (!signup) return message(tr('Danke!', 'Thank you!'), tr('Wir richten dein Konto ein. Du bekommst gleich eine E-Mail mit deinem Zugang.', 'We are setting up your account. You will receive an email with your access shortly.'));
       if (signup.status === 'pending' || signup.status === 'failed') {
         try {
           const session = await saasStripe(app, 'GET', `/v1/checkout/sessions/${encodeURIComponent(sid)}`, { expand: ['subscription'] });
@@ -381,9 +392,9 @@ ${opts.error ? `<div class="error" role="alert">${escapeHtml(opts.error)}</div>`
           ctx.setCookie(SIGNUP_COOKIE, '', { maxAge: 0 });
           return redirect(createInvite(signup.user_id, signup.location_id).replace(app.baseUrl(), ''), 303);
         }
-        return message('Dein Konto ist bereit', `Wir haben dir eine E-Mail an ${signup.email} geschickt. Darin legst du dein Passwort fest und meldest dich an.`, { action: ['/app', 'Zum Login'] });
+        return message(tr('Dein Konto ist bereit', 'Your account is ready'), signupEnglish() ? `We sent an email to ${signup.email} with instructions to set your password and sign in.` : `Wir haben dir eine E-Mail an ${signup.email} geschickt. Darin legst du dein Passwort fest und meldest dich an.`, { action: ['/app', tr('Zum Login', 'Sign in')] });
       }
-      return message('Einen Moment …', 'Wir bestätigen gerade deine Zahlung und richten dein Konto ein. Diese Seite lädt sich von selbst neu.', { head: '<meta http-equiv="refresh" content="3">' });
+      return message(tr('Einen Moment …', 'One moment …'), tr('Wir bestätigen gerade deine Zahlung und richten dein Konto ein. Diese Seite lädt sich von selbst neu.', 'We are confirming your payment and setting up your account. This page will reload automatically.'), { head: '<meta http-equiv="refresh" content="3">' });
     });
 
     // --- invite: set password, sign in ------------------------------------------------------
@@ -396,17 +407,17 @@ ${opts.error ? `<div class="error" role="alert">${escapeHtml(opts.error)}</div>`
     };
     const invitePage = (t: string, user: any, error = '', status = 200) =>
       page(
-        'Passwort festlegen',
-        `<div class="card" style="max-width:480px"><h1 style="font-size:26px">Willkommen${user.name ? `, ${escapeHtml(user.name)}` : ''}!</h1>
-<p class="muted">Lege ein Passwort für <strong>${escapeHtml(user.email)}</strong> fest – danach bist du direkt in deinem Konto.</p>
+        tr('Passwort festlegen', 'Set password'),
+        `<div class="card" style="max-width:480px"><h1 style="font-size:26px">${signupEnglish() ? 'Welcome' : 'Willkommen'}${user.name ? `, ${escapeHtml(user.name)}` : ''}!</h1>
+<p class="muted">${signupEnglish() ? 'Set a password for' : 'Lege ein Passwort für'} <strong>${escapeHtml(user.email)}</strong>${signupEnglish() ? ' to access your account.' : ' fest – danach bist du direkt in deinem Konto.'}</p>
 ${error ? `<div class="error" role="alert">${escapeHtml(error)}</div>` : ''}
 <form method="post" action="/invite/${escapeHtml(t)}">
-<label for="p1">Passwort (mindestens 8 Zeichen)</label><input id="p1" name="password" type="password" minlength="8" required autocomplete="new-password" autofocus>
-<label for="p2">Passwort wiederholen</label><input id="p2" name="password2" type="password" minlength="8" required autocomplete="new-password">
-<button type="submit">Passwort speichern und loslegen</button></form></div>`,
+<label for="p1">${signupEnglish() ? 'Password (at least 8 characters)' : 'Passwort (mindestens 8 Zeichen)'}</label><input id="p1" name="password" type="password" minlength="8" required autocomplete="new-password" autofocus>
+<label for="p2">${signupEnglish() ? 'Repeat password' : 'Passwort wiederholen'}</label><input id="p2" name="password2" type="password" minlength="8" required autocomplete="new-password">
+<button type="submit">${signupEnglish() ? 'Save password and continue' : 'Passwort speichern und loslegen'}</button></form></div>`,
         { status },
       );
-    const expired = () => message('Link abgelaufen', `Dieser Link ist nicht mehr gültig. Melde dich an (Passwort vergessen? Bitte bei uns melden) – Einladungslinks gelten ${INVITE_DAYS} Tage und nur einmal.`, { status: 410, action: ['/app', 'Zum Login'] });
+    const expired = () => message(tr('Link abgelaufen', 'Link expired'), signupEnglish() ? `This link is no longer valid. Please contact us if you need help signing in. Invitation links are valid once for ${INVITE_DAYS} days.` : `Dieser Link ist nicht mehr gültig. Melde dich an (Passwort vergessen? Bitte bei uns melden) – Einladungslinks gelten ${INVITE_DAYS} Tage und nur einmal.`, { status: 410, action: ['/app', tr('Zum Login', 'Sign in')] });
 
     router.get('/invite/:token', 'public', (ctx) => {
       const found = inviteOf(ctx.params.token);
@@ -416,11 +427,11 @@ ${error ? `<div class="error" role="alert">${escapeHtml(error)}</div>` : ''}
     router.post('/invite/:token', 'public', async (ctx) => {
       const found = inviteOf(ctx.params.token);
       if (!found) return expired();
-      if (throttled(`invite:${ctx.ip}`, 30)) return invitePage(ctx.params.token, found.user, 'Zu viele Versuche – bitte kurz warten.', 429);
+      if (throttled(`invite:${ctx.ip}`, 30)) return invitePage(ctx.params.token, found.user, tr('Zu viele Versuche – bitte kurz warten.', 'Too many attempts. Please wait a moment.'), 429);
       const pw = String(ctx.body?.password ?? '');
-      if (pw.length < 8) return invitePage(ctx.params.token, found.user, 'Das Passwort braucht mindestens 8 Zeichen.', 400);
-      if (pw.length > 200) return invitePage(ctx.params.token, found.user, 'Das Passwort ist zu lang.', 400);
-      if (pw !== String(ctx.body?.password2 ?? '')) return invitePage(ctx.params.token, found.user, 'Die beiden Passwörter sind nicht gleich.', 400);
+      if (pw.length < 8) return invitePage(ctx.params.token, found.user, tr('Das Passwort braucht mindestens 8 Zeichen.', 'The password must be at least 8 characters.'), 400);
+      if (pw.length > 200) return invitePage(ctx.params.token, found.user, tr('Das Passwort ist zu lang.', 'The password is too long.'), 400);
+      if (pw !== String(ctx.body?.password2 ?? '')) return invitePage(ctx.params.token, found.user, tr('Die beiden Passwörter sind nicht gleich.', 'The passwords do not match.'), 400);
       // Claim the link first: two parallel posts can't both set a password with one single-use link.
       if (!db.run('UPDATE saas_invites SET used_at = ? WHERE token_hash = ? AND used_at IS NULL', now(), sha256(ctx.params.token)).changes) return expired();
       db.run('UPDATE saas_invites SET used_at = ? WHERE user_id = ? AND used_at IS NULL', now(), found.user.id);
@@ -452,7 +463,11 @@ ${error ? `<div class="error" role="alert">${escapeHtml(error)}</div>` : ''}
       let mail = 'skipped';
       if (sender && ctx.body?.send !== false) {
         try {
-          mail = (await mailer(sender, { to: user.email, subject: `Dein Zugang zu ${getBranding(app).name}`, text: `Hallo ${user.name || ''},\n\nhier ist dein Link zum Passwort-Festlegen (${INVITE_DAYS} Tage gültig):\n${url}`, html: `<p>Hallo ${escapeHtml(user.name || '')},</p><p>hier ist dein Link zum Passwort-Festlegen (${INVITE_DAYS} Tage gültig):<br><a href="${escapeHtml(url)}">${escapeHtml(url)}</a></p>` })).status;
+          const en = signupEnglish() || (!!s.location_id && locationEnglish(app, s.location_id));
+          const subject = en ? `Your access to ${getBranding(app).name}` : `Dein Zugang zu ${getBranding(app).name}`;
+          const greeting = en ? 'Hello' : 'Hallo';
+          const instruction = en ? `Here is your password setup link (valid for ${INVITE_DAYS} days):` : `hier ist dein Link zum Passwort-Festlegen (${INVITE_DAYS} Tage gültig):`;
+          mail = (await mailer(sender, { to: user.email, subject, text: `${greeting} ${user.name || ''},\n\n${instruction}\n${url}`, html: `<p>${greeting} ${escapeHtml(user.name || '')},</p><p>${escapeHtml(instruction)}<br><a href="${escapeHtml(url)}">${escapeHtml(url)}</a></p>` })).status;
         } catch (e) {
           mail = `Fehler: ${(e as Error).message}`;
         }

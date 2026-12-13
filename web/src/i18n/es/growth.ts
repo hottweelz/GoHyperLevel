@@ -2,6 +2,8 @@ import type { Catalog } from '../registry';
 
 /** Spanish – pages/LeadScoring.tsx, pages/Attribution.tsx, pages/Project.tsx, pages/Docs.tsx, pages/HealthScore.tsx. */
 export default {
+  'Werbung: CPL & ROAS': 'Anuncios: CPL y ROAS',
+  'Tracking & Werbekonten': 'Seguimiento y cuentas publicitarias',
   'ist': 'es',
   'ist nicht': 'no es',
   'enthält': 'contiene',

@@ -65,7 +65,7 @@ type Row = {
   budget_type: 'daily' | 'lifetime' | null;
   currency: string;
   last_error: string | null;
-  metrics: { spend_cents: number; clicks: number; ctr: number | null; crm_leads: number; platform_leads: number; cpl_cents: number | null; currency: string } | null;
+  metrics: { spend_cents: number; spend_by_currency?: Record<string, number>; currency_mixed?: boolean; clicks: number; ctr: number | null; crm_leads: number; platform_leads: number; cpl_cents: number | null; currency: string } | null;
 };
 
 function Campaigns() {
@@ -145,10 +145,10 @@ function Campaigns() {
           ))}
           {tot && data.campaigns.length > 0 && (
             <SortableGrid id="ads-manager.stats" className="stats">
-              <Stat label={t('Ausgaben')} value={money(tot.spend_cents)} sub={t('{v0} Impressionen · {v1} Klicks', { v0: int(tot.impressions), v1: int(tot.clicks) })} />
+              <Stat label={t('Ausgaben')} value={Object.entries(tot.spend_by_currency ?? {}).map(([code, cents]) => money(Number(cents), code)).join(' · ') || money(tot.spend_cents, tot.currency)} sub={t('{v0} Impressionen · {v1} Klicks', { v0: int(tot.impressions), v1: int(tot.clicks) })} />
               <Stat label={t('Leads im CRM')} value={tot.crm_leads} sub={t('laut Werbeplattform: {v0}', { v0: int(tot.platform_leads) })} />
-              <Stat label={t('Kosten pro Lead')} value={tot.cpl_cents === null ? '–' : money(tot.cpl_cents)} sub={t('Ausgaben ÷ Leads im CRM')} />
-              <Stat label={t('ROAS')} value={tot.roas === null ? '–' : `${tot.roas.toLocaleString(intlLocale(), { minimumFractionDigits: 2 })}×`} sub={t('Umsatz ÷ Ausgaben')} />
+              <Stat label={t('Kosten pro Lead')} value={tot.cpl_cents === null ? '–' : money(tot.cpl_cents, tot.currency)} sub={t('Ausgaben ÷ Leads im CRM')} />
+              <Stat label={t('ROAS')} value={tot.roas === null ? '–' : `${tot.roas.toLocaleString(intlLocale(), { minimumFractionDigits: 2 })}×`} sub={`${t('Umsatz ÷ Ausgaben')} (${tot.currency})`} />
             </SortableGrid>
           )}
           {data && anyConnected && data.campaigns.length === 0 && (
@@ -185,7 +185,7 @@ function Campaigns() {
                           <StatusBadge status={r.status} />
                         </td>
                         <td className="num">{r.budget_cents ? `${money(r.budget_cents, r.currency)}${r.budget_type === 'lifetime' ? ' ges.' : (' ' + t('/ Tag'))}` : '–'}</td>
-                        <td className="num">{m ? money(m.spend_cents, m.currency) : '–'}</td>
+                        <td className="num">{m ? Object.entries(m.spend_by_currency ?? {}).map(([code, cents]) => money(Number(cents), code)).join(' · ') || money(m.spend_cents, m.currency) : '–'}</td>
                         <td className="num">{m ? int(m.clicks) : '–'}</td>
                         <td className="num">{m ? pct(m.ctr) : '–'}</td>
                         <td className="num">{m ? m.crm_leads : '–'}</td>

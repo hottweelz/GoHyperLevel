@@ -10,6 +10,7 @@ import { BUILTIN_ACTION_META, BUILTIN_TRIGGER_META } from '../services/wfx-catal
 import { CATEGORIES, TRIGGER_CATEGORIES, type ActionMeta, type TriggerMeta } from '../services/wfx-kit.js';
 import { stripHttpSecrets } from '../services/wfx-http.js';
 import { APP_VERSION } from '../version.js';
+import { locationCurrency, locationEnglish } from '../services/location-money.js';
 import { catalogLang, catalogText, localizeCatalog } from '../i18n/workflow-catalog.js';
 import type { Tool } from './mcp.js';
 import { cleanSteps } from './workflows.js';
@@ -207,10 +208,20 @@ export const wfxToolsModule: Module = {
       const compact = ctx.query.get('compact') === '1';
       // The web app in English or Spanish gets the texts in its language; the search finds a step by either.
       const lang = catalogLang(ctx.req);
+      const currency = locationCurrency(app, ctx.locationId);
+      const formatDefaults = (meta: ActionMeta) => {
+        if (meta.type !== 'format_number') return meta;
+        const locale = locationEnglish(app, ctx.locationId) ? 'en-US' : 'de-DE';
+        return { ...meta, fields: meta.fields?.map(f => {
+          if (f.key === 'currency') return { ...f, default: currency, placeholder: currency };
+          if (f.key === 'locale') return { ...f, default: locale };
+          return f;
+        }) };
+      };
       const local = (s: string | undefined) => (s && lang ? catalogText(s, lang) : undefined);
       const slimA = (m: ActionMeta) => (compact ? { type: m.type, label: m.label, category: m.category, summary: m.summary, app: m.app } : m);
       const slimT = (m: TriggerMeta) => (compact ? { type: m.type, label: m.label, category: m.category, summary: m.summary } : m);
-      const actions = kind === 'triggers' ? [] : actionMetas().filter((m) => (!cat || m.category === cat) && (!q || matches(q, m.type, m.label, m.summary, m.keywords, m.app, local(m.label), local(m.summary)))).map(slimA);
+      const actions = kind === 'triggers' ? [] : actionMetas().filter((m) => (!cat || m.category === cat) && (!q || matches(q, m.type, m.label, m.summary, m.keywords, m.app, local(m.label), local(m.summary)))).map(formatDefaults).map(slimA);
       const triggers = kind === 'actions' ? [] : triggerMetas().filter((m) => (!cat || m.category === cat) && (!q || matches(q, m.type, m.label, m.summary, m.keywords, local(m.label), local(m.summary)))).map(slimT);
       return localizeCatalog(
         {
@@ -222,6 +233,7 @@ export const wfxToolsModule: Module = {
           ...(compact ? {} : { functions: functionDocs() }),
         },
         lang,
+        currency,
       );
     });
 

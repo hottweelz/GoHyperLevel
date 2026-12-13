@@ -398,7 +398,7 @@ export default {
   'z. B. Automatisch eskaliert': 'e.g. Escalated automatically',
   'Zuständige/n per E-Mail und Push benachrichtigen': 'Notify the assignee by email and push',
   'Nur wenn jetzt': 'Only if now',
-  'jede Farbe': 'any colour',
+  'jede Farbe': 'any color',
   gelb: 'yellow',
   rot: 'red',
   jede: 'any',
@@ -411,4 +411,8 @@ export default {
   'Jede Einsendung als Ticket anlegen (Service)': 'Create a ticket for every submission (service)',
   'Ein Feld „Betreff“ (oder „Anliegen“) wird zum Ticket-Betreff, alle Antworten zur Beschreibung. Das Formular braucht ein E-Mail- oder Telefon-Feld.':
     'A field “Subject” (or “Request”) becomes the ticket subject, all answers the description. The form needs an email or phone field.',
+  "Allgemein": "General",
+  "Technik": "Technical",
+  "Rechnung": "Billing",
+  "Reklamation": "Complaint",
 } satisfies Catalog;

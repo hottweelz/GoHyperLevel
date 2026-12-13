@@ -1,3 +1,4 @@
+import { locationEnglish } from './location-money.js';
 import type { App } from '../core/app.js';
 import { bad } from '../core/http.js';
 import { id, normalizeEmail, now } from '../core/util.js';
@@ -327,7 +328,8 @@ export async function runMembers(app: App, g: any, plan: MemberPlan, opts: RunOp
     if (opts.send_mail && it.email && !contact.dnd) mailTo.push({ email: it.email, first: it.first_name });
   }
   for (const m of mailTo.slice(0, 2000)) {
-    const ok = await communityMail(app, g.location_id, m.email, `Willkommen in der Community „${g.name}“`, [`${m.first ? `Hallo ${m.first}` : 'Hallo'},`, `deine Mitgliedschaft in „${g.name}“ ist umgezogen – du bist schon drin. Melde dich einfach mit dieser E-Mail-Adresse an: du bekommst einen Link per Mail, ein Passwort brauchst du nicht.`], { label: 'Zur Community', url: portalCommunityUrl(app, g) });
+    const en = locationEnglish(app, g.location_id);
+    const ok = await communityMail(app, g.location_id, m.email, en ? `Welcome to the ${g.name} community` : `Willkommen in der Community „${g.name}“`, en ? [`${m.first ? `Hello ${m.first}` : 'Hello'},`, `Your membership in ${g.name} has moved, and you are already a member. Sign in with this email address. You will receive a login link by email; no password is needed.`] : [`${m.first ? `Hallo ${m.first}` : 'Hallo'},`, `deine Mitgliedschaft in „${g.name}“ ist umgezogen – du bist schon drin. Melde dich einfach mit dieser E-Mail-Adresse an: du bekommst einen Link per Mail, ein Passwort brauchst du nicht.`], { label: en ? 'Go to community' : 'Zur Community', url: portalCommunityUrl(app, g) });
     if (ok) res.mails++;
   }
   return res;

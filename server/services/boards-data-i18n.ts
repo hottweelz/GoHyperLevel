@@ -26,7 +26,7 @@ const FULL: DataDict = {
   en: { ...ERRORS_EN, ...DICT.en },
   es: { ...ERRORS_ES, ...DICT.es },
 };
-const INTL: Record<DataLang, string> = { en: 'en-GB', es: 'es-ES' };
+const INTL: Record<DataLang, string> = { en: 'en-US', es: 'es-ES' };
 /** The currency signs de-DE writes instead of the ISO code. */
 const SIGN: Record<string, string> = { '€': 'EUR', $: 'USD', '£': 'GBP', '¥': 'JPY', '₹': 'INR', 'R$': 'BRL', 'AU$': 'AUD', 'CA$': 'CAD', 'NZ$': 'NZD', 'HK$': 'HKD', 'MX$': 'MXN', 'CN¥': 'CNY' };
 /** An amount as Intl de-DE writes it ("12.500 €", "-3.000 CHF"): the no-break space before the currency marks it. */
@@ -56,7 +56,7 @@ function figure(s: string, lang: DataLang): string {
   const pct = /^(-?\d+)(?:,(\d+))? %$/.exec(s);
   if (pct) return lang === 'en' ? `${pct[1]}${pct[2] ? `.${pct[2]}` : ''}%` : s;
   const day = /^(\d{2})\.(\d{2})\.$/.exec(s);
-  if (day) return `${day[1]}/${day[2]}`;
+  if (day) return lang === 'en' ? `${day[2]}/${day[1]}` : `${day[1]}/${day[2]}`;
   return money(s, lang);
 }
 

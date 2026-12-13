@@ -163,6 +163,32 @@ describe('read endpoints', () => {
     expect((await get(`/api/mobile/summary?location=${loc2}`)).data).toMatchObject({ leads_today: 0, open_deals_count: 0, rating: null });
   });
 
+  it('returns per-currency mobile amounts without mixing them', async () => {
+    const pipe = (await t.api.get('/api/pipelines')).data[0];
+    const usd = (await t.api.post('/api/opportunities', { pipeline_id: pipe.id, contact_id: contactId, value: 200, currency: 'USD', name: 'USD deal' })).data;
+    const inv = (await t.api.post('/api/invoices', { contact_id: contactId, currency: 'USD', items: [{ name: 'USD work', qty: 1, price_cents: 30000, tax_rate: 0 }] })).data;
+    t.app.db.raw.exec('SAVEPOINT mixed_mobile');
+    try {
+      t.app.db.run("UPDATE invoices SET status = 'paid', paid_at = ? WHERE id = ?", new Date().toISOString(), inv.id);
+      const summary = (await get('/api/mobile/summary')).data;
+      expect(summary.currency).toBe('EUR');
+      expect(summary.open_deals_value_cents).toBe(150000);
+      expect(summary.by_currency).toEqual(expect.arrayContaining([
+        expect.objectContaining({ currency: 'EUR', open_deals_value_cents: 150000, revenue_today_cents: 11900 }),
+        expect.objectContaining({ currency: 'USD', open_deals_value_cents: 20000, revenue_today_cents: 30000 }),
+      ]));
+      const payments = (await get('/api/mobile/payments')).data;
+      expect(payments.by_currency).toEqual(expect.arrayContaining([
+        expect.objectContaining({ currency: 'EUR', revenue_today_cents: 11900 }),
+        expect.objectContaining({ currency: 'USD', revenue_today_cents: 30000 }),
+      ]));
+    } finally {
+      t.app.db.raw.exec('ROLLBACK TO mixed_mobile; RELEASE mixed_mobile');
+      t.app.db.run('DELETE FROM opportunities WHERE id = ?', usd.id);
+      t.app.db.run('DELETE FROM invoices WHERE id = ?', inv.id);
+    }
+  });
+
   it('inbox, conversation detail and contacts', async () => {
     const inbox = (await get('/api/mobile/inbox?unread=1&limit=5')).data;
     expect(inbox).toHaveLength(1);

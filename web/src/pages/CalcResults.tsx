@@ -1,3 +1,4 @@
+import { locationCurrency } from '../i18n/currency';
 import { useState, type ReactNode } from 'react';
 import { METRICS, headline, metricValue, money, waterfall, type CalcInput, type MetricKey, type RunResult } from '../../../server/services/calc-engine';
 import { Stat, Tabs } from '../ui';
@@ -19,7 +20,7 @@ export interface Focus {
 }
 
 const de = (v: number, d = 0) => new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: d }).format(v);
-const eur = (v: number | null | undefined, d = 0) => (v === null || v === undefined || !Number.isFinite(v) ? '–' : money(v, d, intlLocale()).replace(/^-/, '−'));
+const eur = (v: number | null | undefined, d = 0) => (v === null || v === undefined || !Number.isFinite(v) ? '–' : money(v, d, intlLocale(), locationCurrency()).replace(/^-/, '−'));
 const pctS = (v: number | null | undefined) => (v === null || v === undefined ? '–' : `${de(v, 1)} %`);
 const neg = (v: number | null | undefined) => (typeof v === 'number' && v < 0 ? ' neg' : '');
 
@@ -35,7 +36,7 @@ export function Headline({ input, res }: { input: CalcInput; res: RunResult }) {
   const be = u.breakeven;
   return (
     <section className="calc-head card" data-tour="calc-headline">
-      <p className="calc-answer">{cx.t(headline(input, f, intlLocale()))}</p>
+      <p className="calc-answer">{cx.t(headline(input, f, intlLocale(), locationCurrency()))}</p>
       {res.warnings.map((w) => (
         <p className="calc-callout" key={w} role="note">
           {cx.t(w)}
@@ -222,11 +223,11 @@ export function Detail({ input, res, period, focusLabel, onReset, isCell }: { in
       </div>
       <Tabs
         tabs={[
-          ['waterfall', 'Wasserfall'],
-          ['levers', 'Hebel'],
-          ['projection', 'Prognose'],
-          ['unit', 'Pro Kunde'],
-          ['tax', 'Steuern'],
+          ['waterfall', tx('Wasserfall')],
+          ['levers', tx('Hebel')],
+          ['projection', tx('Prognose')],
+          ['unit', tx('Pro Kunde')],
+          ['tax', tx('Steuern')],
         ]}
         value={tab}
         onChange={setTab}

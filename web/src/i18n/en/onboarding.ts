@@ -22,7 +22,7 @@ export default {
   'Eine CSV-Datei aus Excel, Google Sheets oder deinem alten Programm hochladen.': 'Upload a CSV file from Excel, Google Sheets or your old tool.',
   'Umzug aus einem anderen Tool': 'Move from another tool',
   'Kontakte, Deals und Termine aus GoHighLevel, HubSpot, Pipedrive & Co. übernehmen.': 'Bring over contacts, deals and appointments from GoHighLevel, HubSpot, Pipedrive & co.',
-  'Erst mal üben': 'Practise first',
+  'Erst mal üben': 'Practice first',
   'Eine Übungs-Firma mit erfundenen Kontakten, Terminen und Deals – nichts wird verschickt.': 'A practice company with made-up contacts, appointments and deals – nothing is sent.',
   'Leer starten': 'Start empty',
   'Ich lege selbst los – Daten kann ich jederzeit später holen.': 'I’ll get going myself – I can bring in data any time later.',

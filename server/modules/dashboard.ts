@@ -1,3 +1,4 @@
+import { locationCurrency } from '../services/location-money.js';
 import type { Module } from '../core/app.js';
 import { num } from '../core/http.js';
 import { ymdInTz } from '../core/time.js';
@@ -44,10 +45,12 @@ export const dashboardModule: Module = {
       const overdueBefore = nowIso > `${today}T00:00:00.000Z` ? nowIso : `${today}T00:00:00.000Z`;
       const one = (sql: string, ...p: any[]) => Number(Object.values(db.get(sql, ...p) ?? { n: 0 })[0] ?? 0);
 
+      const displayCurrency = locationCurrency(app, loc);
       const pipelines = db.all('SELECT id, name, stages FROM pipelines WHERE location_id = ?', loc).map((p) => {
         const stages = JSON.parse(p.stages);
-        const counts = db.all(`SELECT stage_id, COUNT(*) n, COALESCE(SUM(value),0) v FROM opportunities WHERE pipeline_id = ? AND status = 'open'${os.sql} GROUP BY stage_id`, p.id, ...os.params);
-        return { id: p.id, name: p.name, stages: stages.map((s: any) => ({ ...s, count: counts.find((c) => c.stage_id === s.id)?.n ?? 0, value: counts.find((c) => c.stage_id === s.id)?.v ?? 0 })) };
+        const counts = db.all(`SELECT stage_id, COUNT(*) n, COALESCE(SUM(CASE WHEN currency = ? THEN value ELSE 0 END),0) v FROM opportunities WHERE pipeline_id = ? AND status = 'open'${os.sql} GROUP BY stage_id`, displayCurrency, p.id, ...os.params);
+        const values = access?.hidden.deals.has('value') ? [] : db.all(`SELECT stage_id, currency, COALESCE(SUM(value),0) value FROM opportunities WHERE pipeline_id = ? AND status = 'open'${os.sql} GROUP BY stage_id, currency`, p.id, ...os.params);
+        return { id: p.id, name: p.name, stages: stages.map((s: any) => ({ ...s, count: counts.find((c) => c.stage_id === s.id)?.n ?? 0, value: access?.hidden.deals.has('value') ? 0 : counts.find((c) => c.stage_id === s.id)?.v ?? 0, currency: displayCurrency, by_currency: values.filter((v) => v.stage_id === s.id).map((v) => ({ currency: v.currency, value: v.value })) })) };
       });
 
       // Counted per minute in SQL (bulk imports collapse), then put on the local day – exact across DST too.
@@ -60,9 +63,8 @@ export const dashboardModule: Module = {
       }
       const leadsPerDay = [...perDay].sort(([a], [b]) => (a < b ? -1 : 1)).map(([day, n]) => ({ day, n }));
 
-      // Money in different currencies is never added up (there are no exchange rates): per currency, the sub-account's main
-      // currency (the one most of its invoices are in) first. `paid`/`outstanding` keep the main currency's amounts for older clients.
-      const cur = (c: unknown) => (typeof c === 'string' && /^[A-Z]{3}$/.test(c) ? c : 'EUR');
+      // Keep amounts separate by currency. Legacy scalar totals use the location currency.
+      const cur = (c: unknown) => (typeof c === 'string' && /^[A-Z]{3}$/.test(c) ? c : displayCurrency);
       const byCurrency = new Map<string, { currency: string; paid: number; outstanding: number }>();
       const add = (c: unknown, k: 'paid' | 'outstanding', v: unknown) => {
         const key = cur(c);
@@ -72,9 +74,10 @@ export const dashboardModule: Module = {
       };
       for (const r of db.all(`SELECT currency, COALESCE(SUM(${paidRevenueSql()}),0) AS v FROM invoices WHERE location_id = ? AND status = 'paid' AND paid_at >= ? GROUP BY currency`, loc, since)) add(r.currency, 'paid', r.v);
       for (const r of db.all(`SELECT currency, COALESCE(SUM(MAX(0, total_cents - paid_cents - credited_cents - deducted_cents)),0) AS v FROM invoices WHERE location_id = ? AND kind = 'invoice' AND status = 'sent' GROUP BY currency`, loc)) add(r.currency, 'outstanding', r.v);
-      const main = cur(db.get(`SELECT currency FROM invoices WHERE location_id = ? AND kind = 'invoice' GROUP BY currency ORDER BY COUNT(*) DESC, currency = 'EUR' DESC, currency LIMIT 1`, loc)?.currency);
+      const main = displayCurrency;
       const revenueByCurrency = [...byCurrency.values()].filter((r) => r.paid || r.outstanding).sort((a, b) => (a.currency === main ? -1 : b.currency === main ? 1 : a.currency < b.currency ? -1 : 1));
       const mainRow = byCurrency.get(main);
+      const dealValues = access?.hidden.deals.has('value') ? [] : db.all(`SELECT currency, COALESCE(SUM(CASE WHEN status = 'open' THEN value END),0) AS openValue, COALESCE(SUM(CASE WHEN status = 'won' AND COALESCE(closed_at, updated_at) >= ? THEN value END),0) AS wonValue FROM opportunities WHERE location_id = ?${os.sql} GROUP BY currency`, since, loc, ...os.params);
       const sources = db.all(`SELECT COALESCE(NULLIF(source,''),'unbekannt') AS source, COUNT(*) n FROM contacts WHERE location_id = ? AND created_at >= ?${cs.sql} GROUP BY 1 ORDER BY n DESC LIMIT 10`, loc, since, ...cs.params);
 
       return {
@@ -83,10 +86,12 @@ export const dashboardModule: Module = {
         contacts: contactCounts(loc, since, cs.sql, cs.params),
         // won/lost count when the deal was closed (`closed_at`, kept by modules/reports.ts) – a later edit of an old deal must not count again
         opportunities: {
+          currency: displayCurrency,
+          by_currency: dealValues,
           open: one(`SELECT COUNT(*) FROM opportunities WHERE location_id = ? AND status = 'open'${os.sql}`, loc, ...os.params),
-          openValue: access?.hidden.deals.has('value') ? 0 : one(`SELECT COALESCE(SUM(value),0) FROM opportunities WHERE location_id = ? AND status = 'open'${os.sql}`, loc, ...os.params),
+          openValue: access?.hidden.deals.has('value') ? 0 : one(`SELECT COALESCE(SUM(value),0) FROM opportunities WHERE location_id = ? AND status = 'open' AND currency = ?${os.sql}`, loc, displayCurrency, ...os.params),
           won: one(`SELECT COUNT(*) FROM opportunities WHERE location_id = ? AND status = 'won' AND COALESCE(closed_at, updated_at) >= ?${os.sql}`, loc, since, ...os.params),
-          wonValue: access?.hidden.deals.has('value') ? 0 : one(`SELECT COALESCE(SUM(value),0) FROM opportunities WHERE location_id = ? AND status = 'won' AND COALESCE(closed_at, updated_at) >= ?${os.sql}`, loc, since, ...os.params),
+          wonValue: access?.hidden.deals.has('value') ? 0 : one(`SELECT COALESCE(SUM(value),0) FROM opportunities WHERE location_id = ? AND status = 'won' AND COALESCE(closed_at, updated_at) >= ? AND currency = ?${os.sql}`, loc, since, displayCurrency, ...os.params),
           lost: one(`SELECT COUNT(*) FROM opportunities WHERE location_id = ? AND status = 'lost' AND COALESCE(closed_at, updated_at) >= ?${os.sql}`, loc, since, ...os.params),
         },
         appointments: {

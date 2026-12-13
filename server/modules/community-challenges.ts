@@ -1,3 +1,4 @@
+import { locationEnglish } from '../services/location-money.js';
 import type { Module } from '../core/app.js';
 import { HttpError, notFound, redirect } from '../core/http.js';
 import { escapeHtml } from '../core/template.js';
@@ -90,6 +91,7 @@ export const communityChallengesModule: Module = {
   ],
   register(app) {
     const { db, router } = app;
+    const tr = (p: PortalCtx, de: string, en: string) => locationEnglish(app, p.locationId) ? en : de;
     const ui = communityUi(app);
     ui.head.push(() => CSS);
     const mustGroup = (loc: string, gid: string) => {
@@ -166,8 +168,8 @@ export const communityChallengesModule: Module = {
     const visibleIn = (gid: string) => db.all<Challenge>(`SELECT * FROM community_challenges WHERE group_id = ? AND status != 'draft' ORDER BY starts_on DESC LIMIT 100`, gid);
     ui.tabs.push((p, _m, g) => (visibleIn(g.id).length ? [{ key: 'challenges', href: `${kitOf(app).gHref(p, g)}/challenges`, label: '🔥 Challenges' }] : []));
 
-    const range = (c: Challenge) => {
-      const f = (ymd: string) => formatInTz(`${ymd}T12:00:00Z`, 'UTC', { weekday: undefined, hour: undefined, minute: undefined, year: undefined, day: 'numeric', month: 'short' });
+    const range = (p: PortalCtx, c: Challenge) => {
+      const f = (ymd: string) => locationEnglish(app, p.locationId) ? new Date(`${ymd}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }) : formatInTz(`${ymd}T12:00:00Z`, 'UTC', { weekday: undefined, hour: undefined, minute: undefined, year: undefined, day: 'numeric', month: 'short' });
       return `${f(c.starts_on)} – ${f(c.ends_on)}`;
     };
     const card = (p: PortalCtx, m: PortalMember, g: any, c: Challenge) => {
@@ -177,8 +179,8 @@ export const communityChallengesModule: Module = {
       const counts = challengeCounts(app, c.id);
       const pct = me ? Math.min(100, Math.round((me.checkins / Math.max(1, c.goal_days)) * 100)) : 0;
       const today = todayOf(app, c.location_id);
-      const label = me?.completed_at ? 'Geschafft 🎉' : phase === 'upcoming' ? `Startet am ${range(c).split(' – ')[0]}` : phase === 'over' ? 'Beendet' : me ? (me.last_day === today ? 'Heute erledigt ✓' : 'Heute einchecken') : 'Mitmachen';
-      return `<a class="cm-chc" href="${kit.gHref(p, g)}/challenges/${encodeURIComponent(c.id)}"><span class="em">${escapeHtml(c.emoji || '🔥')}</span><h3>${escapeHtml(c.title)}</h3><div class="muted small">${escapeHtml(range(c))} · ${totalDays(c)} Tage · ${counts.members} ${counts.members === 1 ? 'Teilnehmer' : 'Teilnehmer'}</div>${me ? `<div class="bar"><i style="width:${pct}%"></i></div><div class="muted small">${me.checkins} von ${c.goal_days} Tagen${me.streak > 1 ? ` · 🔥 ${me.streak} in Folge` : ''}</div>` : ''}<span class="btn${me && me.last_day === today ? ' ghost' : ''}" style="align-self:flex-start">${label}</span></a>`;
+      const label = me?.completed_at ? tr(p, 'Geschafft 🎉', 'Completed 🎉') : phase === 'upcoming' ? `${tr(p, 'Startet am', 'Starts')} ${range(p, c).split(' – ')[0]}` : phase === 'over' ? tr(p, 'Beendet', 'Ended') : me ? (me.last_day === today ? tr(p, 'Heute erledigt ✓', 'Done today ✓') : tr(p, 'Heute einchecken', 'Check in today')) : tr(p, 'Mitmachen', 'Join');
+      return `<a class="cm-chc" href="${kit.gHref(p, g)}/challenges/${encodeURIComponent(c.id)}"><span class="em">${escapeHtml(c.emoji || '🔥')}</span><h3>${escapeHtml(c.title)}</h3><div class="muted small">${escapeHtml(range(p, c))} · ${totalDays(c)} ${tr(p, 'Tage', 'days')} · ${counts.members} ${counts.members === 1 ? tr(p, 'Teilnehmer', 'participant') : tr(p, 'Teilnehmer', 'participants')}</div>${me ? `<div class="bar"><i style="width:${pct}%"></i></div><div class="muted small">${me.checkins} ${tr(p, 'von', 'of')} ${c.goal_days} ${tr(p, 'Tagen', 'days')}${me.streak > 1 ? ` · 🔥 ${me.streak} ${tr(p, 'in Folge', 'in a row')}` : ''}</div>` : ''}<span class="btn${me && me.last_day === today ? ' ghost' : ''}" style="align-self:flex-start">${label}</span></a>`;
     };
 
     router.get('/portal/:p/community/g/:group/challenges', 'public', (ctx) =>
@@ -188,7 +190,7 @@ export const communityChallengesModule: Module = {
         const by = (phase: string) => all.filter((c) => c.status === 'active' && phaseOf(app, c) === phase);
         const over = all.filter((c) => c.status === 'archived' || phaseOf(app, c) === 'over').slice(0, 12);
         const sec = (title: string, list: Challenge[]) => (list.length ? `<h2 style="margin:18px 0 10px">${title}</h2><div class="cm-chs">${list.map((c) => card(p, m, g, c)).join('')}</div>` : '');
-        return kit.frame(p, m, `Challenges · ${g.name}`, `${kit.groupHead(p, g)}${kit.groupTabs(p, m, g, 'challenges')}${sec('Läuft gerade', by('running'))}${sec('Startet bald', by('upcoming'))}${sec('Beendet', over)}${all.length ? '' : '<div class="cm-box cm-empty"><p><strong>Gerade läuft keine Challenge.</strong></p></div>'}`);
+        return kit.frame(p, m, `Challenges · ${g.name}`, `${kit.groupHead(p, g)}${kit.groupTabs(p, m, g, 'challenges')}${sec(tr(p, 'Läuft gerade', 'In progress'), by('running'))}${sec(tr(p, 'Startet bald', 'Starting soon'), by('upcoming'))}${sec(tr(p, 'Beendet', 'Ended'), over)}${all.length ? '' : `<div class="cm-box cm-empty"><p><strong>${tr(p, 'Gerade läuft keine Challenge.', 'There are no active challenges.')}</strong></p></div>`}`);
       }),
     );
 
@@ -209,28 +211,28 @@ export const communityChallengesModule: Module = {
       const base = `${kit.gHref(p, g)}/challenges/${encodeURIComponent(c.id)}`;
       const form =
         c.status !== 'active' || phase === 'over'
-          ? `<p class="muted">Diese Challenge ist beendet.${me?.completed_at ? ' Du hast sie geschafft 🎉' : ''}</p>`
+          ? `<p class="muted">${tr(p, 'Diese Challenge ist beendet.', 'This challenge has ended.')}${me?.completed_at ? tr(p, ' Du hast sie geschafft 🎉', ' You completed it 🎉') : ''}</p>`
           : phase === 'upcoming'
-            ? `<p class="muted">Die Challenge startet am ${escapeHtml(range(c).split(' – ')[0])}.</p>${me ? '<p><strong>Du bist dabei.</strong></p>' : `<form method="post" action="${base}/join">${csrf}<button class="btn">Mitmachen</button></form>`}`
+            ? `<p class="muted">${tr(p, 'Die Challenge startet am', 'The challenge starts')} ${escapeHtml(range(p, c).split(' – ')[0])}.</p>${me ? `<p><strong>${tr(p, 'Du bist dabei.', 'You joined.')}</strong></p>` : `<form method="post" action="${base}/join">${csrf}<button class="btn">${tr(p, 'Mitmachen', 'Join')}</button></form>`}`
             : doneToday
-              ? `<p><strong>Heute erledigt ✓</strong> – bis morgen!</p>`
-              : `<form method="post" action="${base}/checkin">${csrf}<label for="note">${c.require_note ? 'Was hast du heute gemacht?' : 'Notiz (freiwillig)'}</label><textarea id="note" name="note" rows="2" maxlength="600" class="cm-in"${c.require_note ? ' required' : ''} placeholder="Ein, zwei Sätze für die Gruppe …"></textarea><p style="margin:10px 0 0"><button class="btn">Heute einchecken ✓</button></p></form>`;
+              ? `<p><strong>${tr(p, 'Heute erledigt ✓', 'Done today ✓')}</strong> – ${tr(p, 'bis morgen!', 'see you tomorrow!')}</p>`
+              : `<form method="post" action="${base}/checkin">${csrf}<label for="note">${c.require_note ? tr(p, 'Was hast du heute gemacht?', 'What did you do today?') : tr(p, 'Notiz (freiwillig)', 'Note (optional)')}</label><textarea id="note" name="note" rows="2" maxlength="600" class="cm-in"${c.require_note ? ' required' : ''} placeholder="${tr(p, 'Ein, zwei Sätze für die Gruppe …', 'A sentence or two for the group …')}"></textarea><p style="margin:10px 0 0"><button class="btn">${tr(p, 'Heute einchecken ✓', 'Check in today ✓')}</button></p></form>`;
       const medal = ['🥇', '🥈', '🥉'];
       return kit.frame(
         p,
         m,
         `${c.title} · ${g.name}`,
-        `${kit.groupHead(p, g)}${kit.groupTabs(p, m, g, 'challenges')}<div class="crumb"><a href="${kit.gHref(p, g)}/challenges">Alle Challenges</a></div>
+        `${kit.groupHead(p, g)}${kit.groupTabs(p, m, g, 'challenges')}<div class="crumb"><a href="${kit.gHref(p, g)}/challenges">${tr(p, 'Alle Challenges', 'All challenges')}</a></div>
 <div class="cm-grid"><section>
 ${flash.ok ? `<div class="cm-ok" role="status">${escapeHtml(flash.ok)}</div>` : ''}${flash.error ? `<div class="cm-err" role="alert">${escapeHtml(flash.error)}</div>` : ''}
-<div class="cm-box"><h1 style="margin:0 0 4px">${escapeHtml(c.emoji || '🔥')} ${escapeHtml(c.title)}</h1><div class="muted small">${escapeHtml(range(c))} · ${totalDays(c)} Tage · Ziel: ${c.goal_days} Check-ins${dayNo ? ` · heute ist Tag ${dayNo}` : ''}</div>
+<div class="cm-box"><h1 style="margin:0 0 4px">${escapeHtml(c.emoji || '🔥')} ${escapeHtml(c.title)}</h1><div class="muted small">${escapeHtml(range(p, c))} · ${totalDays(c)} ${tr(p, 'Tage', 'days')} · ${tr(p, 'Ziel', 'Goal')}: ${c.goal_days} ${tr(p, 'Check-ins', 'check-ins')}${dayNo ? ` · ${tr(p, 'heute ist Tag', 'today is day')} ${dayNo}` : ''}</div>
 ${c.description ? `<div class="prose" style="margin-top:10px">${kit.renderText(p, c.description, false)}</div>` : ''}</div>
-<div class="cm-box">${me ? `<div class="cm-pr"><div><b>${me.checkins}</b><span class="muted small">von ${c.goal_days} Tagen</span></div><div><b>${me.streak}</b><span class="muted small">in Folge</span></div>${rank ? `<div><b>#${rank}</b><span class="muted small">Platz</span></div>` : ''}</div>` : ''}
-<div class="cm-days" role="img" aria-label="Deine Tage">${dayStates(app, c, m.contact.id, today).map((d) => `<span class="cm-day ${d.state}" title="Tag ${d.n}: ${escapeHtml(tasks.get(d.n)?.title ?? '')}">${d.n}</span>`).join('')}</div>
-${task ? `<div class="cm-task"><h3>Heute · Tag ${dayNo}: ${escapeHtml(task.title)}</h3>${task.body ? `<div class="prose small">${kit.renderText(p, task.body, false)}</div>` : ''}</div>` : ''}
+<div class="cm-box">${me ? `<div class="cm-pr"><div><b>${me.checkins}</b><span class="muted small">${tr(p, 'von', 'of')} ${c.goal_days} ${tr(p, 'Tagen', 'days')}</span></div><div><b>${me.streak}</b><span class="muted small">${tr(p, 'in Folge', 'in a row')}</span></div>${rank ? `<div><b>#${rank}</b><span class="muted small">${tr(p, 'Platz', 'rank')}</span></div>` : ''}</div>` : ''}
+<div class="cm-days" role="img" aria-label="${tr(p, 'Deine Tage', 'Your days')}">${dayStates(app, c, m.contact.id, today).map((d) => `<span class="cm-day ${d.state}" title="${tr(p, 'Tag', 'Day')} ${d.n}: ${escapeHtml(tasks.get(d.n)?.title ?? '')}">${d.n}</span>`).join('')}</div>
+${task ? `<div class="cm-task"><h3>${tr(p, 'Heute · Tag', 'Today · Day')} ${dayNo}: ${escapeHtml(task.title)}</h3>${task.body ? `<div class="prose small">${kit.renderText(p, task.body, false)}</div>` : ''}</div>` : ''}
 ${form}</div>
-${notes.length ? `<div class="cm-box"><h3>Aus der Gruppe</h3>${notes.map((n) => { const pr = kit.profile(p, n.contact_id); const name = pr?.display_name ?? 'Mitglied'; return `<div class="cm-note">${kit.avatar(p, name, pr, 's')}<div><strong>${escapeHtml(name)}</strong> <span class="muted small">· ${kit.when(p, n.checked_at)}</span><div class="prose small">${kit.renderText(p, n.note, true)}</div></div></div>`; }).join('')}</div>` : ''}
-</section><aside class="cm-side"><div class="cm-box"><h3>Rangliste</h3>${board.length ? `<ol class="cm-lb">${board.map((r, i) => { const pr = kit.profile(p, r.contact_id); const name = pr?.display_name ?? 'Mitglied'; return `<li class="${r.contact_id === m.contact.id ? 'me' : ''}"><span class="r${i < 3 ? ' top' : ''}">${i < 3 ? medal[i] : i + 1}</span>${kit.avatar(p, name, pr, 's')}<a href="${pr ? `${kit.cbase(p)}/u/${encodeURIComponent(pr.handle)}` : '#'}" style="color:inherit;text-decoration:none;font-weight:600">${escapeHtml(name)}</a><span class="p">${r.checkins}</span></li>`; }).join('')}</ol>` : '<p class="muted small">Noch niemand eingecheckt – sei die Erste oder der Erste!</p>'}<p class="muted small" style="margin:10px 0 0">${counts.members} ${counts.members === 1 ? 'Person macht' : 'Personen machen'} mit${counts.done ? ` · ${counts.done} geschafft` : ''}</p></div></aside></div>`,
+${notes.length ? `<div class="cm-box"><h3>${tr(p, 'Aus der Gruppe', 'From the group')}</h3>${notes.map((n) => { const pr = kit.profile(p, n.contact_id); const name = pr?.display_name ?? tr(p, 'Mitglied', 'Member'); return `<div class="cm-note">${kit.avatar(p, name, pr, 's')}<div><strong>${escapeHtml(name)}</strong> <span class="muted small">· ${kit.when(p, n.checked_at)}</span><div class="prose small">${kit.renderText(p, n.note, true)}</div></div></div>`; }).join('')}</div>` : ''}
+</section><aside class="cm-side"><div class="cm-box"><h3>${tr(p, 'Rangliste', 'Leaderboard')}</h3>${board.length ? `<ol class="cm-lb">${board.map((r, i) => { const pr = kit.profile(p, r.contact_id); const name = pr?.display_name ?? tr(p, 'Mitglied', 'Member'); return `<li class="${r.contact_id === m.contact.id ? 'me' : ''}"><span class="r${i < 3 ? ' top' : ''}">${i < 3 ? medal[i] : i + 1}</span>${kit.avatar(p, name, pr, 's')}<a href="${pr ? `${kit.cbase(p)}/u/${encodeURIComponent(pr.handle)}` : '#'}" style="color:inherit;text-decoration:none;font-weight:600">${escapeHtml(name)}</a><span class="p">${r.checkins}</span></li>`; }).join('')}</ol>` : `<p class="muted small">${tr(p, 'Noch niemand eingecheckt – sei die Erste oder der Erste!', 'No check-ins yet. Be the first!')}</p>`}<p class="muted small" style="margin:10px 0 0">${counts.members} ${counts.members === 1 ? tr(p, 'Person macht', 'person') : tr(p, 'Personen machen', 'people')} ${tr(p, 'mit', 'joined')}${counts.done ? ` · ${counts.done} ${tr(p, 'geschafft', 'completed')}` : ''}</p></div></aside></div>`,
         status,
       );
     };
@@ -238,14 +240,14 @@ ${notes.length ? `<div class="cm-box"><h3>Aus der Gruppe</h3>${notes.map((n) => 
     const withChallenge = (ctx: any, fn: (p: PortalCtx, m: PortalMember, g: any, c: Challenge) => any) =>
       kitOf(app).withGroup(ctx, (p, m, g) => {
         const c = challengeById(app, p.locationId, ctx.params.cid);
-        if (!c || c.group_id !== g.id || (c.status === 'draft' && !CAN.moderate(kitOf(app).roleOf(g, m.contact.id)))) return kitOf(app).errorPage(p, m, 'Diese Challenge gibt es nicht.', 404);
+        if (!c || c.group_id !== g.id || (c.status === 'draft' && !CAN.moderate(kitOf(app).roleOf(g, m.contact.id)))) return kitOf(app).errorPage(p, m, tr(p, 'Diese Challenge gibt es nicht.', 'This challenge does not exist.'), 404);
         return fn(p, m, g, c);
       });
 
     router.get('/portal/:p/community/g/:group/challenges/:cid', 'public', (ctx) =>
       withChallenge(ctx, (p, m, g, c) => {
         const ok = ctx.query.get('ok');
-        return detail(p, m, g, c, { ok: ok === 'checkin' ? 'Check-in gespeichert – stark!' : ok === 'done' ? 'Geschafft! Du hast die Challenge abgeschlossen. 🎉' : ok === 'join' ? 'Du bist dabei!' : undefined });
+        return detail(p, m, g, c, { ok: ok === 'checkin' ? tr(p, 'Check-in gespeichert – stark!', 'Check-in saved!') : ok === 'done' ? tr(p, 'Geschafft! Du hast die Challenge abgeschlossen. 🎉', 'You completed the challenge! 🎉') : ok === 'join' ? tr(p, 'Du bist dabei!', 'You joined!') : undefined });
       }),
     );
     router.post('/portal/:p/community/g/:group/challenges/:cid/join', 'public', (ctx) =>
@@ -278,11 +280,11 @@ ${notes.length ? `<div class="cm-box"><h3>Aus der Gruppe</h3>${notes.map((n) => 
       const due = dueToday(app, g.id, m.contact.id)[0];
       if (due) {
         const day = daysBetween(due.starts_on, todayOf(app, due.location_id)) + 1;
-        return `<div class="cm-box cm-ch"><span style="font-size:28px">${escapeHtml(due.emoji || '🔥')}</span><div class="grow"><strong>Tag ${day} von ${totalDays(due)}: ${escapeHtml(due.title)}</strong><div class="muted small">Dein Check-in für heute wartet.</div></div><a class="btn" href="${kit.gHref(p, g)}/challenges/${encodeURIComponent(due.id)}">Einchecken</a></div>`;
+        return `<div class="cm-box cm-ch"><span style="font-size:28px">${escapeHtml(due.emoji || '🔥')}</span><div class="grow"><strong>${tr(p, 'Tag', 'Day')} ${day} ${tr(p, 'von', 'of')} ${totalDays(due)}: ${escapeHtml(due.title)}</strong><div class="muted small">${tr(p, 'Dein Check-in für heute wartet.', 'Your check-in for today is ready.')}</div></div><a class="btn" href="${kit.gHref(p, g)}/challenges/${encodeURIComponent(due.id)}">${tr(p, 'Einchecken', 'Check in')}</a></div>`;
       }
       const open = visibleIn(g.id).find((c) => c.status === 'active' && phaseOf(app, c) === 'running' && !participantOf(app, c.id, m.contact.id));
       if (!open) return '';
-      return `<div class="cm-box cm-ch"><span style="font-size:28px">${escapeHtml(open.emoji || '🔥')}</span><div class="grow"><strong>${escapeHtml(open.title)}</strong><div class="muted small">Läuft gerade – mach mit!</div></div><a class="btn ghost" href="${kit.gHref(p, g)}/challenges/${encodeURIComponent(open.id)}">Ansehen</a></div>`;
+      return `<div class="cm-box cm-ch"><span style="font-size:28px">${escapeHtml(open.emoji || '🔥')}</span><div class="grow"><strong>${escapeHtml(open.title)}</strong><div class="muted small">${tr(p, 'Läuft gerade – mach mit!', 'In progress – join in!')}</div></div><a class="btn ghost" href="${kit.gHref(p, g)}/challenges/${encodeURIComponent(open.id)}">${tr(p, 'Ansehen', 'View')}</a></div>`;
     });
     ui.notificationTarget.push((p, n) => {
       if (n.kind !== 'challenge') return undefined;

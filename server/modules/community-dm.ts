@@ -1,3 +1,4 @@
+import { locationEnglish } from '../services/location-money.js';
 import type { Module } from '../core/app.js';
 import { HttpError, bad, notFound, redirect, str, type RawResult } from '../core/http.js';
 import { escapeHtml } from '../core/template.js';
@@ -81,6 +82,7 @@ export const communityDmModule: Module = {
   ],
   register(app) {
     const { db, router } = app;
+    const tr = (p: PortalCtx, de: string, en: string) => locationEnglish(app, p.locationId) ? en : de;
     const ui = communityUi(app);
     ui.head.push(() => CSS);
     app.services.communityDm = {
@@ -123,7 +125,7 @@ export const communityDmModule: Module = {
     headerLinks.push((p: PortalCtx, m: PortalMember) => {
       if (!dmGroups(app, p.locationId, m.contact.id).length && !inbox(app, p.locationId, m.contact.id).length) return '';
       const n = unreadCount(app, p.locationId, m.contact.id);
-      return `<a class="pn-msg" href="${p.base}/community/messages" aria-label="Nachrichten${n ? ` (${n} ungelesen)` : ''}">${ICON_CHAT}${n ? `<b>${n > 99 ? '99+' : n}</b>` : ''}</a>`;
+      return `<a class="pn-msg" href="${p.base}/community/messages" aria-label="${tr(p, 'Nachrichten', 'Messages')}${n ? ` (${n} ${tr(p, 'ungelesen', 'unread')})` : ''}">${ICON_CHAT}${n ? `<b>${n > 99 ? '99+' : n}</b>` : ''}</a>`;
     });
     ui.notificationIcon.push((k) => (k === 'dm' ? ICON_CHAT : undefined));
     ui.notificationTarget.push((p, n) => {
@@ -144,9 +146,12 @@ export const communityDmModule: Module = {
       const kit = kitOf(app);
       const me = msg.sender_id === m.contact.id;
       const tz = kit.tz(p);
-      return `<div class="dm-b${me ? ' me' : ''}" id="m-${escapeHtml(msg.id)}"><div class="prose">${kit.renderText(p, msg.body, true)}</div><time datetime="${escapeHtml(msg.created_at)}" title="${escapeHtml(formatInTz(msg.created_at, tz))}">${escapeHtml(formatInTz(msg.created_at, tz, { weekday: undefined, day: undefined, month: undefined, year: undefined }))}</time></div>`;
+      const en = locationEnglish(app, p.locationId);
+      const title = en ? new Date(msg.created_at).toLocaleString('en-US', { timeZone: tz }) : formatInTz(msg.created_at, tz);
+      const time = en ? new Date(msg.created_at).toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }) : formatInTz(msg.created_at, tz, { weekday: undefined, day: undefined, month: undefined, year: undefined });
+      return `<div class="dm-b${me ? ' me' : ''}" id="m-${escapeHtml(msg.id)}"><div class="prose">${kit.renderText(p, msg.body, true)}</div><time datetime="${escapeHtml(msg.created_at)}" title="${escapeHtml(title)}">${escapeHtml(time)}</time></div>`;
     };
-    const dayLabel = (p: PortalCtx, iso: string) => formatInTz(iso, kitOf(app).tz(p), { weekday: 'long', year: undefined, hour: undefined, minute: undefined });
+    const dayLabel = (p: PortalCtx, iso: string) => locationEnglish(app, p.locationId) ? new Date(iso).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: kitOf(app).tz(p) }) : formatInTz(iso, kitOf(app).tz(p), { weekday: 'long', year: undefined, hour: undefined, minute: undefined });
 
     // --- inbox ---------------------------------------------------------------------------------------------------------------------
     router.get('/portal/:p/community/messages', 'public', (ctx) =>
@@ -161,15 +166,15 @@ export const communityDmModule: Module = {
             const name = team ? 'Team' : (pr?.display_name ?? nameOf(app, p.locationId, t.other));
             const href = `${kit.cbase(p)}/messages/${team ? TEAM : encodeURIComponent(pr?.handle ?? '')}`;
             if (!team && !pr) return '';
-            return `<li><a class="${t.unread ? 'un' : ''}" href="${href}">${team ? `<span class="av" style="background:var(--brand)" aria-hidden="true">★</span>` : kit.avatar(p, name, pr)}<span class="t"><div><strong>${escapeHtml(name)}</strong></div><div class="muted small">${escapeHtml(t.last_preview)}</div></span><span class="when">${t.unread ? `<span class="cm-n">${t.unread}</span><br>` : ''}${relTime(t.last_message_at)}</span></a></li>`;
+            return `<li><a class="${t.unread ? 'un' : ''}" href="${href}">${team ? `<span class="av" style="background:var(--brand)" aria-hidden="true">★</span>` : kit.avatar(p, name, pr)}<span class="t"><div><strong>${escapeHtml(name)}</strong></div><div class="muted small">${escapeHtml(t.last_preview)}</div></span><span class="when">${t.unread ? `<span class="cm-n">${t.unread}</span><br>` : ''}${locationEnglish(app, p.locationId) ? escapeHtml(new Date(t.last_message_at).toLocaleDateString('en-US', { timeZone: kit.tz(p) })) : relTime(t.last_message_at)}</span></a></li>`;
           })
           .join('');
         return kit.frame(
           p,
           m,
-          'Nachrichten',
-          `<div class="crumb"><a href="${kit.cbase(p)}">Community</a></div><div class="cm-row" style="margin-bottom:14px"><h1 class="grow" style="margin:0">Nachrichten</h1>${allowed ? `<a class="btn ghost" href="${kit.cbase(p)}/messages/${TEAM}">Team schreiben</a>` : ''}</div>
-<div class="cm-box" style="padding:0;max-width:760px;overflow:hidden">${rows ? `<ul class="dm-list">${rows}</ul>` : `<p class="cm-empty">${allowed ? 'Noch keine Nachrichten. Öffne ein Profil oder das Mitgliederverzeichnis und schreib jemandem.' : 'Nachrichten sind in deinen Gruppen ausgeschaltet.'}</p>`}</div>`,
+          tr(p, 'Nachrichten', 'Messages'),
+          `<div class="crumb"><a href="${kit.cbase(p)}">Community</a></div><div class="cm-row" style="margin-bottom:14px"><h1 class="grow" style="margin:0">${tr(p, 'Nachrichten', 'Messages')}</h1>${allowed ? `<a class="btn ghost" href="${kit.cbase(p)}/messages/${TEAM}">${tr(p, 'Team schreiben', 'Message team')}</a>` : ''}</div>
+<div class="cm-box" style="padding:0;max-width:760px;overflow:hidden">${rows ? `<ul class="dm-list">${rows}</ul>` : `<p class="cm-empty">${allowed ? tr(p, 'Noch keine Nachrichten. Öffne ein Profil oder das Mitgliederverzeichnis und schreib jemandem.', 'No messages yet. Open a profile or the member directory to send a message.') : tr(p, 'Nachrichten sind in deinen Gruppen ausgeschaltet.', 'Messages are disabled in your groups.')}</p>`}</div>`,
         );
       }),
     );
@@ -179,7 +184,7 @@ export const communityDmModule: Module = {
       const kit = kitOf(app);
       const team = other === TEAM;
       const pr = team ? undefined : kit.profile(p, other);
-      if (!team && !pr) return kit.errorPage(p, m, 'Dieses Mitglied gibt es nicht.', 404);
+      if (!team && !pr) return kit.errorPage(p, m, tr(p, 'Dieses Mitglied gibt es nicht.', 'This member does not exist.'), 404);
       const name = team ? 'Team' : pr!.display_name;
       const handle = team ? TEAM : pr!.handle;
       const th = threadOf(app, p.locationId, m.contact.id, other);
@@ -201,28 +206,28 @@ export const communityDmModule: Module = {
       const base = `${kit.cbase(p)}/messages/${encodeURIComponent(handle)}`;
       const menu = team
         ? ''
-        : `<details class="dm-menu"><summary aria-label="Mehr">⋯</summary><div class="pop">
-<form method="post" action="${base}/${blocked ? 'unblock' : 'block'}">${kit.tokenInput(m)}<button>${blocked ? 'Blockierung aufheben' : 'Blockieren'}</button></form>
-${msgs.filter((x) => x.sender_id === other).slice(-1).map((x) => `<form method="post" action="${base}/report" data-confirm="Die letzte Nachricht von ${escapeHtml(name)} ans Team melden?">${kit.tokenInput(m)}<input type="hidden" name="message_id" value="${escapeHtml(x.id)}"><button>Letzte Nachricht melden</button></form>`).join('')}
-<a class="cm-link" style="display:block;padding:10px 12px" href="${kit.cbase(p)}/u/${encodeURIComponent(handle)}">Profil ansehen</a></div></details>`;
+        : `<details class="dm-menu"><summary aria-label="${tr(p, 'Mehr', 'More')}">⋯</summary><div class="pop">
+<form method="post" action="${base}/${blocked ? 'unblock' : 'block'}">${kit.tokenInput(m)}<button>${blocked ? tr(p, 'Blockierung aufheben', 'Unblock') : tr(p, 'Blockieren', 'Block')}</button></form>
+${msgs.filter((x) => x.sender_id === other).slice(-1).map((x) => `<form method="post" action="${base}/report" data-confirm="${locationEnglish(app, p.locationId) ? `Report the last message from ${escapeHtml(name)}?` : `Die letzte Nachricht von ${escapeHtml(name)} ans Team melden?`}">${kit.tokenInput(m)}<input type="hidden" name="message_id" value="${escapeHtml(x.id)}"><button>${tr(p, 'Letzte Nachricht melden', 'Report last message')}</button></form>`).join('')}
+<a class="cm-link" style="display:block;padding:10px 12px" href="${kit.cbase(p)}/u/${encodeURIComponent(handle)}">${tr(p, 'Profil ansehen', 'View profile')}</a></div></details>`;
       return kit.frame(
         p,
         m,
-        `Nachricht an ${name}`,
-        `<div class="crumb"><a href="${kit.cbase(p)}/messages">Nachrichten</a></div>
+        `${tr(p, 'Nachricht an', 'Message to')} ${name}`,
+        `<div class="crumb"><a href="${kit.cbase(p)}/messages">${tr(p, 'Nachrichten', 'Messages')}</a></div>
 <div class="dm-head">${team ? `<span class="av" style="background:var(--brand)" aria-hidden="true">★</span>` : kit.avatar(p, name, pr)}<div><h1>${escapeHtml(name)}</h1>${online ? '<div class="muted small"><span class="dot on"></span> online</div>' : ''}</div>${menu}</div>
 ${opts.error ? `<div class="cm-err" role="alert">${escapeHtml(opts.error)}</div>` : ''}
-<div data-dm-thread data-poll="${base}/poll" data-last="${escapeHtml(last)}" data-scroll><div class="dm-thread" data-dm-list>${list || '<p class="muted">Noch keine Nachrichten – schreib die erste.</p>'}</div>
-${why ? `<p class="cm-hint" style="margin-top:14px">${escapeHtml(why)}</p>` : `<form class="dm-compose" method="post" action="${base}">${kit.tokenInput(m)}<textarea name="body" required maxlength="4000" rows="2" placeholder="Nachricht schreiben … (Enter sendet, Umschalt+Enter für eine neue Zeile)" aria-label="Nachricht">${escapeHtml(opts.draft ?? '')}</textarea><button class="btn">Senden</button></form>`}</div>`,
+<div data-dm-thread data-poll="${base}/poll" data-last="${escapeHtml(last)}" data-scroll><div class="dm-thread" data-dm-list>${list || `<p class="muted">${tr(p, 'Noch keine Nachrichten – schreib die erste.', 'No messages yet. Write the first one.')}</p>`}</div>
+${why ? `<p class="cm-hint" style="margin-top:14px">${escapeHtml(why)}</p>` : `<form class="dm-compose" method="post" action="${base}">${kit.tokenInput(m)}<textarea name="body" required maxlength="4000" rows="2" placeholder="${tr(p, 'Nachricht schreiben … (Enter sendet, Umschalt+Enter für eine neue Zeile)', 'Write a message … (Enter sends, Shift+Enter adds a line)')}" aria-label="${tr(p, 'Nachricht', 'Message')}">${escapeHtml(opts.draft ?? '')}</textarea><button class="btn">${tr(p, 'Senden', 'Send')}</button></form>`}</div>`,
         opts.status,
       );
     };
     router.get('/portal/:p/community/messages/:handle', 'public', (ctx) =>
       kitOf(app).withMember(ctx, (p, m) => {
         const other = byHandle(p.locationId, ctx.params.handle);
-        if (!other) return kitOf(app).errorPage(p, m, 'Dieses Mitglied gibt es nicht.', 404);
+        if (!other) return kitOf(app).errorPage(p, m, tr(p, 'Dieses Mitglied gibt es nicht.', 'This member does not exist.'), 404);
         // Somebody I can't see (no shared group) is not a conversation either – except an old one.
-        if (other !== TEAM && !threadOf(app, p.locationId, m.contact.id, other) && !sharedGroups(app, p.locationId, m.contact.id, other).length) return kitOf(app).errorPage(p, m, 'Dieses Mitglied gibt es nicht.', 404);
+        if (other !== TEAM && !threadOf(app, p.locationId, m.contact.id, other) && !sharedGroups(app, p.locationId, m.contact.id, other).length) return kitOf(app).errorPage(p, m, tr(p, 'Dieses Mitglied gibt es nicht.', 'This member does not exist.'), 404);
         return thread(p, m, other);
       }),
     );
@@ -244,7 +249,7 @@ ${why ? `<p class="cm-hint" style="margin-top:14px">${escapeHtml(why)}</p>` : `<
       kitOf(app).withMember(ctx, (p, m) => {
         const kit = kitOf(app);
         const other = byHandle(p.locationId, ctx.params.handle);
-        if (!other) return kit.errorPage(p, m, 'Dieses Mitglied gibt es nicht.', 404);
+        if (!other) return kit.errorPage(p, m, tr(p, 'Dieses Mitglied gibt es nicht.', 'This member does not exist.'), 404);
         try {
           sendDm(app, p.locationId, m.contact.id, other, ctx.body?.body);
         } catch (e) {
@@ -258,7 +263,7 @@ ${why ? `<p class="cm-hint" style="margin-top:14px">${escapeHtml(why)}</p>` : `<
       router.post(`/portal/:p/community/messages/:handle/${action}`, 'public', (ctx) =>
         kitOf(app).withMember(ctx, (p, m) => {
           const other = byHandle(p.locationId, ctx.params.handle);
-          if (!other || other === TEAM || other === m.contact.id) return kitOf(app).errorPage(p, m, 'Das geht hier nicht.', 400);
+          if (!other || other === TEAM || other === m.contact.id) return kitOf(app).errorPage(p, m, tr(p, 'Das geht hier nicht.', 'This action is not available here.'), 400);
           setBlocked(app, p.locationId, m.contact.id, other, action === 'block');
           return redirect(`${kitOf(app).cbase(p)}/messages/${encodeURIComponent(ctx.params.handle)}`, 303);
         }),
@@ -273,7 +278,7 @@ ${why ? `<p class="cm-hint" style="margin-top:14px">${escapeHtml(why)}</p>` : `<
           if (e instanceof HttpError) return kit.errorPage(p, m, e.message, e.status);
           throw e;
         }
-        return kit.frame(p, m, 'Danke', `<div class="cm-box cm-empty" style="max-width:560px"><p><strong>Danke – das Team schaut sich die Nachricht an.</strong></p><p class="small">Du kannst die Person zusätzlich blockieren.</p><p><a class="btn" href="${kit.cbase(p)}/messages/${encodeURIComponent(ctx.params.handle)}">Zurück</a></p></div>`);
+        return kit.frame(p, m, tr(p, 'Danke', 'Thank you'), `<div class="cm-box cm-empty" style="max-width:560px"><p><strong>${tr(p, 'Danke – das Team schaut sich die Nachricht an.', 'Thank you. The team will review the message.')}</strong></p><p class="small">${tr(p, 'Du kannst die Person zusätzlich blockieren.', 'You can also block this person.')}</p><p><a class="btn" href="${kit.cbase(p)}/messages/${encodeURIComponent(ctx.params.handle)}">${tr(p, 'Zurück', 'Back')}</a></p></div>`);
       }),
     );
 

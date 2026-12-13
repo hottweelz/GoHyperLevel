@@ -146,6 +146,7 @@ export function localResult(r: ReportResult): ReportResult {
   const t = tr('reports');
   return {
     ...r,
+    currencyBreakdown: r.currencyBreakdown?.map(localResult),
     source: { ...r.source, label: t(r.source.label) },
     dims: r.dims.map((d) => ({ ...d, label: labelText(d.label), values: d.values.map((v) => ({ ...v, l: valueText(v.l) })) })),
     measures: r.measures.map((m) => ({ ...m, label: labelText(m.label) })),

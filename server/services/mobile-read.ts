@@ -1,3 +1,4 @@
+import { locationCurrency, locationEnglish } from './location-money.js';
 import type { App } from '../core/app.js';
 import { notFound, type Ctx } from '../core/http.js';
 import { addDaysYmd, tzOffsetMinutes } from '../core/time.js';
@@ -15,7 +16,18 @@ import { maskContactFields, permits, resolve, scopeClauseFor, type Entity, type 
 
 const one = (app: App, sql: string, ...p: any[]) => Number(Object.values(app.db.get(sql, ...p) ?? { n: 0 })[0] ?? 0);
 const ids = (locs: Loc[]) => locs.map((l) => l.id);
+type CurrencyTotals = { currency: string; open_deals_value_cents: number; won_month_cents: number; revenue_today_cents: number; revenue_month_cents: number; open_invoices_cents: number };
+function addCurrencyTotals(app: App, out: Map<string, CurrencyTotals>, key: Exclude<keyof CurrencyTotals, 'currency'>, sql: string, ...params: any[]) {
+  for (const row of app.db.all<{ currency: string; v: number }>(sql, ...params)) {
+    const code = row.currency;
+    const total = out.get(code) ?? { currency: code, open_deals_value_cents: 0, won_month_cents: 0, revenue_today_cents: 0, revenue_month_cents: 0, open_invoices_cents: 0 };
+    total[key] += Number(row.v) || 0;
+    out.set(code, total);
+  }
+}
+
 const names = (locs: Loc[]) => new Map(locs.map((l) => [l.id, l.name]));
+const displayContact = (c: any, app?: App, locationId?: string) => app && locationId && locationEnglish(app, locationId) && c && ![c.first_name, c.last_name, c.email, c.phone].some(Boolean) ? 'Unknown' : contactName(c);
 const limitOf = (ctx: Ctx, def: number, max = 50) => clampInt(ctx.query.get('limit'), def, 1, max);
 /**
  * The record-access rules (docs/sales.md) for what the app lists: " AND <clause>" over one or more sub-accounts (each has its own rules),
@@ -97,6 +109,8 @@ export function summary(app: App, ctx: Ctx) {
   const conv = s('conversations');
   const cal = s('calendars');
   const t = now();
+  const currency = locationCurrency(app, ctx.locationId);
+  const byCurrency = new Map<string, CurrencyTotals>();
   const out = {
     leads_today: 0,
     leads_7d: 0,
@@ -113,9 +127,10 @@ export function summary(app: App, ctx: Ctx) {
     missed_calls_today: 0,
     rating: rating(app, s('reviews')),
     websites: websites(app, s('project')),
-    spark_revenue_30d: series(app, pay, 30, 'invoices', 'paid_at', `COALESCE(SUM(${paidRevenueSql()}), 0)`, `status = 'paid'`),
+    spark_revenue_30d: series(app, pay, 30, 'invoices', 'paid_at', `COALESCE(SUM(${paidRevenueSql()}), 0)`, `status = 'paid' AND currency = ?`, [currency]),
     spark_leads_14d: series(app, contacts, 14, 'contacts', 'created_at', 'COUNT(*)', `1 = 1${narrow(app, ctx, contacts, 'contacts', 'contacts').sql}`, narrow(app, ctx, contacts, 'contacts', 'contacts').params),
-    currency: 'EUR',
+    currency,
+    by_currency: [] as CurrencyTotals[],
     updated_at: t,
   };
   for (const [tz, g] of byTz(contacts)) {
@@ -139,17 +154,24 @@ export function summary(app: App, ctx: Ctx) {
     const dn = narrow(app, ctx, g, 'deals', 'opportunities');
     // Locations where the person may not see the amount of deals add nothing to the sums.
     const money = g.filter((l) => !rulesIn(app, ctx, l.id)?.hidden.deals.has('value'));
-    const open = app.db.get(`SELECT COUNT(*) n, COALESCE(SUM(value), 0) v FROM opportunities WHERE location_id IN (${q}) AND status = 'open'${dn.sql}`, ...ids(g), ...dn.params)!;
+    const open = app.db.get(`SELECT COUNT(*) n, COALESCE(SUM(CASE WHEN currency = ? THEN value ELSE 0 END), 0) v FROM opportunities WHERE location_id IN (${q}) AND status = 'open'${dn.sql}`, currency, ...ids(g), ...dn.params)!;
     out.open_deals_count += Number(open.n);
+    if (money.length === g.length) {
+      addCurrencyTotals(app, byCurrency, 'open_deals_value_cents', `SELECT currency, COALESCE(SUM(value), 0) * 100 AS v FROM opportunities WHERE location_id IN (${q}) AND status = 'open'${dn.sql} GROUP BY currency`, ...ids(g), ...dn.params);
+      addCurrencyTotals(app, byCurrency, 'won_month_cents', `SELECT currency, COALESCE(SUM(value), 0) * 100 AS v FROM opportunities WHERE location_id IN (${q}) AND status = 'won' AND COALESCE(closed_at, updated_at) >= ?${dn.sql} GROUP BY currency`, ...ids(g), b.monthStart, ...dn.params);
+    }
     if (money.length === g.length) out.open_deals_value_cents += Number(open.v) * 100;
-    if (money.length === g.length) out.won_month_cents += one(app, `SELECT COALESCE(SUM(value), 0) FROM opportunities WHERE location_id IN (${q}) AND status = 'won' AND COALESCE(closed_at, updated_at) >= ?${dn.sql}`, ...ids(g), b.monthStart, ...dn.params) * 100;
+    if (money.length === g.length) out.won_month_cents += one(app, `SELECT COALESCE(SUM(value), 0) FROM opportunities WHERE location_id IN (${q}) AND status = 'won' AND COALESCE(closed_at, updated_at) >= ? AND currency = ?${dn.sql}`, ...ids(g), b.monthStart, currency, ...dn.params) * 100;
   }
   for (const [tz, g] of byTz(pay)) {
     const b = bounds(tz);
     const q = marks(g.length);
-    out.revenue_today_cents += one(app, `SELECT COALESCE(SUM(${paidRevenueSql()}), 0) FROM invoices WHERE location_id IN (${q}) AND status = 'paid' AND paid_at >= ?`, ...ids(g), b.dayStart);
-    out.revenue_month_cents += one(app, `SELECT COALESCE(SUM(${paidRevenueSql()}), 0) FROM invoices WHERE location_id IN (${q}) AND status = 'paid' AND paid_at >= ?`, ...ids(g), b.monthStart);
-    out.open_invoices_cents += one(app, `SELECT COALESCE(SUM(MAX(0, total_cents - paid_cents - credited_cents - deducted_cents)), 0) FROM invoices WHERE location_id IN (${q}) AND kind = 'invoice' AND status = 'sent'`, ...ids(g));
+    addCurrencyTotals(app, byCurrency, 'revenue_today_cents', `SELECT currency, COALESCE(SUM(${paidRevenueSql()}), 0) AS v FROM invoices WHERE location_id IN (${q}) AND status = 'paid' AND paid_at >= ? GROUP BY currency`, ...ids(g), b.dayStart);
+    addCurrencyTotals(app, byCurrency, 'revenue_month_cents', `SELECT currency, COALESCE(SUM(${paidRevenueSql()}), 0) AS v FROM invoices WHERE location_id IN (${q}) AND status = 'paid' AND paid_at >= ? GROUP BY currency`, ...ids(g), b.monthStart);
+    addCurrencyTotals(app, byCurrency, 'open_invoices_cents', `SELECT currency, COALESCE(SUM(MAX(0, total_cents - paid_cents - credited_cents - deducted_cents)), 0) AS v FROM invoices WHERE location_id IN (${q}) AND kind = 'invoice' AND status = 'sent' GROUP BY currency`, ...ids(g));
+    out.revenue_today_cents += one(app, `SELECT COALESCE(SUM(${paidRevenueSql()}), 0) FROM invoices WHERE location_id IN (${q}) AND status = 'paid' AND paid_at >= ? AND currency = ?`, ...ids(g), b.dayStart, currency);
+    out.revenue_month_cents += one(app, `SELECT COALESCE(SUM(${paidRevenueSql()}), 0) FROM invoices WHERE location_id IN (${q}) AND status = 'paid' AND paid_at >= ? AND currency = ?`, ...ids(g), b.monthStart, currency);
+    out.open_invoices_cents += one(app, `SELECT COALESCE(SUM(MAX(0, total_cents - paid_cents - credited_cents - deducted_cents)), 0) FROM invoices WHERE location_id IN (${q}) AND kind = 'invoice' AND status = 'sent' AND currency = ?`, ...ids(g), currency);
   }
   for (const [tz, g] of byTz(conv)) {
     const b = bounds(tz);
@@ -168,6 +190,7 @@ export function summary(app: App, ctx: Ctx) {
       b.dayEnd,
     );
   }
+  out.by_currency = [...byCurrency.values()].sort((a, b) => a.currency.localeCompare(b.currency));
   return out;
 }
 
@@ -203,7 +226,7 @@ export function inbox(app: App, ctx: Ctx) {
         location_id: v.location_id,
         location_name: n.get(v.location_id) ?? '',
         contact_id: v.contact_id,
-        contact_name: contactName(v),
+        contact_name: displayContact(v, app, v.location_id),
         channel: channel || null,
         last_message: rules?.hidden.conversations.has('preview') ? '' : plain(v.last_message, 300),
         last_direction: direction || null,
@@ -248,7 +271,7 @@ export async function conversation(app: App, ctx: Ctx, conversationId: string) {
     location_name: loc.name,
     unread: Number(v.unread ?? 0),
     starred: !!v.starred,
-    contact: { id: c.id, name: contactName(c), phone: c.phone || null, email: c.email || null },
+    contact: { id: c.id, name: displayContact(c, app, loc.id), phone: c.phone || null, email: c.email || null },
     channels,
     messages,
   };
@@ -258,7 +281,7 @@ export function messageOut(m: any) {
   return { id: m.id, direction: m.direction, channel: m.channel, subject: m.subject || null, body: plain(m.body), at: m.created_at, status: m.status, error: m.error || null };
 }
 
-export function taskOut(t: any, n: Map<string, string>) {
+export function taskOut(t: any, n: Map<string, string>, app?: App) {
   return {
     id: t.id,
     title: t.title,
@@ -268,7 +291,7 @@ export function taskOut(t: any, n: Map<string, string>) {
     location_id: t.location_id,
     location_name: n.get(t.location_id) ?? '',
     contact_id: t.contact_id ?? null,
-    contact_name: t.contact_id ? contactName(t) : null,
+    contact_name: t.contact_id ? displayContact(t, app, t.location_id) : null,
     assigned_to: t.assigned_to ?? null,
   };
 }
@@ -300,12 +323,12 @@ export function tasks(app: App, ctx: Ctx) {
     );
   }
   out.sort((a, b) => (filter === 'done' ? String(b.completed_at ?? '').localeCompare(String(a.completed_at ?? '')) : String(a.due_at ?? '9999').localeCompare(String(b.due_at ?? '9999'))));
-  return out.slice(0, limit).map((r) => taskOut(r, n));
+  return out.slice(0, limit).map((r) => taskOut(r, n, app));
 }
 
 const URL_RE = /https?:\/\/[^\s<>"']+/i;
 
-export function appointmentOut(a: any, n: Map<string, string>) {
+export function appointmentOut(a: any, n: Map<string, string>, app?: App) {
   let settings: any = {};
   try {
     settings = typeof a.calendar_settings === 'string' ? JSON.parse(a.calendar_settings) : (a.calendar_settings ?? {});
@@ -322,7 +345,7 @@ export function appointmentOut(a: any, n: Map<string, string>) {
     end: a.end_at,
     status: a.status,
     contact_id: a.contact_id ?? null,
-    contact_name: a.contact_id ? contactName(a) : null,
+    contact_name: a.contact_id ? displayContact(a, app, a.location_id) : null,
     phone: a.phone || null,
     meeting_url: url,
     host_id: a.assignee_id ?? null,
@@ -347,15 +370,15 @@ export function appointments(app: App, ctx: Ctx) {
       ...app.db.all(`${APPOINTMENT_SELECT} WHERE a.location_id IN (${marks(g.length)}) AND a.status != 'blocked' AND a.start_at >= ? AND a.start_at < ? ORDER BY a.start_at LIMIT 200`, ...ids(g), b.dayStart, b.daysAgo(-days)),
     );
   }
-  return out.sort((a, b) => a.start_at.localeCompare(b.start_at)).map((a) => appointmentOut(a, n));
+  return out.sort((a, b) => a.start_at.localeCompare(b.start_at)).map((a) => appointmentOut(a, n, app));
 }
 
-export function dealOut(o: any, n: Map<string, string>, stages: Map<string, string>) {
+export function dealOut(o: any, n: Map<string, string>, stages: Map<string, string>, fallbackCurrency = 'EUR', app?: App) {
   return {
     id: o.id,
     name: o.name,
     value_cents: Number(o.value ?? 0) * 100,
-    currency: o.currency || 'EUR',
+    currency: o.currency || fallbackCurrency,
     expected_close_date: o.expected_close_date ?? null,
     lost_reason: o.lost_reason || null,
     status: o.status,
@@ -363,7 +386,7 @@ export function dealOut(o: any, n: Map<string, string>, stages: Map<string, stri
     stage_name: stages.get(`${o.pipeline_id}:${o.stage_id}`) ?? '',
     pipeline_id: o.pipeline_id,
     contact_id: o.contact_id,
-    contact_name: contactName(o),
+    contact_name: displayContact(o, app, o.location_id),
     location_id: o.location_id,
     location_name: n.get(o.location_id) ?? '',
     updated_at: o.updated_at,
@@ -411,14 +434,14 @@ export function deals(app: App, ctx: Ctx) {
         )
         .map((o) => {
           const rules = rulesIn(app, ctx, o.location_id);
-          const out = dealOut(o, n, stages);
+          const out = dealOut(o, n, stages, locationCurrency(app, o.location_id), app);
           return rules ? { ...maskContactFields(rules, out), ...(rules.hidden.deals.has('value') ? { value_cents: 0 } : {}) } : out;
         })
     : [];
   return { pipelines, top };
 }
 
-export function callOut(c: any, n: Map<string, string>) {
+export function callOut(c: any, n: Map<string, string>, app?: App) {
   const missed = c.direction === 'in' && !c.answered && ['completed', 'missed', 'voicemail', 'busy', 'no-answer', 'failed', 'canceled'].includes(c.status);
   return {
     id: c.id,
@@ -428,7 +451,7 @@ export function callOut(c: any, n: Map<string, string>) {
     from: c.from_number || null,
     to: c.to_number || null,
     contact_id: c.contact_id ?? null,
-    contact_name: c.contact_id ? contactName(c) : null,
+    contact_name: c.contact_id ? displayContact(c, app, c.location_id) : null,
     at: c.started_at,
     duration_s: Number(c.duration ?? 0),
     has_voicemail: c.status === 'voicemail' && !!c.recording_sid,
@@ -457,7 +480,7 @@ export function calls(app: App, ctx: Ctx) {
       limitOf(ctx, 10),
     )
     .map((c) => {
-      const out = callOut(c, n);
+      const out = callOut(c, n, app);
       // …and a hidden phone number stays hidden with the call that carries it.
       return rulesIn(app, ctx, c.location_id)?.hidden.contacts.has('phone') ? { ...out, from: null, to: null } : out;
     });
@@ -521,7 +544,7 @@ export function reviews(app: App, ctx: Ctx) {
         ...ids(locs),
         limit,
       )
-      .map((r) => ({ id: r.id, author: r.contact_id ? contactName(r) : 'Kunde', rating: Number(r.rating), text: r.comment ?? '', at: r.responded_at ?? r.created_at, source: 'intern', replied: false, location_id: r.location_id, location_name: n.get(r.location_id) ?? '', link: null })),
+      .map((r) => ({ id: r.id, author: r.contact_id ? displayContact(r, app, r.location_id) : (locationEnglish(app, r.location_id) ? 'Customer' : 'Kunde'), rating: Number(r.rating), text: r.comment ?? '', at: r.responded_at ?? r.created_at, source: 'intern', replied: false, location_id: r.location_id, location_name: n.get(r.location_id) ?? '', link: null })),
   ]
     .sort((a, b) => String(b.at).localeCompare(String(a.at)))
     .slice(0, limit);
@@ -550,20 +573,25 @@ export function reviews(app: App, ctx: Ctx) {
 export function payments(app: App, ctx: Ctx) {
   const locs = scope(app, ctx, 'payments');
   const n = names(locs);
-  const out = { today_cents: 0, month_cents: 0, open_invoices_cents: 0, overdue_count: 0, latest: [] as any[], currency: 'EUR' };
+  const currency = locationCurrency(app, ctx.locationId);
+  const byCurrency = new Map<string, CurrencyTotals>();
+  const out = { today_cents: 0, month_cents: 0, open_invoices_cents: 0, overdue_count: 0, latest: [] as any[], currency, by_currency: [] as CurrencyTotals[] };
   if (!locs.length) return out;
   const at = new Date();
   const zones = new Map(locs.map((l) => [l.id, l.timezone || 'Europe/Berlin']));
   for (const [tz, g] of byTz(locs)) {
     const b = bounds(tz, at);
     const q = marks(g.length);
-    out.today_cents += one(app, `SELECT COALESCE(SUM(${paidRevenueSql()}), 0) FROM invoices WHERE location_id IN (${q}) AND status = 'paid' AND paid_at >= ?`, ...ids(g), b.dayStart);
-    out.month_cents += one(app, `SELECT COALESCE(SUM(${paidRevenueSql()}), 0) FROM invoices WHERE location_id IN (${q}) AND status = 'paid' AND paid_at >= ?`, ...ids(g), b.monthStart);
+    addCurrencyTotals(app, byCurrency, 'revenue_today_cents', `SELECT currency, COALESCE(SUM(${paidRevenueSql()}), 0) AS v FROM invoices WHERE location_id IN (${q}) AND status = 'paid' AND paid_at >= ? GROUP BY currency`, ...ids(g), b.dayStart);
+    addCurrencyTotals(app, byCurrency, 'revenue_month_cents', `SELECT currency, COALESCE(SUM(${paidRevenueSql()}), 0) AS v FROM invoices WHERE location_id IN (${q}) AND status = 'paid' AND paid_at >= ? GROUP BY currency`, ...ids(g), b.monthStart);
+    addCurrencyTotals(app, byCurrency, 'open_invoices_cents', `SELECT currency, COALESCE(SUM(MAX(0, total_cents - paid_cents - credited_cents - deducted_cents)), 0) AS v FROM invoices WHERE location_id IN (${q}) AND kind = 'invoice' AND status = 'sent' GROUP BY currency`, ...ids(g));
+    out.today_cents += one(app, `SELECT COALESCE(SUM(${paidRevenueSql()}), 0) FROM invoices WHERE location_id IN (${q}) AND status = 'paid' AND paid_at >= ? AND currency = ?`, ...ids(g), b.dayStart, currency);
+    out.month_cents += one(app, `SELECT COALESCE(SUM(${paidRevenueSql()}), 0) FROM invoices WHERE location_id IN (${q}) AND status = 'paid' AND paid_at >= ? AND currency = ?`, ...ids(g), b.monthStart, currency);
     // overdue from the day after the due day in each sub-account's zone (calendar days, like dunning and reports)
     out.overdue_count += one(app, `SELECT COUNT(*) FROM invoices WHERE location_id IN (${q}) AND kind = 'invoice' AND status = 'sent' AND total_cents - paid_cents - credited_cents - deducted_cents > 0 AND due_at IS NOT NULL AND ${overdue()}`, ...ids(g), b.today, b.dayStart);
   }
   const q = marks(locs.length);
-  out.open_invoices_cents = one(app, `SELECT COALESCE(SUM(MAX(0, total_cents - paid_cents - credited_cents - deducted_cents)), 0) FROM invoices WHERE location_id IN (${q}) AND kind = 'invoice' AND status = 'sent'`, ...ids(locs));
+  out.open_invoices_cents = one(app, `SELECT COALESCE(SUM(MAX(0, total_cents - paid_cents - credited_cents - deducted_cents)), 0) FROM invoices WHERE location_id IN (${q}) AND kind = 'invoice' AND status = 'sent' AND currency = ?`, ...ids(locs), currency);
   out.latest = app.db
     .all(
       `SELECT i.id, i.kind, i.number, i.title, i.total_cents, i.paid_cents, i.credited_cents, i.deducted_cents, i.currency, i.status, i.paid_at, i.due_at, i.issued_at, i.location_id, c.first_name, c.last_name, c.email, c.phone, c.company, i.contact_id
@@ -576,16 +604,17 @@ export function payments(app: App, ctx: Ctx) {
       id: i.id,
       kind: i.kind,
       number: i.number,
-      title: i.title || `${i.kind === 'estimate' ? 'Angebot' : 'Rechnung'} ${i.number}`,
-      contact_name: i.contact_id ? i.company || contactName(i) : null,
+      title: i.title || `${locationEnglish(app, i.location_id) ? (i.kind === 'estimate' ? 'Quote' : 'Invoice') : (i.kind === 'estimate' ? 'Angebot' : 'Rechnung')} ${i.number}`,
+      contact_name: i.contact_id ? i.company || displayContact(i, app, i.location_id) : null,
       total_cents: Number(i.total_cents ?? 0),
-      currency: i.currency || 'EUR',
+      currency: i.currency || locationCurrency(app, i.location_id),
       status: i.status,
       overdue: i.kind === 'invoice' && i.status === 'sent' && openCents(i as any) > 0 && !!i.due_at && daysOverdue(i.due_at, at, zones.get(i.location_id)) > 0,
       paid_at: i.paid_at ?? null,
       location_id: i.location_id,
       location_name: n.get(i.location_id) ?? '',
     }));
+  out.by_currency = [...byCurrency.values()].sort((a, b) => a.currency.localeCompare(b.currency));
   return out;
 }
 
@@ -626,8 +655,8 @@ export async function social(app: App, ctx: Ctx) {
   });
 }
 
-export function contactOut(c: any, n: Map<string, string>) {
-  return { id: c.id, name: contactName(c), first_name: c.first_name ?? '', last_name: c.last_name ?? '', email: c.email || null, phone: c.phone || null, company: c.company || null, location_id: c.location_id, location_name: n.get(c.location_id) ?? '' };
+export function contactOut(c: any, n: Map<string, string>, app?: App) {
+  return { id: c.id, name: displayContact(c, app, c.location_id), first_name: c.first_name ?? '', last_name: c.last_name ?? '', email: c.email || null, phone: c.phone || null, company: c.company || null, location_id: c.location_id, location_name: n.get(c.location_id) ?? '' };
 }
 
 export function contacts(app: App, ctx: Ctx) {
@@ -646,7 +675,7 @@ export function contacts(app: App, ctx: Ctx) {
   if (cn.sql) (where.push(cn.sql.replace(/^ AND /, '')), params.push(...cn.params));
   return app.db
     .all(`SELECT id, location_id, first_name, last_name, email, phone, company FROM contacts WHERE ${where.join(' AND ')} ORDER BY ${q ? 'first_name, last_name' : 'COALESCE(last_activity_at, updated_at) DESC'} LIMIT ?`, ...params, limitOf(ctx, 20))
-    .map((c) => contactOut(maskContactFields(rulesIn(app, ctx, c.location_id), c), n));
+    .map((c) => contactOut(maskContactFields(rulesIn(app, ctx, c.location_id), c), n, app));
 }
 
 export { names as locationNames };

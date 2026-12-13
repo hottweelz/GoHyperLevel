@@ -204,11 +204,11 @@ export const adsCampaignsModule: Module = {
       return { from: addDaysYmd(to, -29), to };
     };
 
-    const metricsOf = (r: any) => ({ spend_cents: r.spend_cents, impressions: r.impressions, clicks: r.clicks, ctr: r.ctr, platform_leads: r.platform_leads, crm_leads: r.crm_leads, cpl_cents: r.cpl_cents, revenue_cents: r.revenue_cents, roas: r.roas, currency: r.currency });
+    const metricsOf = (r: any) => ({ spend_cents: r.spend_cents, spend_by_currency: r.spend_by_currency, currency_mixed: r.currency_mixed, impressions: r.impressions, clicks: r.clicks, ctr: r.ctr, platform_leads: r.platform_leads, crm_leads: r.crm_leads, cpl_cents: r.cpl_cents, revenue_cents: r.revenue_cents, roas: r.roas, currency: r.currency });
 
     /** HyperLevel's campaigns, the ad account's other campaigns and the numbers of the ad reporting in one list. */
     const listAll = (locationId: string, from: string, to: string, model: 'first' | 'last') => {
-      const report = app.services.adsReport?.(locationId, from, to, model) ?? { rows: [], totals: null, attribution: false };
+      const report = app.services.adsReport?.(locationId, from, to, model, true) ?? { rows: [], totals: null, attribution: false };
       const metrics = new Map<string, any>((report.rows as any[]).map((r) => [`${r.platform}:${r.campaign_id}`, r]));
       const remotes = db.all('SELECT * FROM ads_remote WHERE location_id = ?', locationId);
       const byRemote = new Map(remotes.map((r) => [`${r.platform}:${r.campaign_id}`, r]));

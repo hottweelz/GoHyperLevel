@@ -16,6 +16,20 @@
   'use strict';
   if (window.__pghlBoot) return;
 
+  function lang() {
+    try {
+      var saved = localStorage.getItem('pghl.lang');
+      if (saved === 'de' || saved === 'en' || saved === 'es') return saved;
+    } catch (e) {}
+    var tags = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ''];
+    for (var i = 0; i < tags.length; i++) {
+      var base = String(tags[i]).toLowerCase().split(/[-_]/)[0];
+      if (base === 'de' || base === 'en' || base === 'es') return base;
+    }
+    return 'de';
+  }
+  function tr(de, en, es) { var l = lang(); return l === 'en' ? en : l === 'es' ? es : de; }
+
   var MOUNT_TIMEOUT = 10000;
   var MAX_ERRORS = 20;
   var REPORT_COOLDOWN = 10 * 60 * 1000;
@@ -33,7 +47,7 @@
   function add(kind, message, source, line, col, stack) {
     boot.errors.push({
       kind: kind,
-      message: clip(message, 300) || 'Unbekannter Fehler',
+      message: clip(message, 300) || tr('Unbekannter Fehler', 'Unknown error', 'Error desconocido'),
       source: clip(source, 200),
       line: Number(line) || 0,
       col: Number(col) || 0,
@@ -54,23 +68,23 @@
         // Failed loads of scripts and stylesheets do not bubble: only the capture phase sees them (images are noise).
         if (t.tagName === 'SCRIPT' || t.tagName === 'LINK') {
           var url = t.src || t.href || '';
-          add('resource', 'Datei nicht geladen: ' + (url.replace(/^https?:\/\/[^/]+/, '') || t.tagName), url, 0, 0, '');
+          add('resource', tr('Datei nicht geladen: ', 'File failed to load: ', 'No se cargó el archivo: ') + (url.replace(/^https?:\/\/[^/]+/, '') || t.tagName), url, 0, 0, '');
         }
         return;
       }
       var err = ev && ev.error;
-      var message = err && err.message ? (err.name || 'Error') + ': ' + err.message : (ev && ev.message) || 'Fehler';
+      var message = err && err.message ? (err.name || 'Error') + ': ' + err.message : (ev && ev.message) || tr('Fehler', 'Error', 'Error');
       add('error', message, ev && ev.filename, ev && ev.lineno, ev && ev.colno, err && err.stack);
     },
     true,
   );
   window.addEventListener('unhandledrejection', function (ev) {
     var r = ev && ev.reason;
-    var message = r && r.message ? (r.name || 'Error') + ': ' + r.message : 'Unbehandelt: ' + clip(r, 200);
+    var message = r && r.message ? (r.name || 'Error') + ': ' + r.message : tr('Unbehandelt: ', 'Unhandled: ', 'No controlado: ') + clip(r, 200);
     add('rejection', message, '', 0, 0, r && r.stack);
   });
   document.addEventListener('securitypolicyviolation', function (ev) {
-    add('csp', 'Blockiert (' + (ev.violatedDirective || 'CSP') + '): ' + (ev.blockedURI || ''), ev.sourceFile, ev.lineNumber, ev.columnNumber, '');
+    add('csp', tr('Blockiert (', 'Blocked (', 'Bloqueado (') + (ev.violatedDirective || 'CSP') + '): ' + (ev.blockedURI || ''), ev.sourceFile, ev.lineNumber, ev.columnNumber, '');
   });
 
   function root() {
@@ -163,22 +177,22 @@
     var wrap = el('div', 'box-sizing:border-box;max-width:520px;margin:0 auto;padding:32px 20px;padding:max(32px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(32px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));font:16px/1.5 system-ui,-apple-system,Roboto,sans-serif;color:' + fg);
     wrap.setAttribute('id', 'pghl-boot-fallback');
     wrap.setAttribute('role', 'alert');
-    wrap.appendChild(el('h1', 'font-size:22px;margin:0 0 8px', 'Die App konnte nicht starten'));
-    wrap.appendChild(el('p', 'margin:0 0 16px;color:' + muted, 'Die Oberfläche wurde nicht geladen. Meist hilft Neu laden; wenn nicht, die gespeicherten Offline-Daten löschen.'));
-    var detail = clip(reason, 300) || boot.text(3) || 'Keine Fehlermeldung – eine Datei der App kam nicht an oder wurde blockiert.';
+    wrap.appendChild(el('h1', 'font-size:22px;margin:0 0 8px', tr('Die App konnte nicht starten', 'The app could not start', 'La aplicación no pudo iniciarse')));
+    wrap.appendChild(el('p', 'margin:0 0 16px;color:' + muted, tr('Die Oberfläche wurde nicht geladen. Meist hilft Neu laden; wenn nicht, die gespeicherten Offline-Daten löschen.', 'The app did not load. Try reloading; if that fails, clear the saved offline data.', 'La aplicación no se cargó. Vuelve a cargarla; si no funciona, borra los datos sin conexión.')));
+    var detail = clip(reason, 300) || boot.text(3) || tr('Keine Fehlermeldung – eine Datei der App kam nicht an oder wurde blockiert.', 'No error message: an app file did not load or was blocked.', 'Sin mensaje de error: un archivo no se cargó o fue bloqueado.');
     wrap.appendChild(el('pre', 'white-space:pre-wrap;word-break:break-word;margin:0 0 16px;padding:12px;border-radius:10px;font:12px/1.4 ui-monospace,monospace;background:' + card + ';color:' + fg, detail));
     var status = el('p', 'margin:0 0 12px;color:' + muted + ';min-height:1.4em');
-    var reload = el('button', button + 'border:0;background:#2563eb;color:#fff', 'Neu laden');
+    var reload = el('button', button + 'border:0;background:#2563eb;color:#fff', tr('Neu laden', 'Reload', 'Volver a cargar'));
     reload.setAttribute('type', 'button');
     reload.addEventListener('click', function () {
       location.reload();
     });
-    var clear = el('button', button + 'border:1px solid ' + muted + ';background:transparent;color:' + fg, 'Offline-Daten löschen');
+    var clear = el('button', button + 'border:1px solid ' + muted + ';background:transparent;color:' + fg, tr('Offline-Daten löschen', 'Clear offline data', 'Borrar datos sin conexión'));
     clear.setAttribute('type', 'button');
     clear.addEventListener('click', function () {
-      status.textContent = 'Wird gelöscht …';
+      status.textContent = tr('Wird gelöscht …', 'Clearing …', 'Borrando …');
       boot.clearOffline().then(function () {
-        status.textContent = 'Gelöscht – die App lädt neu.';
+        status.textContent = tr('Gelöscht – die App lädt neu.', 'Cleared. Reloading the app.', 'Datos borrados. La aplicación se vuelve a cargar.');
         location.reload();
       });
     });
@@ -276,7 +290,7 @@
     } catch (e) {
       return false;
     }
-    add('heal', 'Offline-Daten automatisch gelöscht (Service Worker aktiv, App nicht gestartet)', '', 0, 0, '');
+    add('heal', tr('Offline-Daten automatisch gelöscht (Service Worker aktiv, App nicht gestartet)', 'Offline data cleared automatically (service worker active, app did not start)', 'Datos sin conexión borrados automáticamente (service worker activo, la aplicación no se inició)'), '', 0, 0, '');
     boot.clearOffline().then(function () {
       location.reload();
     });

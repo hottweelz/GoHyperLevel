@@ -5,6 +5,7 @@ import { normalizeEmail, normalizePhone } from '../core/util.js';
 import { evaluate, ExprError } from './expr.js';
 import { DATE_OPS, DATE_UNITS, FormatError, NUMBER_OPS, TEXT_OPS, dateOp, numberOp, parseNumber, textOp, tzOrDefault } from './formatters.js';
 import { upsertContact } from './contacts.js';
+import { locationCurrency, locationEnglish, locationMoney } from './location-money.js';
 import type { ActionOutcome } from './workflow-engine.js';
 import { assign, describeTarget, preview, readPath, requireText, resolve, rowsOf, text, toText, tzOf, type ActionDef, type FieldDef } from './wfx-kit.js';
 
@@ -155,9 +156,9 @@ export function dataActions(app: App): ActionDef[] {
       ],
       sample: { op: 'currency', input: '{{contact.custom.betrag}}', currency: 'EUR', save_to: 'var.betrag_text' },
     },
-    run: (_run, step, vars) => {
+    run: (run, step, vars) => {
       try {
-        const o = { digits: step.digits === '' || step.digits === undefined ? undefined : Number(step.digits), locale: step.locale, currency: step.currency, min: step.min === '' ? undefined : Number(step.min), max: step.max === '' ? undefined : Number(step.max), width: step.width === '' ? undefined : Number(step.width) };
+        const o = { digits: step.digits === '' || step.digits === undefined ? undefined : Number(step.digits), locale: step.locale || (locationEnglish(app, run.location_id) ? 'en-US' : 'de-DE'), currency: step.currency || locationCurrency(app, run.location_id), min: step.min === '' ? undefined : Number(step.min), max: step.max === '' ? undefined : Number(step.max), width: step.width === '' ? undefined : Number(step.width) };
         const v = numberOp(String(step.op ?? 'round'), resolve(step.input, vars), o);
         const out = assign({ result: '' }, step.save_to, v);
         out.result = `${describeTarget(step.save_to)} = ${preview(v)}`;
@@ -762,7 +763,7 @@ export function dataActions(app: App): ActionDef[] {
       const pipe = parseJson(db.get<any>('SELECT * FROM pipelines WHERE id = ? AND location_id = ?', o.pipeline_id, run.location_id), ['stages']);
       const stage = pipe?.stages?.find((s: any) => s.id === o.stage_id);
       const deal = { id: o.id, name: o.name, value: o.value, status: o.status, pipeline_id: o.pipeline_id, pipeline_name: pipe?.name ?? '', stage_id: o.stage_id, stage_name: stage?.name ?? '', created_at: o.created_at };
-      return { result: `Deal „${o.name}“ (${o.value} €, ${stage?.name ?? o.status})`, vars: { deal_found: true, deal }, output: deal };
+      return { result: `Deal „${o.name}“ (${locationMoney(app, run.location_id, Number(o.value) * 100, o.currency)}, ${stage?.name ?? o.status})`, vars: { deal_found: true, deal }, output: deal };
     },
   });
 

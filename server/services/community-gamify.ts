@@ -1,3 +1,4 @@
+import { locationEnglish } from './location-money.js';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { App } from '../core/app.js';
@@ -154,7 +155,7 @@ export function awardBadge(app: App, g: any, contactId: string, badge: Badge, by
   if (!r.changes) return false;
   logActivity(app, g.location_id, contactId, 'community.badge', `Abzeichen „${badge.name}“ erhalten (${g.name})`);
   if (badge.points) award(app, g, contactId, badge.points, 'badge', badge.id);
-  notify(app, g, [contactId], { kind: 'badge', text: `Neues Abzeichen: ${badge.emoji ? `${badge.emoji} ` : ''}${badge.name}` });
+  notify(app, g, [contactId], { kind: 'badge', text: `${locationEnglish(app, g.location_id) ? 'New badge' : 'Neues Abzeichen'}: ${badge.emoji ? `${badge.emoji} ` : ''}${badge.name}` });
   app.events.emit(g.location_id, 'community.badge_earned', { contactId, groupId: g.id, group: { id: g.id, name: g.name }, badge: { id: badge.id, name: badge.name, emoji: badge.emoji }, by });
   return true;
 }
@@ -336,14 +337,16 @@ export function closedByRules(app: App, g: { id: string }, contactId: string): M
   const out = new Map<string, string>();
   const rules = channelRules(app, g.id).filter((r) => r.min_level > 1 || r.tier_ids.length);
   if (!rules.length) return out;
+  const locationId = app.db.get<{ location_id: string }>('SELECT location_id FROM community_groups WHERE id = ?', g.id)?.location_id;
+  const en = !!locationId && locationEnglish(app, locationId);
   const lvl = app.db.get<{ level: number }>('SELECT level FROM community_members WHERE group_id = ? AND contact_id = ?', g.id, contactId)?.level ?? 1;
   const tier = app.db.get<{ tier_id: string | null }>('SELECT tier_id FROM community_memberships WHERE group_id = ? AND contact_id = ?', g.id, contactId)?.tier_id ?? '';
   for (const r of rules) {
     if (r.tier_ids.length && !r.tier_ids.includes(tier)) {
       const names = r.tier_ids.map((t) => app.db.get<{ name: string }>('SELECT name FROM community_tiers WHERE id = ?', t)?.name).filter(Boolean);
-      out.set(r.channel_id, `Dieser Kanal gehört zu ${names.length > 1 ? 'den Stufen' : 'der Stufe'} ${names.map((n) => `„${n}“`).join(', ')}.`);
+      out.set(r.channel_id, en ? `This channel is available to ${names.length > 1 ? 'tiers' : 'tier'} ${names.map((n) => `“${n}”`).join(', ')}.` : `Dieser Kanal gehört zu ${names.length > 1 ? 'den Stufen' : 'der Stufe'} ${names.map((n) => `„${n}“`).join(', ')}.`);
     } else if (lvl < r.min_level) {
-      out.set(r.channel_id, `Dieser Kanal öffnet sich ab Level ${r.min_level}. Du bist auf Level ${lvl} – sammle Punkte mit Beiträgen, Kommentaren und Check-ins.`);
+      out.set(r.channel_id, en ? `This channel unlocks at level ${r.min_level}. You are at level ${lvl}. Earn points with posts, comments, and check-ins.` : `Dieser Kanal öffnet sich ab Level ${r.min_level}. Du bist auf Level ${lvl} – sammle Punkte mit Beiträgen, Kommentaren und Check-ins.`);
     }
   }
   return out;
@@ -398,7 +401,7 @@ export function archiveMonths(app: App, at = new Date()): number {
     const rows = boardBetween(app, g.id, monthStart(last, tz), monthStart(shiftMonth(last, 1), tz), 10);
     app.db.run('INSERT OR IGNORE INTO community_leaderboard_archive (group_id, location_id, month, rows, created_at) VALUES (?, ?, ?, ?, ?)', g.id, g.location_id, last, JSON.stringify(rows), now());
     n++;
-    rows.slice(0, 3).forEach((r, i) => notify(app, g, [r.contact_id], { kind: 'level', text: `${['🥇', '🥈', '🥉'][i]} Platz ${i + 1} im ${monthLabel(last)} – ${r.points} Punkte. Glückwunsch!` }));
+    rows.slice(0, 3).forEach((r, i) => notify(app, g, [r.contact_id], { kind: 'level', text: locationEnglish(app, g.location_id) ? `${['🥇', '🥈', '🥉'][i]} Place ${i + 1} in ${new Date(`${last}-01T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })} – ${r.points} points. Congratulations!` : `${['🥇', '🥈', '🥉'][i]} Platz ${i + 1} im ${monthLabel(last)} – ${r.points} Punkte. Glückwunsch!` }));
   }
   return n;
 }

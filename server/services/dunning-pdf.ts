@@ -23,6 +23,7 @@ export interface LetterInput {
   body: string;
   invoiceUrl: string;
   smallBusiness?: boolean;
+  english?: boolean;
 }
 
 export function dunningPdf(i: LetterInput): Buffer {
@@ -31,6 +32,9 @@ export function dunningPdf(i: LetterInput): Buffer {
 
 /** The laid-out letter (what `dunningPdf` writes). */
 export function dunningPage(i: LetterInput): Page {
+  const t = (de: string, en: string) => i.english ? en : de;
+  const dateOf = (d: string) => i.english ? new Intl.DateTimeFormat('en-US', { timeZone: i.tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(d)) : deDate(d, i.tz);
+  const fmt = (c: number) => i.english ? new Intl.NumberFormat('en-US', { style: 'currency', currency: i.currency }).format(c / 100) : money(c, i.currency);
   const color = /^#[0-9a-f]{6}$/i.test(i.brand.color ?? '') ? i.brand.color! : '#1e3a8a';
   const p = new Page();
   const L = 72;
@@ -40,12 +44,12 @@ export function dunningPage(i: LetterInput): Page {
 
   p.rect(0, 0, A4.w, 10, { fill: color });
   y += p.para(L, y - 2, latin(i.brand.name), W, 18, { bold: true, color, maxLines: 2 }) + 2;
-  const sender = [i.brand.address, i.brand.email, i.brand.tax_id ? `USt-ID/St.-Nr.: ${i.brand.tax_id}` : ''].filter(Boolean).join('  ·  ');
+  const sender = [i.brand.address, i.brand.email, i.brand.tax_id ? `${t('USt-ID/St.-Nr.', 'Tax ID')}: ${i.brand.tax_id}` : ''].filter(Boolean).join('  ·  ');
   if (sender) y += p.para(L, y, latin(sender), W, 10, { color: '#64748b' });
 
   // address field
   y = Math.max(y + 36, 170);
-  const date = latin(deDate(i.date, i.tz));
+  const date = latin(dateOf(i.date));
   // The address ends before the date on the right: long lines get smaller, then wrap.
   const AW = W - textW(date, 11) - 24;
   const ret = fitLine(latin(`${i.brand.name}${i.brand.address ? ` · ${i.brand.address.replace(/\s*\n\s*/g, ', ')}` : ''}`), 8, AW, { min: 7 });
@@ -61,7 +65,7 @@ export function dunningPage(i: LetterInput): Page {
   p.text(R, 170, date, 11, { anchor: 'end', color: '#475569' });
 
   y = Math.max(y + 40, 300);
-  p.text(L, y, latin(`${i.levelLabel} – Rechnung ${i.reference.number}`), 17, { bold: true });
+  p.text(L, y, latin(`${i.levelLabel} – ${t('Rechnung', 'Invoice')} ${i.reference.number}`), 17, { bold: true });
   y += 36;
   y += p.para(L, y, latin(i.body), W, 11.5, { gap: 18 });
 
@@ -73,24 +77,24 @@ export function dunningPage(i: LetterInput): Page {
     y += 22;
   };
   const a = i.amounts;
-  row(`Rechnung ${i.reference.number} vom ${deDate(i.reference.issued_at, i.tz)}, fällig am ${deYmd(invoiceDueYmd(i.reference.due_at, i.tz))}`, money(a.principal_cents, i.currency));
-  if (a.prior_fee_cents) row('Mahngebühren früherer Schreiben', money(a.prior_fee_cents, i.currency));
-  if (a.fee_cents) row(`Mahngebühr (${i.levelLabel})`, money(a.fee_cents, i.currency));
-  if (a.interest_cents) row(`Verzugszinsen ${String(a.rate).replace('.', ',')} % p. a. für ${a.days} Tage`, money(a.interest_cents, i.currency));
-  if (a.flat_fee_cents) row('Verzugspauschale gem. § 288 Abs. 5 BGB', money(a.flat_fee_cents, i.currency));
-  row('Gesamtforderung', money(a.total_cents, i.currency), { bold: true, line: true });
+  row(`${t('Rechnung', 'Invoice')} ${i.reference.number} ${t('vom', 'dated')} ${dateOf(i.reference.issued_at)}, ${t('fällig am', 'due')} ${i.english ? invoiceDueYmd(i.reference.due_at, i.tz).replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$2/$3/$1') : deYmd(invoiceDueYmd(i.reference.due_at, i.tz))}`, fmt(a.principal_cents));
+  if (a.prior_fee_cents) row(t('Mahngebühren früherer Schreiben', 'Fees from prior notices'), fmt(a.prior_fee_cents));
+  if (a.fee_cents) row(`${t('Mahngebühr', 'Notice fee')} (${i.levelLabel})`, fmt(a.fee_cents));
+  if (a.interest_cents) row(`${t('Verzugszinsen', 'Late interest')} ${i.english ? a.rate : String(a.rate).replace('.', ',')}% ${t('p. a. für', 'per year for')} ${a.days} ${t('Tage', 'days')}`, fmt(a.interest_cents));
+  if (a.flat_fee_cents) row(t('Verzugspauschale gem. § 288 Abs. 5 BGB', 'Late payment fee under German Civil Code § 288(5)'), fmt(a.flat_fee_cents));
+  row(t('Gesamtforderung', 'Total due'), fmt(a.total_cents), { bold: true, line: true });
   y += 8;
-  y += p.para(L, y, latin(`Bitte überweisen Sie den Betrag bis zum ${i.deadline}.`), W, 11.5, { bold: true, gap: 8 });
+  y += p.para(L, y, latin(i.english ? `Please pay the amount by ${i.deadline}.` : `Bitte überweisen Sie den Betrag bis zum ${i.deadline}.`), W, 11.5, { bold: true, gap: 8 });
   if (i.brand.iban) {
-    const bank = [`Empfänger: ${i.brand.name}`, `IBAN: ${i.brand.iban}${i.brand.bic ? `   BIC: ${i.brand.bic}` : ''}`, i.brand.bank ? `Bank: ${i.brand.bank}` : '', `Verwendungszweck: ${i.reference.number}`].filter(Boolean);
+    const bank = [`${t('Empfänger', 'Recipient')}: ${i.brand.name}`, `IBAN: ${i.brand.iban}${i.brand.bic ? `   BIC: ${i.brand.bic}` : ''}`, i.brand.bank ? `Bank: ${i.brand.bank}` : '', `${t('Verwendungszweck', 'Payment reference')}: ${i.reference.number}`].filter(Boolean);
     for (const line of bank) {
       p.text(L, y, latin(line), 11);
       y += 16;
     }
   }
   y += 10;
-  if (i.invoiceUrl) y += p.para(L, y, latin(`Rechnung online ansehen und bezahlen: ${i.invoiceUrl}`), W, 10, { color: '#1d4ed8' });
-  if (i.smallBusiness) y += p.para(L, y + 6, 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.', W, 9, { color: '#64748b' });
+  if (i.invoiceUrl) y += p.para(L, y, latin(`${t('Rechnung online ansehen und bezahlen', 'View and pay invoice online')}: ${i.invoiceUrl}`), W, 10, { color: '#1d4ed8' });
+  if (i.smallBusiness) y += p.para(L, y + 6, t('Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.', 'No VAT is charged under section 19 of the German VAT Act.'), W, 9, { color: '#64748b' });
 
   p.text(L, A4.h - 56, latin(i.brand.name), 9, { color: '#94a3b8' });
   return p;

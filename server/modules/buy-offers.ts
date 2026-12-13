@@ -1,3 +1,4 @@
+import { locationEnglish } from '../services/location-money.js';
 import type { App, Module } from '../core/app.js';
 import { parseJson } from '../core/db.js';
 import { HttpError, bad, html, notFound, num, redirect, str, type Ctx } from '../core/http.js';
@@ -158,9 +159,9 @@ export const buyOffersModule: Module = {
         }
         if (!bump && !coupons) return parts.join('');
         parts.push(`<p style="margin:14px 0 12px;font-size:15px">Gesamt: <strong data-total>${escapeHtml(money(base, p.currency))}</strong><span data-saved class="muted" style="font-size:13px"></span></p>`);
-        const cfg = { key, base, currency: p.currency };
+        const cfg = { key, base, currency: p.currency, locale: locationEnglish(app, p.location_id) ? 'en-US' : 'de-DE' };
         parts.push(`<script>(function(){
-const C=${jsonForScript(cfg)},f=document.currentScript.closest('form'),fmt=(c)=>new Intl.NumberFormat('de-DE',{style:'currency',currency:C.currency}).format(c/100);
+const C=${jsonForScript(cfg)},f=document.currentScript.closest('form'),fmt=(c)=>new Intl.NumberFormat(C.locale,{style:'currency',currency:C.currency}).format(c/100);
 let disc=0;const bump=f.querySelector('[data-bump]'),msg=f.querySelector('[data-coupon-msg]'),code=f.querySelector('[name=coupon]');
 const draw=()=>{f.querySelector('[data-total]').textContent=fmt(C.base-disc+(bump&&bump.checked?Number(bump.dataset.bump):0));f.querySelector('[data-saved]').textContent=disc?' (du sparst '+fmt(disc)+')':'';};
 if(bump)bump.addEventListener('change',draw);

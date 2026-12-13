@@ -1,9 +1,10 @@
+import { locationEnglish, locationMoney } from '../services/location-money.js';
 import type { App, Module } from '../core/app.js';
 import { parseJson } from '../core/db.js';
 import { HttpError, bad, clampLimit, html, notFound, redirect, str, type Ctx, type RawResult } from '../core/http.js';
 import { publicPage } from '../core/page.js';
 import { escapeHtml } from '../core/template.js';
-import { centsToMoney, normalizeEmail, now } from '../core/util.js';
+import { normalizeEmail, now } from '../core/util.js';
 import { dataLang, localizeData } from '../i18n/data.js';
 import { STATUS_TEXTS } from '../i18n/data/status.js';
 import { getContact } from '../services/contacts.js';
@@ -95,7 +96,6 @@ export const payRegistryModule: Module = {
   register(app: App) {
     const { db, router } = app;
     for (const p of [stripeProvider, paypalProvider, mollieProvider]) registerPayProvider(app, p);
-    const money = (c: number, cur: string) => centsToMoney(c, cur.toUpperCase());
     const giftActive = (loc: string) => !!app.services.giftCards?.activeIn(loc);
     const others = (loc: string) => readyProviders(app, loc).filter((p) => p.id !== 'stripe');
 
@@ -356,33 +356,36 @@ export const payRegistryModule: Module = {
     function payPage(s: PaySession, error = ''): RawResult {
       const loc = app.location(s.location_id);
       const color = loc?.settings?.branding?.color || undefined;
+      const english = locationEnglish(app, s.location_id);
+      const t = (de: string, en: string) => english ? en : de;
+      const displayMoney = (c: number) => locationMoney(app, s.location_id, c, s.currency);
       const head = `${loc?.logo_url ? `<img src="${escapeHtml(loc.logo_url)}" alt="" style="max-height:48px;margin-bottom:12px">` : `<p class="muted" style="margin:0 0 6px">${escapeHtml(loc?.name ?? '')}</p>`}`;
       if (s.status === 'paid')
-        return page('Bezahlt', `${head}<h1>Danke!</h1><p class="ok">Die Zahlung über ${escapeHtml(money(s.received_cents + s.gift_cents, s.currency))} ist eingegangen.</p><p class="muted">${escapeHtml(s.description)}</p>${s.meta.return_url ? `<p><a class="btn secondary" href="${escapeHtml(String(s.meta.return_url))}">Weiter</a></p>` : ''}`, color);
-      if (s.status === 'pending') return page('In Bearbeitung', `${head}<h1>Danke!</h1><p>Deine Zahlung wird bearbeitet (z. B. eine Überweisung oder Lastschrift). Sobald sie bestätigt ist, bekommst du Bescheid.</p>`, color);
-      if (s.status !== 'open') return page('Abgelaufen', `${head}<h1>Diese Zahlung ist abgelaufen</h1><p class="muted">Bitte starte den Vorgang noch einmal.</p>`, color, 410);
+        return page(t('Bezahlt', 'Paid'), `${head}<h1>${t('Danke!', 'Thank you!')}</h1><p class="ok">${t('Die Zahlung über', 'Payment received:')} ${escapeHtml(displayMoney(s.received_cents + s.gift_cents))}${english ? '' : ' ist eingegangen.'}</p><p class="muted">${escapeHtml(s.description)}</p>${s.meta.return_url ? `<p><a class="btn secondary" href="${escapeHtml(String(s.meta.return_url))}">${t('Weiter', 'Continue')}</a></p>` : ''}`, color);
+      if (s.status === 'pending') return page(t('In Bearbeitung', 'Processing'), `${head}<h1>${t('Danke!', 'Thank you!')}</h1><p>${t('Deine Zahlung wird bearbeitet (z. B. eine Überweisung oder Lastschrift). Sobald sie bestätigt ist, bekommst du Bescheid.', 'Your payment is processing. We will let you know when it is confirmed.')}</p>`, color);
+      if (s.status !== 'open') return page(t('Abgelaufen', 'Expired'), `${head}<h1>${t('Diese Zahlung ist abgelaufen', 'This payment has expired')}</h1><p class="muted">${t('Bitte starte den Vorgang noch einmal.', 'Please start again.')}</p>`, color, 410);
       const total = s.amount_cents + s.gift_cents;
       const gift = app.services.giftCards && !s.provider_ref;
       const providers = readyProviders(app, s.location_id);
       const buttons =
         s.amount_cents === 0
-          ? `<form method="post" action="/pay/${s.id}/go"><input type="hidden" name="provider" value="${GIFT_PROVIDER}"><button type="submit" style="width:100%">Mit Gutschein bezahlen</button></form>`
+          ? `<form method="post" action="/pay/${s.id}/go"><input type="hidden" name="provider" value="${GIFT_PROVIDER}"><button type="submit" style="width:100%">${t('Mit Gutschein bezahlen', 'Pay with gift card')}</button></form>`
           : providers.length
             ? providers
                 .map(
-                  (p) => `<form method="post" action="/pay/${s.id}/go" style="margin:0 0 10px"><input type="hidden" name="provider" value="${escapeHtml(p.id)}"><button type="submit" style="width:100%">Weiter mit ${escapeHtml(p.label)}</button><div class="muted" style="font-size:12px;margin-top:4px;text-align:center">${escapeHtml(p.methods(app, s.location_id).join(' · '))}</div></form>`,
+                  (p) => `<form method="post" action="/pay/${s.id}/go" style="margin:0 0 10px"><input type="hidden" name="provider" value="${escapeHtml(p.id)}"><button type="submit" style="width:100%">${t('Weiter mit', 'Continue with')} ${escapeHtml(p.label)}</button><div class="muted" style="font-size:12px;margin-top:4px;text-align:center">${escapeHtml(p.methods(app, s.location_id).join(' · '))}</div></form>`,
                 )
                 .join('')
-            : '<p class="error">Für diesen Betrag ist gerade keine Online-Zahlung eingerichtet.</p>';
-      const body = `${head}<h1>Bezahlen</h1>
+            : `<p class="error">${t('Für diesen Betrag ist gerade keine Online-Zahlung eingerichtet.', 'Online payment is not available for this amount.')}</p>`;
+      const body = `${head}<h1>${t('Bezahlen', 'Pay')}</h1>
 <p>${escapeHtml(s.description)}</p>
-<table><tr><td>Betrag</td><td style="text-align:right">${escapeHtml(money(total, s.currency))}</td></tr>
-${s.gift_cents ? `<tr><td>Gutschein</td><td style="text-align:right">−${escapeHtml(money(s.gift_cents, s.currency))}</td></tr>` : ''}
-<tr><td><strong>Noch zu zahlen</strong></td><td style="text-align:right"><strong>${escapeHtml(money(s.amount_cents, s.currency))}</strong></td></tr></table>
+<table><tr><td>${t('Betrag', 'Amount')}</td><td style="text-align:right">${escapeHtml(displayMoney(total))}</td></tr>
+${s.gift_cents ? `<tr><td>${t('Gutschein', 'Gift card')}</td><td style="text-align:right">−${escapeHtml(displayMoney(s.gift_cents))}</td></tr>` : ''}
+<tr><td><strong>${t('Noch zu zahlen', 'Amount due')}</strong></td><td style="text-align:right"><strong>${escapeHtml(displayMoney(s.amount_cents))}</strong></td></tr></table>
 ${error ? `<p class="error">${escapeHtml(error)}</p>` : ''}
-${gift ? `<form method="post" action="/pay/${s.id}/gift" style="margin:16px 0"><label for="gc">Gutscheincode</label><div class="row"><input id="gc" name="code" autocomplete="off" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="40"><button type="submit" class="btn secondary" style="flex:0 0 auto">Einlösen</button></div></form>` : ''}
+${gift ? `<form method="post" action="/pay/${s.id}/gift" style="margin:16px 0"><label for="gc">${t('Gutscheincode', 'Gift card code')}</label><div class="row"><input id="gc" name="code" autocomplete="off" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="40"><button type="submit" class="btn secondary" style="flex:0 0 auto">${t('Einlösen', 'Redeem')}</button></div></form>` : ''}
 <div style="margin-top:18px">${buttons}</div>`;
-      return page('Bezahlen', body, color);
+      return page(t('Bezahlen', 'Pay'), body, color);
     }
 
     router.get('/pay/:id', 'public', (ctx) => {

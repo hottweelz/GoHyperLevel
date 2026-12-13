@@ -19,13 +19,26 @@ const KIND_TONE: Record<string, Tone> = { new: 'blue', open: 'purple', waiting: 
 // German labels (message ids of the helpdesk catalog), shown through t()
 const CHANNELS: [string, string][] = [['email', 'E-Mail'], ['sms', 'SMS'], ['chat', 'Live-Chat'], ['whatsapp', 'WhatsApp']];
 
+// These IDs and names identify the server's built-in stages. Custom stages stay unchanged.
+const DEFAULT_STAGE: Record<string, [string, string]> = { neu: ['Neu', 'new'], in_bearbeitung: ['In Bearbeitung', 'open'], wartet: ['Wartet auf Kunde', 'waiting'], geloest: ['Gelöst', 'resolved'], geschlossen: ['Geschlossen', 'closed'] };
+export function ticketStageLabel(stage: { id?: string; name: string; kind?: string }, t: (s: string) => string) {
+  const def = stage.id && DEFAULT_STAGE[stage.id];
+  return def && stage.name === def[0] && stage.kind === def[1] ? t(def[0]) : stage.name;
+}
+export function ticketCategoryOptions(categories: string[], t: (s: string) => string): [string, string][] {
+  const defaults = ['Allgemein', 'Technik', 'Rechnung', 'Reklamation'];
+  const builtIn = categories.length === defaults.length && categories.every((c, i) => c === defaults[i]);
+  return categories.map((c) => [c, builtIn ? t(c) : c]);
+}
+
 export function PriorityBadge({ p }: { p: string }) {
   const t = useT('helpdesk');
   const [l, tone] = PRIORITY[p] ?? [p, 'gray'];
   return <Badge tone={tone}>{PRIORITY[p] ? t(l) : l}</Badge>;
 }
-export function StatusBadge({ t }: { t: { status: string; status_kind: string } }) {
-  return <Badge tone={KIND_TONE[t.status_kind] ?? 'gray'}>{t.status}</Badge>;
+export function StatusBadge({ t }: { t: { status: string; status_kind: string; stage_id?: string } }) {
+  const tx = useT('helpdesk');
+  return <Badge tone={KIND_TONE[t.status_kind] ?? 'gray'}>{ticketStageLabel({ id: t.stage_id, name: t.status, kind: t.status_kind }, tx)}</Badge>;
 }
 
 /** Re-renders every 30 s so SLA timers count down. */
@@ -147,7 +160,7 @@ export function NewTicket({ onClose, onSaved, initial = {} }: { onClose: () => v
               <Select value={f.priority} onChange={(v) => setF({ ...f, priority: v })} options={m.priorities.map(([k, l]: [string, string]) => [k, t(l)] as [string, string])} />
             </Field>
             <Field label={t('Kategorie')}>
-              <Select value={f.category} onChange={(v) => setF({ ...f, category: v })} placeholder="–" options={m.categories} />
+              <Select value={f.category} onChange={(v) => setF({ ...f, category: v })} placeholder="–" options={ticketCategoryOptions(m.categories, t)} />
             </Field>
             <Field label="Team" tour="ticket-team">
               <Select value={f.team_id} onChange={(v) => setF({ ...f, team_id: v })} placeholder={t('– automatisch –')} options={m.teams.map((tk: any) => [tk.id, tk.name])} />
@@ -199,7 +212,7 @@ function BulkBar({ ids, meta, onDone }: { ids: string[]; meta: any; onDone: () =
       onDone();
     }
   };
-  const stages = meta.pipelines.flatMap((p: any) => p.stages.map((s: any) => [s.id, meta.pipelines.length > 1 ? `${p.name}: ${s.name}` : s.name]));
+  const stages = meta.pipelines.flatMap((p: any) => p.stages.map((s: any) => [s.id, meta.pipelines.length > 1 ? `${p.name}: ${ticketStageLabel(s, t)}` : ticketStageLabel(s, t)]));
   return (
     <div className="card bulk-bar">
       <strong>{ids.length} {t('ausgewählt')}</strong>
@@ -251,7 +264,7 @@ function TicketKanban({ tickets, pipeline, onMoved }: { tickets: any[]; pipeline
         return (
           <div key={s.id} className={`kcol${over === s.id ? ' over' : ''}`} onDragOver={(e) => (e.preventDefault(), setOver(s.id))} onDragLeave={() => setOver('')} onDrop={(e) => drop(s.id, e.dataTransfer.getData('text/plain'))}>
             <div className="kcol-head">
-              <strong>{s.name}</strong>
+              <strong>{ticketStageLabel(s, t)}</strong>
               <div className="muted">
                 {items.length} {items.length === 1 ? t('Ticket') : 'Tickets'}
                 {s.pause_sla ? t(' · SLA pausiert') : ''}
@@ -266,7 +279,7 @@ function TicketKanban({ tickets, pipeline, onMoved }: { tickets: any[]; pipeline
                   </div>
                   <div className="tcard-subject">{tk.subject}</div>
                   <div className="muted small">{tk.contact_name || t('ohne Kontakt')}</div>
-                  <MoveMenu what={t('Ticket #{number} „{subject}“', { number: tk.number, subject: tk.subject })} current={tk.stage_id} targets={pipeline.stages.map((st: any) => ({ id: st.id, label: st.name }))} onMove={(stage) => drop(stage, tk.id)} />
+                  <MoveMenu what={t('Ticket #{number} „{subject}“', { number: tk.number, subject: tk.subject })} current={tk.stage_id} targets={pipeline.stages.map((st: any) => ({ id: st.id, label: ticketStageLabel(st, t) }))} onMove={(stage) => drop(stage, tk.id)} />
                   <div className="row" style={{ justifyContent: 'space-between', marginTop: 6, gap: 6, alignItems: 'center' }}>
                     <SlaChip t={tk} />
                     {tk.owner_name && (
@@ -342,7 +355,7 @@ function TicketList() {
           </div>
         )}
         <div style={{ width: 150 }}>
-          <Select value={f.category} onChange={(v) => set({ category: v })} placeholder={t('Alle Kategorien')} options={m.categories} />
+          <Select value={f.category} onChange={(v) => set({ category: v })} placeholder={t('Alle Kategorien')} options={ticketCategoryOptions(m.categories, t)} />
         </div>
         <div style={{ width: 160 }}>
           <Select value={f.sla} onChange={(v) => set({ sla: v })} placeholder={t('SLA: alle')} options={[['at_risk', t('Gefährdet')], ['warning', t('Läuft bald ab')], ['breached', t('Überschritten')]]} />
@@ -433,7 +446,7 @@ function TicketList() {
                     </strong>
                     <div className="muted small">
                       {tk.contact_name || t('ohne Kontakt')}
-                      {tk.category ? ` · ${tk.category}` : ''}
+                      {tk.category ? ` · ${ticketCategoryOptions(m.categories, t).find(([id]) => id === tk.category)?.[1] ?? tk.category}` : ''}
                       {tk.source ? ` · ${t(tk.source)}` : ''}
                       {tk.tags.slice(0, 3).map((x: string) => (
                         <span key={x} className="tag" style={{ marginLeft: 6 }}>
@@ -861,7 +874,7 @@ function ReplyBox({ data, meta, onDone }: { data: any; meta: any; onDone: () => 
       <div className="row" style={{ justifyContent: 'flex-end', alignItems: 'center', marginTop: 8 }}>
         {mode === 'reply' && pipe && (
           <div style={{ width: 230 }}>
-            <Select value={after} onChange={setAfter} placeholder={t('Status danach: wie bisher')} options={pipe.stages.filter((s: any) => s.id !== tk.stage_id).map((s: any) => [s.id, t('danach: {name}', { name: s.name })])} />
+            <Select value={after} onChange={setAfter} placeholder={t('Status danach: wie bisher')} options={pipe.stages.filter((s: any) => s.id !== tk.stage_id).map((s: any) => [s.id, t('danach: {name}', { name: ticketStageLabel(s, t) })])} />
           </div>
         )}
         <button className="btn" disabled={!body.trim() || busy} onClick={send}>
@@ -966,14 +979,14 @@ export function TicketDetail({ id }: { id: string }) {
           <div className="card" data-tour="ticket-props">
             <h2>{t('Eigenschaften')}</h2>
             <Field label="Status">
-              <Select value={tk.stage_id} onChange={(v) => patch({ status: v })} options={stages.map((s: any) => [s.id, s.name])} />
+              <Select value={tk.stage_id} onChange={(v) => patch({ status: v })} options={stages.map((s: any) => [s.id, ticketStageLabel(s, t)])} />
             </Field>
             <div className="grid2">
               <Field label={t('Priorität')}>
                 <Select value={tk.priority} onChange={(v) => patch({ priority: v })} options={m.priorities.map(([k, l]: [string, string]) => [k, t(l)] as [string, string])} />
               </Field>
               <Field label={t('Kategorie')}>
-                <Select value={tk.category} onChange={(v) => patch({ category: v })} placeholder="–" options={[...new Set([...m.categories, ...(tk.category ? [tk.category] : [])])]} />
+                <Select value={tk.category} onChange={(v) => patch({ category: v })} placeholder="–" options={ticketCategoryOptions(m.categories, t).concat(tk.category && !m.categories.includes(tk.category) ? [[tk.category, tk.category]] : [])} />
               </Field>
             </div>
             <Field label={t('Zuständig')}>

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api, currentLocation, d as day, money } from '../api';
+import { api, EURO_SETTLEMENT, currentLocation, d as day, money } from '../api';
 import { Icon } from '../icons';
 import { act, Badge, Check, CodeBox, confirmAsk, Copy, Empty, Field, Input, Modal, navigate, PageHead, pressable, Select, Spinner, Stat, Tabs, Textarea, toast, useLoad } from '../ui';
 import { SortableGrid } from '../sortable/Sortable';
@@ -20,11 +20,12 @@ const C_STATUS: Record<string, [string, 'green' | 'yellow' | 'red' | 'gray' | 'b
   open: ['offen', 'yellow'],
 };
 const KIND: Record<string, string> = { sale: 'Verkauf', recurring: 'Abo-Verlängerung', clawback: 'Rückbuchung', manual: 'Gutschrift' };
-const euroIn = (cents: number) => String((cents || 0) / 100).replace('.', ',');
-const toCents = (v: string) => Math.round(Number(String(v).replace(/\./g, '').replace(',', '.')) * 100) || 0;
+const euroIn = (cents: number) => intlLocale() === 'en-US' ? String((cents || 0) / 100) : String((cents || 0) / 100).replace('.', ',');
+const toCents = (v: string) => Math.round(Number(intlLocale() === 'en-US' ? String(v).replace(/,/g, '') : String(v).replace(/\./g, '').replace(',', '.')) * 100) || 0;
+const balances = (row: any, key: string) => row.balances?.length ? row.balances.map((b: any) => money(b[key], b.currency)).join(' / ') : money(0);
 const terms = (p: any) => {
   const t = tr('agency');
-  return `${p.commission_type === 'fixed' ? money(p.commission_value) : `${String(p.commission_value).replace('.', ',')} %`} · ${p.attribution === 'first' ? t('erster Klick') : t('letzter Klick')} · ${t('{n} Tage', { n: p.cookie_days })}${p.recurring ? ' · ' + t('auch Abo-Verlängerungen') : ''} · ${t('Auszahlung ab {amount}', { amount: money(p.payout_threshold_cents) })}`;
+  return `${p.commission_type === 'fixed' ? t('{n} in Verkaufswährung', { n: (p.commission_value / 100).toLocaleString(intlLocale(), { minimumFractionDigits: 2 }) }) : `${String(p.commission_value).replace('.', ',')} %`} · ${p.attribution === 'first' ? t('erster Klick') : t('letzter Klick')} · ${t('{n} Tage', { n: p.cookie_days })}${p.recurring ? ' · ' + t('auch Abo-Verlängerungen') : ''} · ${t('Auszahlung ab {amount}', { amount: money(p.payout_threshold_cents, EURO_SETTLEMENT) })}`;
 };
 
 export function Affiliates({ tab }: { tab?: string }) {
@@ -73,9 +74,9 @@ function AffiliateList({ programs }: { programs: any[] }) {
         <SortableGrid id="affiliates.stats" className="stats">
           <Stat label={tx('Aktive Affiliates')} value={o.affiliates} sub={o.pending_affiliates ? tx('{pending_affiliates} warten auf Freigabe', { pending_affiliates: String(o.pending_affiliates) }) : tx('alle freigeschaltet')} />
           <Stat label={tx('Klicks')} value={o.clicks.toLocaleString(intlLocale())} sub={tx('{leads} Leads', { leads: String(o.leads) })} />
-          <Stat label={tx('Verkäufe')} value={o.sales} sub={tx('Umsatz {v0} netto', { v0: money(o.revenue_cents) })} />
-          <Stat label={tx('Provision offen')} value={money(o.pending_cents)} sub={tx('freigegeben {v0}', { v0: money(o.approved_cents) })} />
-          <Stat label={tx('Ausgezahlt')} value={money(o.paid_cents)} />
+          <Stat label={tx('Verkäufe')} value={o.sales} sub={tx('Umsatz {v0} netto', { v0: balances(o, 'revenue_cents') })} />
+          <Stat label={tx('Provision offen')} value={balances(o, 'pending_cents')} sub={tx('freigegeben {v0}', { v0: balances(o, 'approved_cents') })} />
+          <Stat label={tx('Ausgezahlt')} value={balances(o, 'paid_cents')} />
         </SortableGrid>
       )}
       <div className="actions" style={{ marginBottom: 12 }}>
@@ -121,10 +122,10 @@ function AffiliateList({ programs }: { programs: any[] }) {
                   <td className="num">{a.clicks}</td>
                   <td className="num">{a.leads}</td>
                   <td className="num">{a.sales}</td>
-                  <td className="num">{money(a.revenue_cents)}</td>
-                  <td className="num">{money(a.pending_cents)}</td>
-                  <td className="num">{money(a.approved_cents)}</td>
-                  <td className="num">{money(a.paid_cents)}</td>
+                  <td className="num">{balances(a, 'revenue_cents')}</td>
+                  <td className="num">{balances(a, 'pending_cents')}</td>
+                  <td className="num">{balances(a, 'approved_cents')}</td>
+                  <td className="num">{balances(a, 'paid_cents')}</td>
                 </tr>
               ))}
             </tbody>
@@ -371,7 +372,7 @@ function ProgramModal({ p, onClose, onSaved }: { p: any; onClose: () => void; on
             ]}
           />
         </Field>
-        <Field label={f.commission_type === 'fixed' ? tx('Betrag (€)') : tx('Prozent')}>
+        <Field label={f.commission_type === 'fixed' ? tx('Betrag (Verkaufswährung)') : tx('Prozent')}>
           <Input value={f.value} onChange={(v) => set('value', v)} inputMode="decimal" />
         </Field>
         <Field label={tx('Es zählt der')}>
@@ -387,7 +388,7 @@ function ProgramModal({ p, onClose, onSaved }: { p: any; onClose: () => void; on
         <Field label={tx('Cookie-Laufzeit (Tage)')} hint={tx('So alt darf der Klick beim Lead sein')}>
           <Input type="number" min={1} max={365} value={f.cookie_days} onChange={(v) => set('cookie_days', v)} />
         </Field>
-        <Field label={tx('Auszahlung ab (€)')}>
+        <Field label={tx('Auszahlung ab ({currency})', { currency: EURO_SETTLEMENT })}>
           <Input value={f.threshold} onChange={(v) => set('threshold', v)} inputMode="decimal" />
         </Field>
         <Field label={tx('Haltefrist (Tage)')} hint={tx('0 = Provisionen von Hand freigeben')}>
@@ -525,7 +526,7 @@ function ManualCommission({ affiliates, onClose, onSaved }: { affiliates: any[];
       <Field label={tx('Affiliate')}>
         <Select value={f.affiliate_id} onChange={(v) => setF({ ...f, affiliate_id: v })} options={affiliates.map((a) => [a.id, `${a.name || a.email} (${a.code})`] as [string, string])} />
       </Field>
-      <Field label={tx('Betrag (€)')} hint={tx('negativ für eine Belastung, z. B. -25')}>
+      <Field label={tx('Betrag ({currency})', { currency: EURO_SETTLEMENT })} hint={tx('negativ für eine Belastung, z. B. -25')}>
         <Input value={f.amount} onChange={(v) => setF({ ...f, amount: v })} inputMode="decimal" />
       </Field>
       <Field label={tx('Grund')}>

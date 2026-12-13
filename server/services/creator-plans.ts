@@ -29,7 +29,7 @@ export const ON_DEFAULT_LABEL: Record<OnDefault, string> = {
 };
 
 /** Validated plan fields from a request body (`cur` fills what the body leaves out, for PATCH). */
-export function cleanPlan(b: any, cur?: Partial<PlanLike> & { name?: string; on_default?: string; active?: number | boolean }) {
+export function cleanPlan(b: any, cur?: Partial<PlanLike> & { name?: string; on_default?: string; active?: number | boolean }, english = false, currency = 'EUR') {
   const v = { ...(cur ?? {}), ...(b ?? {}) } as Record<string, any>;
   const installments = Math.round(Number(v.installments));
   if (!Number.isFinite(installments) || installments < 2 || installments > MAX_INSTALLMENTS) throw bad(`Raten: 2 bis ${MAX_INSTALLMENTS}`);
@@ -37,12 +37,12 @@ export function cleanPlan(b: any, cur?: Partial<PlanLike> & { name?: string; on_
   const count = Math.round(Number(v.interval_count ?? 1));
   if (!Number.isFinite(count) || count < 1 || count > (interval === 'week' ? 52 : 12)) throw bad(interval === 'week' ? 'Abstand: 1 bis 52 Wochen' : 'Abstand: 1 bis 12 Monate');
   const amount = Math.round(Number(v.amount_cents));
-  if (!Number.isFinite(amount) || amount < MIN_AMOUNT_CENTS) throw bad('Rate: mindestens 0,50 €');
+  if (!Number.isFinite(amount) || amount < MIN_AMOUNT_CENTS) throw bad(english ? `Installment: at least ${new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(MIN_AMOUNT_CENTS / 100)}` : 'Rate: mindestens 0,50 €');
   const rawFirst = v.first_amount_cents;
   let first: number | null = null;
   if (rawFirst !== null && rawFirst !== undefined && rawFirst !== '') {
     first = Math.round(Number(rawFirst));
-    if (!Number.isFinite(first) || first < MIN_AMOUNT_CENTS) throw bad('Erste Rate: mindestens 0,50 €');
+    if (!Number.isFinite(first) || first < MIN_AMOUNT_CENTS) throw bad(english ? `First installment: at least ${new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(MIN_AMOUNT_CENTS / 100)}` : 'Erste Rate: mindestens 0,50 €');
     if (first === amount) first = null;
   }
   const onDefault = String(v.on_default ?? 'pause');
@@ -52,23 +52,25 @@ export function cleanPlan(b: any, cur?: Partial<PlanLike> & { name?: string; on_
 
 export const totalCents = (p: PlanLike) => (p.first_amount_cents ?? p.amount_cents) + (p.installments - 1) * p.amount_cents;
 
-export function intervalLabel(p: Pick<PlanLike, 'interval' | 'interval_count'>): string {
+export function intervalLabel(p: Pick<PlanLike, 'interval' | 'interval_count'>, english = false): string {
+  if (english) return p.interval === 'week' ? (p.interval_count === 1 ? 'weekly' : `every ${p.interval_count} weeks`) : (p.interval_count === 1 ? 'monthly' : p.interval_count === 12 ? 'yearly' : `every ${p.interval_count} months`);
   const n = p.interval_count;
   if (p.interval === 'week') return n === 1 ? 'wöchentlich' : `alle ${n} Wochen`;
   return n === 1 ? 'monatlich' : n === 12 ? 'jährlich' : `alle ${n} Monate`;
 }
 
 /** "3 × 99,00 € monatlich" – with a different first payment "150,00 € + 2 × 99,00 € monatlich". */
-export function planLabel(p: PlanLike, currency = 'EUR'): string {
-  const every = intervalLabel(p);
+export function planLabel(p: PlanLike, currency = 'EUR', english = false): string {
+  const every = intervalLabel(p, english);
+  const amount = (c: number) => english ? new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(c / 100) : money(c, currency);
   if (p.first_amount_cents && p.first_amount_cents !== p.amount_cents) {
-    return p.installments === 2 ? `${money(p.first_amount_cents, currency)} + ${money(p.amount_cents, currency)} ${every}` : `${money(p.first_amount_cents, currency)} + ${p.installments - 1} × ${money(p.amount_cents, currency)} ${every}`;
+    return p.installments === 2 ? `${amount(p.first_amount_cents)} + ${amount(p.amount_cents)} ${every}` : `${amount(p.first_amount_cents)} + ${p.installments - 1} × ${amount(p.amount_cents)} ${every}`;
   }
-  return `${p.installments} × ${money(p.amount_cents, currency)} ${every}`;
+  return `${p.installments} × ${amount(p.amount_cents)} ${every}`;
 }
 
 /** The buyer's choice as one line each: the plan and the lump sum. */
-export const lumpLabel = (gross: number, currency = 'EUR') => `${money(gross, currency)} einmalig`;
+export const lumpLabel = (gross: number, currency = 'EUR', english = false) => english ? `${new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(gross / 100)} one-time` : `${money(gross, currency)} einmalig`;
 
 export interface Instalment {
   n: number;

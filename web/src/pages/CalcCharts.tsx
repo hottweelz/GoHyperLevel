@@ -1,3 +1,4 @@
+import { locationCurrency } from '../i18n/currency';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Month, Projection, Step, Tornado } from '../../../server/services/calc-engine';
 import { money } from '../../../server/services/calc-engine';
@@ -31,7 +32,7 @@ const fit = (s: string, px: number, bold = false) => {
   return s.length > n ? `${s.slice(0, n - 1)}…` : s;
 };
 /** "−1.234 €" with a real minus sign (in the UI locale: "−€1,234"). */
-const eur = (v: number) => money(v, 0, intlLocale()).replace(/^-/, '−');
+const eur = (v: number) => money(v, 0, intlLocale(), locationCurrency()).replace(/^-/, '−');
 const ta = tr('calc');
 
 /** Short axis label: 1.200 · 12 Tsd. · 1,2 Mio. (English: 12k, 1.2M). */

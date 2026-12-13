@@ -88,7 +88,7 @@ export const giftCardsModule: Module = {
     async function send(c: GiftCard, fromName = ''): Promise<{ status: string; to: string }> {
       const loc = app.location(c.location_id)!;
       const shop = loc.name;
-      const m = giftMailText(c, shop, fromName);
+      const m = giftMailText(c, shop, fromName, app);
       const to = normalizeEmail(c.recipient_email);
       if (to) {
         const mail = composeEmail({ body: m.body, unsubUrl: '', company: loc.name, address: loc.address, unsubscribe: false });

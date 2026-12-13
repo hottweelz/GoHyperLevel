@@ -17,7 +17,7 @@ export default {
   verloren: 'lost',
   aufgegeben: 'abandoned',
   bestätigt: 'confirmed',
-  abgesagt: 'cancelled',
+  abgesagt: 'canceled',
   erschienen: 'showed',
   'nicht erschienen': 'no-show',
   blockiert: 'blocked',
@@ -32,7 +32,7 @@ export default {
   'als nachgewiesen vermerkt': 'recorded as proven',
   'Altbestand ohne Nachweis vermerkt': 'recorded as existing data without proof',
   '{n} Kontakte': { one: '{n} contact', other: '{n} contacts' },
-  'Erkannte Spalten: {list}': 'Recognised columns: {list}',
+  'Erkannte Spalten: {list}': 'Recognized columns: {list}',
   'Kopfzeile mit z. B. Vorname, Nachname, E-Mail, Telefon, Firma, Tags. GHL-Exporte werden erkannt. Doppelte E-Mails/Telefonnummern werden zusammengeführt.':
     'A header row with e.g. first name, last name, email, phone, company, tags (German or English column names). GHL exports are recognised. Duplicate emails/phone numbers are merged.',
   Datei: 'File',

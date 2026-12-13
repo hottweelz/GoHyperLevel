@@ -1,3 +1,4 @@
+import { locationEnglish, locationMoney } from './location-money.js';
 import type { App } from '../core/app.js';
 import { HttpError, bad } from '../core/http.js';
 import { id, normalizeEmail, now, token } from '../core/util.js';
@@ -210,19 +211,24 @@ export function cleanCoupon(app: App, g: G, input: any, cur?: Coupon) {
 
 /** A code that may be used now (`exceptMembership`: the asker's own membership, whose open Checkout page does not count against it). */
 export function usableCoupon(app: App, groupId: string, code: unknown, tierId?: string | null, exceptMembership: string | null = null): { coupon: Coupon } | { error: string } {
+  const group = app.db.get<{ location_id: string }>('SELECT location_id FROM community_groups WHERE id = ?', groupId);
+  const en = !!group && locationEnglish(app, group.location_id);
   const c = normCode(code);
-  if (!c) return { error: 'Bitte einen Code eingeben' };
+  if (!c) return { error: (en ? 'Please enter a code' : 'Bitte einen Code eingeben') };
   const row = app.db.get<Coupon>('SELECT * FROM community_coupons WHERE group_id = ? AND code = ?', groupId, c);
-  if (!row || !row.active) return { error: 'Diesen Rabattcode gibt es nicht' };
-  if (row.expires_at && row.expires_at < now()) return { error: 'Dieser Rabattcode ist abgelaufen' };
-  if (row.max_uses && row.uses >= row.max_uses) return { error: 'Dieser Rabattcode ist schon aufgebraucht' };
-  if (row.max_uses && row.uses + heldUses(app, row.location_id, { group: groupId, code: row.code }, exceptMembership) >= row.max_uses) return { error: 'Dieser Rabattcode ist gerade aufgebraucht – jemand bezahlt gerade damit. Wird der Kauf nicht abgeschlossen, ist er in einer halben Stunde wieder frei.' };
-  if (row.tier_id && tierId && row.tier_id !== tierId) return { error: 'Dieser Rabattcode gilt nicht für diese Stufe' };
+  if (!row || !row.active) return { error: (en ? 'This discount code does not exist' : 'Diesen Rabattcode gibt es nicht') };
+  if (row.expires_at && row.expires_at < now()) return { error: (en ? 'This discount code has expired' : 'Dieser Rabattcode ist abgelaufen') };
+  if (row.max_uses && row.uses >= row.max_uses) return { error: (en ? 'This discount code has been used up' : 'Dieser Rabattcode ist schon aufgebraucht') };
+  if (row.max_uses && row.uses + heldUses(app, row.location_id, { group: groupId, code: row.code }, exceptMembership) >= row.max_uses) return { error: (en ? 'This discount code is currently held by someone checking out. If they do not complete their purchase, it will be available again in about 30 minutes.' : 'Dieser Rabattcode ist gerade aufgebraucht – jemand bezahlt gerade damit. Wird der Kauf nicht abgeschlossen, ist er in einer halben Stunde wieder frei.') };
+  if (row.tier_id && tierId && row.tier_id !== tierId) return { error: (en ? 'This discount code does not apply to this tier' : 'Dieser Rabattcode gilt nicht für diese Stufe') };
   return { coupon: row };
 }
 
-export const couponLabel = (c: Coupon, currency = 'EUR') =>
-  `${c.percent_off ? `−${c.percent_off} %` : `−${new Intl.NumberFormat('de-DE', { style: 'currency', currency }).format((c.amount_off_cents ?? 0) / 100)}`}${c.duration === 'once' ? ' auf die erste Zahlung' : c.duration === 'repeating' ? ` für ${c.months} Monate` : ' dauerhaft'}`;
+export const couponLabel = (c: Coupon, currency = 'EUR', app?: App, locationId?: string) => {
+  const en = !!app && !!locationId && locationEnglish(app, locationId);
+  const amount = app && locationId ? locationMoney(app, locationId, c.amount_off_cents ?? 0, currency) : new Intl.NumberFormat('de-DE', { style: 'currency', currency }).format((c.amount_off_cents ?? 0) / 100);
+  return `${c.percent_off ? `−${c.percent_off} %` : `−${amount}`}${c.duration === 'once' ? (en ? ' on the first payment' : ' auf die erste Zahlung') : c.duration === 'repeating' ? (en ? ` for ${c.months} months` : ` für ${c.months} Monate`) : (en ? ' forever' : ' dauerhaft')}`;
+};
 
 /** The Stripe coupon for a code (created once with the sub-account's key, then reused). */
 export async function stripeCouponId(app: App, locationId: string, c: Coupon, currency: string, force = false): Promise<string> {
@@ -269,11 +275,11 @@ export interface JoinResult {
 
 const cleanName = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
 
-export function validateAnswers(page: PageRow, answers: Record<string, unknown> | undefined): Record<string, string> {
+export function validateAnswers(page: PageRow, answers: Record<string, unknown> | undefined, en = false): Record<string, string> {
   const out: Record<string, string> = {};
   for (const q of page.questions) {
     const v = String(answers?.[q.id] ?? '').replace(/\r\n?/g, '\n').trim().slice(0, 500);
-    if (q.required && !v) throw bad(`Bitte beantworte: ${q.label}`);
+    if (q.required && !v) throw bad(`${en ? 'Please answer' : 'Bitte beantworte'}: ${q.label}`);
     if (v) out[q.id] = v;
   }
   return out;
@@ -287,7 +293,7 @@ export function chooseBilling(app: App, tier: Tier, wanted: unknown): Billing {
   const w = String(wanted ?? '') as Billing;
   if (order.includes(w) && p[w as 'month' | 'year' | 'once']) return w;
   const first = order.find((b) => p[b as 'month' | 'year' | 'once']);
-  if (!first) throw bad('Diese Stufe hat gerade keine Zahlungsmöglichkeit – bitte später noch einmal');
+  if (!first) throw bad(locationEnglish(app, tier.location_id) ? 'This tier has no payment option right now. Please try again later.' : 'Diese Stufe hat gerade keine Zahlungsmöglichkeit – bitte später noch einmal');
   return first;
 }
 
@@ -296,38 +302,39 @@ export function chooseBilling(app: App, tier: Tier, wanted: unknown): Billing {
  * right away; with approval = request; paid = membership "awaiting_payment" and the link to the product's checkout.
  */
 export function joinCommunity(app: App, g: G, page: PageRow, input: JoinInput): JoinResult {
+  const en = locationEnglish(app, g.location_id);
   const email = normalizeEmail(input.email);
-  if (!EMAIL_RE.test(email) || email.length > 200) throw bad('Bitte eine gültige E-Mail-Adresse angeben');
+  if (!EMAIL_RE.test(email) || email.length > 200) throw bad((en ? 'Please enter a valid email address' : 'Bitte eine gültige E-Mail-Adresse angeben'));
   const name = cleanName(input.name);
-  if (name.length < 2) throw bad('Bitte deinen Namen angeben');
-  if (/[<>]/.test(name)) throw bad('Name: bitte ohne < >');
-  const answers = validateAnswers(page, input.answers);
+  if (name.length < 2) throw bad((en ? 'Please enter your name' : 'Bitte deinen Namen angeben'));
+  if (/[<>]/.test(name)) throw bad((en ? 'Name: do not use < or >' : 'Name: bitte ohne < >'));
+  const answers = validateAnswers(page, input.answers, locationEnglish(app, g.location_id));
 
   // Somebody who comes back (an abandoned payment, a second try) is not held up by their own open Checkout page.
   const existing = getContactByEmail(app, g.location_id, email);
   const own = existing ? (membershipOf(app, g.id, existing.id)?.id ?? null) : null;
   const invite = usableInvite(app, g.id, input.invite);
-  if (input.invite && !invite) throw bad('Dieser Einladungslink ist nicht mehr gültig');
-  if (invite && inviteFull(app, invite, own)) throw bad(INVITE_HELD);
+  if (input.invite && !invite) throw bad((en ? 'This invitation link is no longer valid' : 'Dieser Einladungslink ist nicht mehr gültig'));
+  if (invite && inviteFull(app, invite, own)) throw bad(en ? 'This invitation is currently held by someone checking out. If they do not complete their purchase, it will be available again in about 30 minutes.' : INVITE_HELD);
   const tiers = tiersOf(app, g.id, true);
-  if (!tiers.length) throw bad('Diese Community ist gerade nicht offen für neue Mitglieder');
+  if (!tiers.length) throw bad((en ? 'This community is not accepting new members right now' : 'Diese Community ist gerade nicht offen für neue Mitglieder'));
   const tier = (invite?.tier_id && tiers.find((t) => t.id === invite.tier_id)) || tiers.find((t) => t.id === input.tier_id) || (tiers.length === 1 ? tiers[0] : undefined);
-  if (!tier) throw bad('Bitte wähle eine Stufe');
+  if (!tier) throw bad((en ? 'Please choose a tier' : 'Bitte wähle eine Stufe'));
   const billing = chooseBilling(app, tier, input.billing);
   const prices = tierPrices(app, tier);
   const product = billing === 'free' ? undefined : prices[billing];
-  if (product && !product.active) throw bad('Dieses Angebot ist gerade nicht verfügbar');
-  if (product && !app.services.stripeBuy?.secretKey?.(g.location_id)) throw bad('Die Bezahlung ist hier noch nicht eingerichtet – bitte melde dich beim Team');
+  if (product && !product.active) throw bad((en ? 'This offer is not available right now' : 'Dieses Angebot ist gerade nicht verfügbar'));
+  if (product && !app.services.stripeBuy?.secretKey?.(g.location_id)) throw bad((en ? 'Payment is not configured. Please contact the team' : 'Die Bezahlung ist hier noch nicht eingerichtet – bitte melde dich beim Team'));
   let coupon = '';
   if (input.coupon && String(input.coupon).trim()) {
-    if (!product) throw bad('Rabattcodes gelten nur für bezahlte Stufen');
+    if (!product) throw bad((en ? 'Discount codes only apply to paid tiers' : 'Rabattcodes gelten nur für bezahlte Stufen'));
     const r = usableCoupon(app, g.id, input.coupon, tier.id, own);
     if ('error' in r) throw bad(r.error);
     coupon = r.coupon.code;
   }
 
   // A banned person doesn't get back in through the front door.
-  if (existing &&app.db.get('SELECT 1 FROM community_members WHERE group_id = ? AND contact_id = ? AND banned_at IS NOT NULL', g.id, existing.id)) throw new HttpError(403, 'Du kannst dieser Community nicht beitreten.');
+  if (existing &&app.db.get('SELECT 1 FROM community_members WHERE group_id = ? AND contact_id = ? AND banned_at IS NOT NULL', g.id, existing.id)) throw new HttpError(403, (en ? 'You cannot join this community.' : 'Du kannst dieser Community nicht beitreten.'));
 
   const fields = ensureQuestionFields(app, g.location_id, page.questions);
   const custom: Record<string, string> = {};
@@ -369,5 +376,5 @@ export async function sendWelcome(app: App, g: G, contact: Contact, text?: strin
   } catch (e) {
     console.error('[community] login link', (e as Error).message);
   }
-  if (text) await communityMail(app, g.location_id, contact.email, `Willkommen in „${g.name}“`, [text]);
+  if (text) await communityMail(app, g.location_id, contact.email, locationEnglish(app, g.location_id) ? `Welcome to ${g.name}` : `Willkommen in „${g.name}“`, [text]);
 }

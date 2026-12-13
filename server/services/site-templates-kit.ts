@@ -15,7 +15,7 @@ export interface TemplatePage {
   slug: string;
   blocks: B[];
   seo?: { title?: string; description?: string; noindex?: boolean };
-  layout?: { header?: false; footer?: false };
+  layout?: { header?: false; footer?: false; lang?: string };
 }
 export type FormKind = 'contact' | 'optin' | 'application' | 'registration';
 export interface SiteTemplate {

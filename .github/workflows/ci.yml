@@ -48,6 +48,8 @@ jobs:
           set -eu
           test_files=(
             tests/us-invoicing.test.ts
+            tests/us-localization.test.ts
+            tests/dashboard-currency-display.test.ts
             tests/invoice-preferences.test.ts
             tests/invoice-flow.test.ts
             tests/invoice-docs.test.ts

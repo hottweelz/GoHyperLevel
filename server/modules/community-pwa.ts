@@ -1,3 +1,4 @@
+import { locationEnglish } from '../services/location-money.js';
 import type { Module } from '../core/app.js';
 import { HttpError, html, text, type RawResult } from '../core/http.js';
 import { portalUrl } from '../services/courses.js';
@@ -44,7 +45,7 @@ export const communityPwaModule: Module = {
     };
     router.get('/portal/:p/manifest.webmanifest', 'public', (ctx) => {
       const p = portalOf(ctx.params.p);
-      const manifest = manifestOf(pwa(p));
+      const manifest = manifestOf(pwa(p), locationEnglish(app, p.locationId) ? 'en' : 'de');
       // The member app is more than the community when the sub-account has courses (modules/course-pwa.ts): app.services.memberAppManifest = [(manifest, portal) => void].
       for (const fn of (app.services.memberAppManifest ?? []) as ((m: ReturnType<typeof manifestOf>, p: PortalCtx) => void)[]) fn(manifest, p);
       const r = text(JSON.stringify(manifest), 'application/manifest+json; charset=utf-8');
@@ -53,7 +54,7 @@ export const communityPwaModule: Module = {
     });
     router.get('/portal/:p/community-sw.js', 'public', (ctx) => {
       const p = portalOf(ctx.params.p);
-      const r = text(swJs(pwa(p)), 'text/javascript; charset=utf-8');
+      const r = text(swJs(pwa(p), locationEnglish(app, p.locationId) ? 'en' : 'de'), 'text/javascript; charset=utf-8');
       r.headers['cache-control'] = 'no-cache';
       r.headers['service-worker-allowed'] = `${p.base}/`;
       return r;
@@ -65,7 +66,8 @@ export const communityPwaModule: Module = {
       return { __raw: true, status: 200, headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=3600', 'x-content-type-options': 'nosniff' }, body: iconPng({ name: pwa(p).name, color: pwa(p).color, logo: String(p.logo ?? '') }, kind) };
     });
     router.get(`/portal/:p/${OFFLINE_PATH}`, 'public', (ctx) => {
-      const r = html(offlineHtml(pwa(portalOf(ctx.params.p))));
+      const p = portalOf(ctx.params.p);
+      const r = html(offlineHtml(pwa(p), locationEnglish(app, p.locationId) ? 'en' : 'de'));
       r.headers['content-security-policy'] = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
       r.headers['cache-control'] = 'no-cache';
       return r;
@@ -84,7 +86,7 @@ export const communityPwaModule: Module = {
       const m = p && kit.portal.memberOf(ctx, p);
       const k = raw();
       if (!p || !m) throw new HttpError(401, 'Bitte neu anmelden');
-      if (!k) throw new HttpError(503, 'Benachrichtigungen sind auf diesem Server nicht eingerichtet');
+      if (!k) throw new HttpError(503, locationEnglish(app, p.locationId) ? 'Notifications are not configured on this server' : 'Benachrichtigungen sind auf diesem Server nicht eingerichtet');
       if (ctx.req.headers['x-community-pwa'] !== '1' || (ctx.req.headers['sec-fetch-site'] && ctx.req.headers['sec-fetch-site'] !== 'same-origin')) throw new HttpError(403, 'Anfrage abgelehnt');
       return fn(p, m.contact.id, k);
     };

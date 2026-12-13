@@ -1,9 +1,9 @@
+import { locationEnglish, locationMoney } from '../services/location-money.js';
 import type { App, Module } from '../core/app.js';
 import { HttpError, html, notFound, redirect, type Ctx } from '../core/http.js';
 import { jsonForScript, messagePage, publicPage } from '../core/page.js';
 import { escapeHtml } from '../core/template.js';
 import { formatInTz } from '../core/time.js';
-import { centsToMoney } from '../core/util.js';
 import { getSession, refreshSession } from '../services/pay-registry.js';
 import { afterConfirmed, cleanBuyer, orderByToken, orderUrl, placeOrder, startPayment, ticketUrl, ticketsOfOrder, typesWithState, type OrderRow } from '../services/ticket-events-core.js';
 import type { TicketEventRow } from '../services/ticket-events-model.js';
@@ -34,7 +34,8 @@ export const ticketEventsPublicModule: Module = {
     const { db, router } = app;
     const activeEvent = (slug: string) => db.get<TicketEventRow>('SELECT * FROM tix_events WHERE slug = ? AND active = 1', slug);
     const tzOf = (loc: string) => app.location(loc)?.timezone || 'Europe/Berlin';
-    const money = (c: number, cur: string) => (c ? centsToMoney(c, cur) : 'kostenlos');
+    const money = (loc: string, c: number, cur: string) => c ? locationMoney(app, loc, c, cur) : locationEnglish(app, loc) ? 'free' : 'kostenlos';
+    const date = (loc: string, value: string) => locationEnglish(app, loc) ? new Intl.DateTimeFormat('en-US', { timeZone: tzOf(loc), weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit', hour: 'numeric', minute: '2-digit' }).format(new Date(value)) : `${formatInTz(value, tzOf(loc))} Uhr`;
     const page = (ev: TicketEventRow, title: string, body: string, status = 200) => {
       const r = html(publicPage({ title, body, color: app.location(ev.location_id)?.settings?.branding?.color || undefined, head: noIndex }), status);
       r.headers['cache-control'] = 'no-store';
@@ -43,9 +44,9 @@ export const ticketEventsPublicModule: Module = {
 
     /** Places the order and says where the buyer goes: the tickets (free) or the payment. */
     async function order(ctx: Ctx, ev: TicketEventRow) {
-      if (throttled(`${ctx.ip}:${ev.id}`, 40)) throw new HttpError(429, 'Zu viele Bestellungen – bitte später noch einmal versuchen');
+      if (throttled(`${ctx.ip}:${ev.id}`, 40)) throw new HttpError(429, locationEnglish(app, ev.location_id) ? 'Too many orders. Please try again later.' : 'Zu viele Bestellungen – bitte später noch einmal versuchen');
       const b = ctx.body ?? {};
-      const buyer = cleanBuyer(b);
+      const buyer = cleanBuyer(b, locationEnglish(app, ev.location_id));
       const o = placeOrder(app, ev, b, buyer);
       if (o.status === 'paid') {
         afterConfirmed(app, ev, o);
@@ -57,37 +58,39 @@ export const ticketEventsPublicModule: Module = {
 
     function eventPage(ev: TicketEventRow, error = '', values: Record<string, any> = {}, status = 200) {
       const loc = app.location(ev.location_id)!;
+      const en = locationEnglish(app, ev.location_id);
+      const tr = (de: string, english: string) => en ? english : de;
       const types = typesWithState(app, ev).filter((t) => t.state !== 'inactive');
       const onSale = types.some((t) => t.max_pick > 0);
       const rows = types
         .map((t) => {
-          const note = t.state === 'on_sale' ? (t.left !== null && t.left <= 10 ? `noch ${t.left}` : '') : t.state === 'not_yet' && t.sale_start ? `Verkauf ab ${formatInTz(t.sale_start, tzOf(ev.location_id))} Uhr` : t.state_label;
+          const note = t.state === 'on_sale' ? (t.left !== null && t.left <= 10 ? `${en ? 'only ' : 'noch '}${t.left}${en ? ' left' : ''}` : '') : t.state === 'not_yet' && t.sale_start ? `${en ? 'Sales start ' : 'Verkauf ab '}${date(ev.location_id, t.sale_start)}` : (en ? ({not_yet: 'Sales have not started', ended: 'Sales ended', sold_out: 'Sold out', inactive: 'Not on sale', on_sale: 'On sale'} as Record<string,string>)[t.state] : t.state_label);
           const opts = Array.from({ length: t.max_pick + 1 }, (_, i) => `<option value="${i}"${Number(values[`qty_${t.id}`] ?? 0) === i ? ' selected' : ''}>${i}</option>`).join('');
           return `<tr><td><strong>${escapeHtml(t.name)}</strong>${t.description ? `<br><span class="muted" style="font-size:14px">${escapeHtml(t.description)}</span>` : ''}${note ? `<br><span class="muted" style="font-size:13px">${escapeHtml(note)}</span>` : ''}</td>
-<td style="white-space:nowrap">${escapeHtml(money(t.price_cents, ev.currency))}</td>
-<td style="width:90px">${t.max_pick > 0 ? `<label for="q_${escapeHtml(t.id)}" style="position:absolute;left:-9999px">Anzahl ${escapeHtml(t.name)}</label><select id="q_${escapeHtml(t.id)}" name="qty_${escapeHtml(t.id)}">${opts}</select>` : '–'}</td></tr>`;
+<td style="white-space:nowrap">${escapeHtml(money(ev.location_id, t.price_cents, ev.currency))}</td>
+<td style="width:90px">${t.max_pick > 0 ? `<label for="q_${escapeHtml(t.id)}" style="position:absolute;left:-9999px">${tr('Anzahl', 'Quantity')} ${escapeHtml(t.name)}</label><select id="q_${escapeHtml(t.id)}" name="qty_${escapeHtml(t.id)}">${opts}</select>` : '–'}</td></tr>`;
         })
         .join('');
       const body = `<div class="wrap" style="max-width:640px"><div class="card">
 <p class="muted" style="margin:0">${escapeHtml(loc.name)}</p>
 <h1>${escapeHtml(ev.name)}</h1>
-<p style="margin:0 0 4px"><strong>${escapeHtml(formatInTz(ev.starts_at, tzOf(ev.location_id)))} Uhr</strong>${ev.venue ? ` · ${escapeHtml(ev.venue)}` : ''}</p>
+<p style="margin:0 0 4px"><strong>${escapeHtml(date(ev.location_id, ev.starts_at))}</strong>${ev.venue ? ` · ${escapeHtml(ev.venue)}` : ''}</p>
 ${ev.description ? `<p class="muted" style="white-space:pre-line">${escapeHtml(ev.description)}</p>` : ''}
 ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
 ${
   types.length
     ? `<form method="post" action="/book/event/${escapeHtml(ev.slug)}">
-<table><thead><tr><th>Ticket</th><th>Preis</th><th>Anzahl</th></tr></thead><tbody>${rows}</tbody></table>
+<table><thead><tr><th>Ticket</th><th>${tr('Preis', 'Price')}</th><th>${tr('Anzahl', 'Quantity')}</th></tr></thead><tbody>${rows}</tbody></table>
 ${
   onSale
     ? `<label for="tn">Name</label><input id="tn" name="name" autocomplete="name" required maxlength="200" value="${escapeHtml(String(values.name ?? ''))}">
-<label for="te">E-Mail</label><input id="te" name="email" type="email" autocomplete="email" required maxlength="200" value="${escapeHtml(String(values.email ?? ''))}">
-<p class="muted" style="font-size:13px">Deine Tickets mit QR-Code bekommst du per E-Mail und auf der nächsten Seite.</p>
-<button type="submit" style="width:100%">Tickets bestellen</button>`
-    : '<p class="muted">Gerade sind keine Tickets im Verkauf.</p>'
+<label for="te">${tr('E-Mail', 'Email')}</label><input id="te" name="email" type="email" autocomplete="email" required maxlength="200" value="${escapeHtml(String(values.email ?? ''))}">
+<p class="muted" style="font-size:13px">${tr('Deine Tickets mit QR-Code bekommst du per E-Mail und auf der nächsten Seite.', 'You will receive your tickets with QR codes by email and on the next page.')}</p>
+<button type="submit" style="width:100%">${tr('Tickets bestellen', 'Order tickets')}</button>`
+    : `<p class="muted">${tr('Gerade sind keine Tickets im Verkauf.', 'No tickets are currently on sale.')}</p>`
 }
 </form>`
-    : '<p class="muted">Für dieses Event gibt es noch keine Tickets.</p>'
+    : `<p class="muted">${tr('Für dieses Event gibt es noch keine Tickets.', 'There are no tickets for this event yet.')}</p>`
 }
 </div></div>`;
       return page(ev, ev.name, body, status);
@@ -142,6 +145,7 @@ ${
         o = orderByToken(app, ctx.params.token)!;
       }
       const ev = db.get<TicketEventRow>('SELECT * FROM tix_events WHERE id = ?', o.event_id)!;
+      const en = locationEnglish(app, o.location_id);
       const s = o.pay_session_id ? getSession(app, o.pay_session_id) : undefined;
       const tickets = ticketsOfOrder(app, o.id);
       let list = '';
@@ -152,25 +156,25 @@ ${
             return `<div style="border:1px solid var(--line);border-radius:12px;padding:12px;text-align:center;margin:10px 0"><strong>${escapeHtml(t.type_name)}</strong>
 <div style="display:inline-block;background:#fff;padding:6px;margin-top:6px" role="img" aria-label="QR-Code: ${escapeHtml(t.type_name)}">${svg}</div>
 <p style="font-family:ui-monospace,monospace;font-size:18px;letter-spacing:2px;margin:6px 0">${escapeHtml(t.code)}</p>
-<a href="/book/event-ticket/${encodeURIComponent(t.token)}">Einzelnes Ticket öffnen</a></div>`;
+<a href="/book/event-ticket/${encodeURIComponent(t.token)}">${en ? 'Open ticket' : 'Einzelnes Ticket öffnen'}</a></div>`;
           }),
         );
         list = cards.join('');
       }
       const state =
         o.status === 'paid'
-          ? '<p class="ok">Deine Tickets sind bestätigt. Zeig beim Einlass den QR-Code oder den Code.</p>'
+          ? (en ? '<p class="ok">Your tickets are confirmed. Show the QR code or code at entry.</p>' : '<p class="ok">Deine Tickets sind bestätigt. Zeig beim Einlass den QR-Code oder den Code.</p>')
           : o.status === 'pending'
             ? s?.status === 'pending'
-              ? '<p>Deine Zahlung wird bearbeitet. Sobald sie bestätigt ist, bekommst du deine Tickets per E-Mail.</p>'
-              : `<p>Die Zahlung steht noch aus – die Tickets sind bis ${escapeHtml(formatInTz(o.expires_at, tzOf(o.location_id), { weekday: undefined }))} Uhr für dich reserviert.</p>${s && s.status === 'open' ? `<p><a class="btn" href="/pay/${escapeHtml(s.id)}">Jetzt bezahlen</a></p>` : ''}`
-            : `<p class="muted">Diese Bestellung ist ${o.status === 'refunded' ? 'erstattet' : 'abgelaufen oder abgebrochen'}.</p><p><a class="btn secondary" href="/book/event/${escapeHtml(ev.slug)}">Neu bestellen</a></p>`;
+              ? (en ? '<p>Your payment is processing. Your tickets will arrive by email once it is confirmed.</p>' : '<p>Deine Zahlung wird bearbeitet. Sobald sie bestätigt ist, bekommst du deine Tickets per E-Mail.</p>')
+              : `<p>${en ? 'Payment is pending. Tickets are reserved until' : 'Die Zahlung steht noch aus – die Tickets sind bis'} ${escapeHtml(date(o.location_id, o.expires_at))}${en ? '.' : ' für dich reserviert.'}</p>${s && s.status === 'open' ? `<p><a class="btn" href="/pay/${escapeHtml(s.id)}">${en ? 'Pay now' : 'Jetzt bezahlen'}</a></p>` : ''}`
+            : `<p class="muted">${en ? 'This order is' : 'Diese Bestellung ist'} ${o.status === 'refunded' ? (en ? 'refunded' : 'erstattet') : (en ? 'expired or canceled' : 'abgelaufen oder abgebrochen')}.</p><p><a class="btn secondary" href="/book/event/${escapeHtml(ev.slug)}">${en ? 'Order again' : 'Neu bestellen'}</a></p>`;
       const body = `<div class="wrap" style="max-width:520px"><div class="card">
 <p class="muted" style="margin:0">${escapeHtml(app.location(o.location_id)?.name ?? '')}</p>
 <h1>${escapeHtml(ev.name)}</h1>
-<p style="margin:0 0 10px"><strong>${escapeHtml(formatInTz(ev.starts_at, tzOf(o.location_id)))} Uhr</strong>${ev.venue ? ` · ${escapeHtml(ev.venue)}` : ''}</p>
+<p style="margin:0 0 10px"><strong>${escapeHtml(date(o.location_id, ev.starts_at))}</strong>${ev.venue ? ` · ${escapeHtml(ev.venue)}` : ''}</p>
 ${state}
-<p class="muted">${tickets.length} Ticket(s) · ${escapeHtml(money(o.total_cents, o.currency))}</p>
+<p class="muted">${tickets.length} Ticket(s) · ${escapeHtml(money(o.location_id, o.total_cents, o.currency))}</p>
 ${list}
 </div></div>`;
       return page(ev, `Tickets: ${ev.name}`, body);
@@ -184,22 +188,22 @@ ${list}
       );
       if (!t || t.status === 'held') return html(messagePage('Nicht gefunden', 'Dieses Ticket gibt es nicht (oder es ist noch nicht bezahlt).'), 404);
       const ev = db.get<TicketEventRow>('SELECT * FROM tix_events WHERE id = ?', t.event_id)!;
-      const tz = tzOf(t.loc);
+      const en = locationEnglish(app, t.loc);
       const svg = String(await renderQr(ticketUrl(app, t.token), { format: 'svg', size: 260, margin: 2, ec: 'M', fg: '#111827', bg: '#ffffff' }));
-      const state = t.status !== 'valid' ? '<p class="error">Dieses Ticket wurde storniert.</p>' : t.checked_in_at ? `<p class="muted">Eingecheckt am ${escapeHtml(formatInTz(t.checked_in_at, tz))} Uhr</p>` : '';
+      const state = t.status !== 'valid' ? (en ? '<p class="error">This ticket was canceled.</p>' : '<p class="error">Dieses Ticket wurde storniert.</p>') : t.checked_in_at ? `<p class="muted">${en ? 'Checked in on' : 'Eingecheckt am'} ${escapeHtml(date(t.loc, t.checked_in_at))}</p>` : '';
       const team =
         t.status === 'valid'
-          ? `<details style="margin-top:14px;text-align:left"><summary class="muted" style="cursor:pointer;font-size:13px">Für das Team: einchecken</summary><p class="muted" style="font-size:13px">Angemeldet mit dem Team-Konto (im selben Browser) checkst du hier ein.</p><button type="button" id="ci">Einchecken</button><p id="ci-msg" role="status"></p></details>
-<script>(function(){var b=document.getElementById('ci');if(!b)return;b.onclick=function(){var m=document.getElementById('ci-msg');m.textContent='';fetch('/api/ticket-events/checkin',{method:'POST',headers:{'content-type':'application/json','x-pghl':'1','x-location-id':${jsonForScript(t.loc)}},body:JSON.stringify({code:${jsonForScript(t.token)}})}).then(function(r){return r.json().then(function(j){if(r.status===401)throw new Error('Bitte zuerst in HyperLevel anmelden.');if(!r.ok)throw new Error(j.error||'Fehler');m.textContent=(j.status==='already'?'Schon eingecheckt: ':'Eingecheckt ✓ ')+(j.type||'')+' · '+(j.name||'')})}).catch(function(e){m.textContent=e.message})}})();</script>`
+          ? `<details style="margin-top:14px;text-align:left"><summary class="muted" style="cursor:pointer;font-size:13px">${en ? 'Team check-in' : 'Für das Team: einchecken'}</summary><p class="muted" style="font-size:13px">${en ? 'Sign in with your team account in this browser to check in.' : 'Angemeldet mit dem Team-Konto (im selben Browser) checkst du hier ein.'}</p><button type="button" id="ci">${en ? 'Check in' : 'Einchecken'}</button><p id="ci-msg" role="status"></p></details>
+<script>(function(){var b=document.getElementById('ci');if(!b)return;b.onclick=function(){var m=document.getElementById('ci-msg');m.textContent='';fetch('/api/ticket-events/checkin',{method:'POST',headers:{'content-type':'application/json','x-pghl':'1','x-location-id':${jsonForScript(t.loc)}},body:JSON.stringify({code:${jsonForScript(t.token)}})}).then(function(r){return r.json().then(function(j){if(r.status===401)throw new Error(${jsonForScript(en ? 'Sign in to HyperLevel first.' : 'Bitte zuerst in HyperLevel anmelden.')});if(!r.ok)throw new Error(j.error||${jsonForScript(en ? 'Error' : 'Fehler')});m.textContent=(j.status==='already'?${jsonForScript(en ? 'Already checked in: ' : 'Schon eingecheckt: ')}:${jsonForScript(en ? 'Checked in ✓ ' : 'Eingecheckt ✓ ')})+(j.type||'')+' · '+(j.name||'')})}).catch(function(e){m.textContent=e.message})}})();</script>`
           : '';
       const body = `<div class="wrap" style="max-width:420px"><div class="card" style="text-align:center">
   <p class="muted" style="margin:0">${escapeHtml(app.location(t.loc)?.name ?? '')}</p>
   <h1 style="margin:6px 0 4px">${escapeHtml(t.event_name)}</h1>
-  <p style="margin:0 0 6px"><strong>${escapeHtml(formatInTz(t.starts_at, tz))} Uhr</strong>${t.venue ? `<br>${escapeHtml(t.venue)}` : ''}</p>
+  <p style="margin:0 0 6px"><strong>${escapeHtml(date(t.loc, t.starts_at))}</strong>${t.venue ? `<br>${escapeHtml(t.venue)}` : ''}</p>
   <p style="margin:0 0 12px;font-size:18px"><strong>${escapeHtml(t.type_name)}</strong>${t.holder ? ` · ${escapeHtml(t.holder)}` : ''}</p>
-  <div style="display:inline-block;background:#fff;padding:8px;border-radius:12px" role="img" aria-label="QR-Code des Tickets">${svg}</div>
+  <div style="display:inline-block;background:#fff;padding:8px;border-radius:12px" role="img" aria-label="${en ? 'Ticket QR code' : 'QR-Code des Tickets'}">${svg}</div>
   <p style="font-family:ui-monospace,monospace;font-size:20px;letter-spacing:2px;margin:10px 0 4px">${escapeHtml(t.code)}</p>
-  <p class="muted" style="font-size:13px;margin:0">Zeig diesen Code beim Einlass.</p>
+  <p class="muted" style="font-size:13px;margin:0">${en ? 'Show this code at entry.' : 'Zeig diesen Code beim Einlass.'}</p>
   ${state}
   ${team}
 </div></div>`;

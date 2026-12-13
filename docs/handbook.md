@@ -19,7 +19,7 @@ This handbook is the printed version of the complete guide **“Taking over the 
 9. [Reputation](#chapter-9-reputation) – Collecting reviews, connecting the Google profile, replying to reviews.
 10. [Service & support](#chapter-10-service--support) – Tickets and SLAs, assignment, support mailbox, knowledge base, satisfaction (CSAT/NPS) and at-risk customers in the health score.
 11. [AI](#chapter-11-ai) – AI assistant in the inbox and chat, AI phone agent and the Claude tools (MCP).
-12. [Settings & integrations](#chapter-12-settings--integrations) – Channels, telephony, Stripe, integrations catalogue, Zapier/Make/n8n, HubSpot import, OAuth, Todoist, Supabase, Android app, SaaS, white label, domains, snapshots.
+12. [Settings & integrations](#chapter-12-settings--integrations) – Channels, telephony, Stripe, integrations catalog, Zapier/Make/n8n, HubSpot import, OAuth, Todoist, Supabase, Android app, SaaS, white label, domains, snapshots.
 13. [Operations](#chapter-13-operations) – Backups, the log, the weekly server resources routine and what to do when a website is down.
 14. [Final checklist](#chapter-14-final-checklist) – Tick everything off: access, sending, payments, backups, websites, automations – then the company is taken over.
 
@@ -38,7 +38,7 @@ Password, two-factor sign-in, devices, who has access – and where credentials 
 7. **Who has access?** *(Settings → Team)* – Delete the accounts of former staff and check who is an **admin**. Every admin should have the green 2FA mark – otherwise “Reset 2FA” and have them set it up again.
 8. **Handover status** *(Academy)* – This shows at a glance who is still without 2FA, what is set up and what is missing. We come back to it at the end.
 9. **Keys for Claude & co.** *(Agency → API & MCP)* – Agency keys let Claude (MCP) and other programs access the system. Delete unknown or old keys; new ones are shown only once – straight into the password manager.
-10. **Sub-account API keys** *(Settings → API & webhooks)* – The same for each sub-account: delete anything you don't recognise. “Last used” shows what is still needed.
+10. **Sub-account API keys** *(Settings → API & webhooks)* – The same for each sub-account: delete anything you don't recognize. “Last used” shows what is still needed.
 11. **Accounts outside HyperLevel** – List every account that belongs to the company: domain registrar, server (e.g. Hostinger), Stripe, Twilio, Meta, Google, Anthropic, e-mail mailbox. For each one: credentials in the password manager, 2FA on, billing and contact e-mail up to date.
 
 **What you have learnt:**
@@ -273,7 +273,7 @@ Tickets and SLAs, assignment, support mailbox, knowledge base, satisfaction (CSA
 5. **Workload** *(Tickets → Workload)* – Who has how many open, urgent and overdue tickets? If someone is overloaded or leaving, you reassign here.
 6. **SLAs & assignment** *(Settings → Service)* – Which deadlines apply per priority, and do only business hours count? “Teams & assignment” shows who gets new tickets – check whether former staff are still in teams.
 7. **Support mailbox** – “Email → ticket” shows which e-mails become tickets. The forwarding at the mail provider (e.g. support@…) belongs on the list of accounts too.
-8. **Knowledge base** *(Knowledge base)* – Help articles for the public help centre – they also help with replies and the AI assistant. Revise outdated articles (prices, processes) first.
+8. **Knowledge base** *(Knowledge base)* – Help articles for the public help center – they also help with replies and the AI assistant. Revise outdated articles (prices, processes) first.
 9. **Satisfaction** *(Surveys → Satisfaction (CSAT))* – After every solved ticket, the customer rates it with 1–5 smileys. Read the bad ratings of the last few weeks – and call back if needed.
 10. **At-risk customers** *(Contacts)* – The health score combines tickets, reviews, activity, open invoices and deals into a traffic light. Filter by “critical” – these are the customers you call first after the handover.
 
@@ -281,7 +281,7 @@ Tickets and SLAs, assignment, support mailbox, knowledge base, satisfaction (CSA
 
 - Where customer requests land and who handles them
 - Checking SLA deadlines, teams and assignment
-- Keeping the knowledge base and help centre up to date
+- Keeping the knowledge base and help center up to date
 - Measuring satisfaction and spotting at-risk customers
 
 More: [Service: tickets, SLAs & more](helpdesk.md)
@@ -313,7 +313,7 @@ More: [AI assistant](ai-assistant.md)
 
 ## Chapter 12: Settings & integrations
 
-Channels, telephony, Stripe, integrations catalogue, Zapier/Make/n8n, HubSpot import, OAuth, Todoist, Supabase, Android app, SaaS, white label, domains, snapshots. *(about 45 minutes, agency only)*
+Channels, telephony, Stripe, integrations catalog, Zapier/Make/n8n, HubSpot import, OAuth, Todoist, Supabase, Android app, SaaS, white label, domains, snapshots. *(about 45 minutes, agency only)*
 
 1. **A word about secrets** – This applies to all settings: saved passwords, tokens and keys are never shown again. If you need to change one, simply enter the new one – you don't need the old one.
 2. **Company details** *(Settings → Company)* – Name, address, phone, e-mail for team notifications – usually the first thing that changes at a handover.
@@ -321,7 +321,7 @@ Channels, telephony, Stripe, integrations catalogue, Zapier/Make/n8n, HubSpot im
 4. **Channels** *(Settings → Channels)* – WhatsApp, Messenger and Instagram via the Meta app. The tokens belong to a system user in the company's Meta Business Manager.
 5. **Telephony** *(Settings → Telephony)* – Twilio account and number, forwarding, voicemail, browser phone and AI phone agent.
 6. **Stripe** *(Settings → Stripe)* – The sub-account's Stripe account. Access to the Stripe dashboard belongs in the password manager.
-7. **Integrations catalogue** *(Apps)* – For each sub-account, the catalogue shows which integrations are set up, incomplete or still open – with a direct route to the setting. Ideal as a checklist when you take over.
+7. **Integrations catalog** *(Apps)* – For each sub-account, the catalog shows which integrations are set up, incomplete or still open – with a direct route to the setting. Ideal as a checklist when you take over.
 8. **Zapier, Make & n8n** *(Settings → API & webhooks)* – Which automation tools are connected to the system? Each subscription shows its source and last response. Pause anything unknown – and clarify who owns the Zapier, Make or n8n account.
 9. **Moving over from HubSpot** *(Settings → Import)* – Is the company coming from HubSpot (or GoHighLevel)? This is where you bring the data across – with a dry run, and it can be run more than once. Afterwards, disconnect the HubSpot token again.
 10. **Google & Microsoft** *(Agency → Integrations)* – The agency's OAuth apps for calendar sync and the Google profile. They belong to a Google Cloud or Microsoft account of the company.
@@ -330,7 +330,7 @@ Channels, telephony, Stripe, integrations catalogue, Zapier/Make/n8n, HubSpot im
 13. **Supabase mirror** – Mirrors data into a Supabase database for other projects. Not used? Just leave it off.
 14. **App for your phone** *(Settings → My account)* – The Android app brings the inbox, tasks, figures and widgets to your phone (QR code under “Get the app”, paired phones under “Devices (app)” – sign out unknown ones). On iPhone and iPad, HyperLevel runs as a web app from the home screen, with notifications and a badge on the icon.
 15. **SaaS mode** *(Agency → SaaS)* – Sells HyperLevel to customers as a subscription – with the agency's own Stripe. Check the running customer subscriptions.
-16. **White label** *(Agency → White label)* – Name, logo, colour, login texts and **Support email** – you should change these to yourself when you take over.
+16. **White label** *(Agency → White label)* – Name, logo, color, login texts and **Support email** – you should change these to yourself when you take over.
 17. **Domains** *(Agency → Domains)* – All domains with their status. The domains themselves are held at the domain registrar – put the expiry dates in your calendar!
 18. **Snapshots** *(Agency → Snapshots)* – Starter packs for new clients. Export your most important snapshots once as a file – that also backs up your templates.
 
@@ -409,7 +409,7 @@ Besides the complete guide, every area has a short tour (5–15 steps). You will
 
 ### Course: Run your company
 
-- **Company setup: branding, team, permissions, tax details** (6 steps, about 15 min.) – Company details, logo and colours, tax and invoice details, your team with the right permissions – the foundation for everything else.
+- **Company setup: branding, team, permissions, tax details** (6 steps, about 15 min.) – Company details, logo and colors, tax and invoice details, your team with the right permissions – the foundation for everything else.
 - **Sales: pipeline, lead scoring, sequences, quotes** (6 steps, about 15 min.) – From prospect to customer: a pipeline that fits your sales process, lead scoring, personal sequences and quotes with signature.
 - **Marketing: funnels, forms, e-mail, social, attribution** (6 steps, about 15 min.) – Landing page and waitlist, forms with double opt-in, newsletter, social planner and the question of which channel really brings customers.
 - **Customer service: inbox, helpdesk, SLAs, knowledge base** (6 steps, about 15 min.) – All channels in one inbox, tickets with SLAs, a knowledge base that answers questions before they are asked.
@@ -435,7 +435,7 @@ Besides the complete guide, every area has a short tour (5–15 steps). You will
 - **Team inbox: assign, snooze, add notes** (13 steps, about 7 min.) – Who does what: views, assignees, status, snoozing, internal notes, response deadlines and the rules for new conversations.
 - **Team calendars: round robin, questions, payment, video** (13 steps, about 8 min.) – Distribute bookings across the team, ask questions, take payment at booking, create video links and use routing forms.
 - **Project planning: projects, board & Gantt** (15 steps, about 8 min.) – Plan projects with tasks, subtasks and dependencies – as a list, board, calendar or Gantt chart.
-- **Time tracking: timer, timesheets, billing** (14 steps, about 6 min.) – Record time with a timer or afterwards, approve weeks, analyse reports and turn them into invoices.
+- **Time tracking: timer, timesheets, billing** (14 steps, about 6 min.) – Record time with a timer or afterwards, approve weeks, analyze reports and turn them into invoices.
 - **Reports & dashboards** (11 steps, about 7 min.) – Dashboard from a template, period and filters, sharing, sending by e-mail – and building your own reports.
 - **Companies** (12 steps, about 6 min.) – Company list with views, automatic matching by e-mail domain, the company page with links – and merging duplicates.
 - **Custom objects & associations** (14 steps, about 7 min.) – Your own record types such as vehicles or contracts: object builder, records and associations with labels.
@@ -449,13 +449,13 @@ Besides the complete guide, every area has a short tour (5–15 steps). You will
 ### Marketing
 
 - **Campaigns & newsletters** (11 steps, about 7 min.) – E-mail or SMS newsletters to tags or smart lists – with test sends and scheduling.
-- **E-mail marketing: segments, tests & deliverability** (13 steps, about 8 min.) – Ready-made templates, audiences by behaviour, A/B tests, best-time sending and deliverability – for more opens and fewer spam folders.
+- **E-mail marketing: segments, tests & deliverability** (13 steps, about 8 min.) – Ready-made templates, audiences by behavior, A/B tests, best-time sending and deliverability – for more opens and fewer spam folders.
 - **E-mail designer** (10 steps, about 6 min.) – Beautiful e-mails by drag & drop: sections, blocks, phone preview, test e-mail.
 - **Automations (workflows)** (11 steps, about 8 min.) – Trigger → actions: send e-mails automatically, set tags, create tasks, wait, branch.
 - **Social Planner** (5 steps, about 4 min.) – Schedule posts for Instagram, Facebook, LinkedIn & co. – in a monthly calendar.
 - **Video studio** (8 steps, about 5 min.) – AI-picked shorts with subtitles from long videos – review, adjust and schedule them in the Social Planner.
 - **Attribution & advertising** (9 steps, about 6 min.) – Where leads and revenue come from – UTM, campaigns, funnels – plus cost per lead and ROAS from Meta/Google Ads.
-- **Affiliates (partner programme)** (8 steps, about 5 min.) – Partners recommend you with their own link – approve and pay out commissions.
+- **Affiliates (partner program)** (8 steps, about 5 min.) – Partners recommend you with their own link – approve and pay out commissions.
 - **Workflows: finding and configuring steps** (12 steps, about 6 min.) – Over 130 actions and over 140 triggers: picker with search and help, forms per step, triggers by topic and filters for every trigger.
 - **Workflows: testing, versions and sharing** (9 steps, about 5 min.) – Test with sample data, read the log for each step, publish drafts, restore versions and exchange workflows as JSON.
 - **Lead scoring: MQL & SQL** (12 steps, about 7 min.) – Points for matching properties and activity, thresholds such as MQL and SQL, decay – and the score on the contact and in the contact list.
@@ -468,7 +468,7 @@ Besides the complete guide, every area has a short tour (5–15 steps). You will
 ### Websites, courses & community
 
 - **Building funnels & websites** (13 steps, about 8 min.) – Landing pages and whole websites from blocks – with live preview, SEO and your own domain.
-- **Website builder: templates, sections & design** (9 steps, about 9 min.) – Start from one of 23 templates, drag in sections with columns, fine-tune for phone and tablet, set colours and the header once for the whole website.
+- **Website builder: templates, sections & design** (9 steps, about 9 min.) – Start from one of 23 templates, drag in sections with columns, fine-tune for phone and tablet, set colors and the header once for the whole website.
 - **Collections, redirects, accessibility & statistics** (9 steps, about 8 min.) – Keep the team, projects or products as a collection, redirect old addresses, check the page for accessibility and see for each step where visitors drop off.
 - **Writing the blog** (6 steps, about 5 min.) – Posts in Markdown with a cover image – draft, scheduled or published, with RSS and sitemap.
 - **A/B tests** (5 steps, about 5 min.) – Test two versions of a page against each other – with a goal, a split and the winner in one click.
@@ -486,7 +486,7 @@ Besides the complete guide, every area has a short tour (5–15 steps). You will
 - **Light bookkeeping: receipts, entries, DATEV** (14 steps, about 8 min.) – Collect receipts, prepare entries, reconcile the bank and hand everything to the tax adviser – without replacing certified software.
 - **Inventory & purchasing** (11 steps, about 6 min.) – Items, stock and locations, minimum stock with warnings, supplier orders, stocktaking and inventory valuation.
 - **Profit calculator: what is left over?** (15 steps, about 8 min.) – Enter prices, customer numbers, costs and taxes and see straight away what is left after everything – with a table, break-even, forecast and scenarios.
-- **Instalments: customers pay in instalments** (8 steps, about 5 min.) – Attach an instalment plan to a product, offer it on the buy page and see how far each customer has paid.
+- **Installments: customers pay in installments** (8 steps, about 5 min.) – Attach an installment plan to a product, offer it on the buy page and see how far each customer has paid.
 - **Dunning: failed payments and overdue invoices** (14 steps, about 8 min.) – Catch failed subscription payments, chase overdue invoices and let customers manage their own subscriptions.
 - **SEPA: direct debit without a payment provider** (12 steps, about 7 min.) – Collect mandates, collect open invoices by direct debit, record returned debits and create credit transfer files for suppliers.
 - **Quotes: from deal to signature** (11 steps, about 8 min.) – Line items on the deal, a quote with options and a deposit, online signature and invoice.
@@ -500,13 +500,13 @@ Besides the complete guide, every area has a short tour (5–15 steps). You will
 ### Service & support
 
 - **Tickets: handling customer requests** (14 steps, about 8 min.) – Filter, views, creating a ticket, replying or adding notes, keeping the SLA in view – and the team's overview and workload.
-- **Knowledge base & help centre** (11 steps, about 6 min.) – Write help articles in categories, publish them and show them in the public help centre – also as suggestions when replying.
+- **Knowledge base & help center** (11 steps, about 6 min.) – Write help articles in categories, publish them and show them in the public help center – also as suggestions when replying.
 - **Surveys (CSAT & NPS) and health score** (9 steps, about 6 min.) – Satisfaction after solved tickets, recommendation via NPS survey and the customer traffic light built from all signals.
 - **Setting up service: SLAs, teams & assignment** (12 steps, about 10 min.) – SLA targets and business hours, ticket pipelines, teams and assignment rules, e-mail → ticket, replies, CSAT, portal and health score.
 
 ### AI
 
-- **Analysing conversations: summary, tasks, scorecards** (9 steps, about 6 min.) – Transcribe and analyse recorded calls and meeting recordings: summary, tasks, sentiment, talk ratio, filler words – and rate them with scorecards.
+- **Analyzing conversations: summary, tasks, scorecards** (9 steps, about 6 min.) – Transcribe and analyze recorded calls and meeting recordings: summary, tasks, sentiment, talk ratio, filler words – and rate them with scorecards.
 - **Setting up the AI assistant** (10 steps, about 6 min.) – Claude suggests replies, summarises and looks after the website chat – with its own key and a monthly limit.
 - **AI phone agent** (6 steps, about 5 min.) – Claude answers calls, books appointments, takes messages and transfers calls.
 - **Connecting AI tools (Codex, ChatGPT, Claude)** (10 steps, about 5 min.) – Codex, Claude Code, Cursor, ChatGPT and Claude.ai work directly with HyperLevel – with their own key or by signing in (OAuth).
@@ -527,7 +527,7 @@ Besides the complete guide, every area has a short tour (5–15 steps). You will
 - **Connecting a mailbox: Gmail & Outlook** (12 steps, about 5 min.) – Connect Gmail or Outlook directly: e-mails in the inbox, reply from HyperLevel in the same thread, archive, labels, drafts and scheduled sending.
 - **Spatial mode and XR: working with gaze, pinch and headset** (9 steps, about 5 min.) – Large targets for Vision Pro, Quest and Android XR, four pages side by side on the headset's giant screen – and boards as floating panels in the room.
 - **Securing your account** (6 steps, about 4 min.) – Password, two-factor sign-in, signed-in devices and light/dark.
-- **Customising the look** (11 steps, about 5 min.) – Theme, accent colour, area colours, narrow sidebar, icon pack and which areas appear in the menu.
+- **Customizing the look** (11 steps, about 5 min.) – Theme, accent color, area colors, narrow sidebar, icon pack and which areas appear in the menu.
 - **App & push notifications** (5 steps, about 3 min.) – Install HyperLevel as an app and get push notifications for messages, website outages, tasks and payments.
 - **Settings: the basics** (11 steps, about 7 min.) – Company details, e-mail and SMS sending, invoice details, custom fields & tags, API.
 - **Consent & legal** (11 steps, about 8 min.) – Collect consent with proof, cookie banner, legal texts and an order page under German law – as a draft, not as legal advice.
@@ -540,7 +540,7 @@ Besides the complete guide, every area has a short tour (5–15 steps). You will
 - **Switching over: from your previous tool to here** (14 steps, about 7 min.) – Bring over contacts, deals, tickets, projects, wiki pages, tables, forms, appointments and more from 24 tools – from Mailchimp to sevDesk – with preview, dry run and undo.
 - **Checking e-mail deliverability** (9 steps, about 5 min.) – Check SPF, DKIM, DMARC and MX of your sender domain and copy the missing DNS records with instructions in German – so campaigns don't end up in spam.
 - **Knowledge memory (Cognee)** (9 steps, about 5 min.) – Query a knowledge graph built from the wiki, notes, tickets & co. – only with what your sub-account explicitly shares, with redaction and deletion.
-- **Integrations catalogue & apps** (7 steps, about 4 min.) – What is connected and what else is possible: all integrations with status, instructions and a direct route to setting them up.
+- **Integrations catalog & apps** (7 steps, about 4 min.) – What is connected and what else is possible: all integrations with status, instructions and a direct route to setting them up.
 - **Composio: connecting 250+ apps** (9 steps, about 6 min.) – Connect Slack, HubSpot, Shopify, Google Sheets & co. via Composio, use them in workflows, receive app events and make them available to AI & MCP.
 - **Nango: apps with your own OAuth apps** (7 steps, about 5 min.) – Connect hundreds of APIs via Nango – the agency sets up one OAuth app per provider once, sub-accounts just click “Connect”.
 - **External MCP servers as tools** (8 steps, about 6 min.) – Connect GitHub, Notion, Linear, Zapier & co. via MCP: approve tools, use them in workflows and in the AI agent, pass them on to Claude and Codex.
@@ -556,7 +556,7 @@ Besides the complete guide, every area has a short tour (5–15 steps). You will
 - **Clients & snapshots** (5 steps, about 4 min., agency) – New clients in seconds: a sub-account from a starter pack, client login, your own branding.
 - **SaaS mode** (5 steps, about 5 min., agency) – Sell sub-accounts as a subscription: plans, sign-up page, limits, payments via the agency's Stripe.
 - **Cloud operations** (12 steps, about 7 min., agency) – Running the hosted version: key figures, customers, prices, fair use, failed payments, Stripe and legal texts.
-- **White label & domains** (7 steps, about 5 min., agency) – Your own name, logo, colour and app domain – and domains for client websites.
+- **White label & domains** (7 steps, about 5 min., agency) – Your own name, logo, color and app domain – and domains for client websites.
 - **Sign-in: SSO, passkeys & rules** (7 steps, about 6 min., agency) – How the team and clients sign in: Google, Microsoft, GitHub, Apple, your own SSO provider, passkeys, e-mail link – with rules for new accounts and 2FA.
 - **Integrations: OAuth, mailboxes, Postiz** (5 steps, about 5 min., agency) – Google/Microsoft apps for calendars & the Google profile, IMAP mailbox sync and the Social Planner.
 - **Todoist sync** (5 steps, about 3 min., agency) – Sync the tasks of all projects with your Todoist in both directions.

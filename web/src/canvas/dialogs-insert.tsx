@@ -11,7 +11,7 @@ import { MermaidError, mermaidToElements } from '../../../server/services/canvas
 import { newId } from './store';
 import { imageElement, imageSize, uploadImage, IMAGE_TYPES } from './media';
 import type { DialogProps } from './dialogs';
-import { useT } from '../i18n';
+import { getLocale, useT } from '../i18n';
 
 /** Dialogs that put things on the board: templates, images, icons, tables, charts and Mermaid text. */
 
@@ -34,12 +34,13 @@ export function Preview({ els, max = 360, prefix = 'pv' }: { els: CanvasElement[
 
 /** The elements of every template (for the gallery previews), built once. */
 export function useTemplatePreviews() {
+  const language = getLocale() === 'en' ? 'en' : 'de';
   return useMemo(() => {
     let n = 0;
     const out: Record<string, CanvasElement[]> = {};
-    for (const t of TEMPLATES) out[t.key] = buildTemplate(t.key, () => `p${n++}`, { x: 0, y: 0 }) ?? [];
+    for (const t of TEMPLATES) out[t.key] = buildTemplate(t.key, () => `p${n++}`, { x: 0, y: 0 }, language) ?? [];
     return out;
-  }, []);
+  }, [language]);
 }
 
 export function TemplatesDialog({ api: ed, onClose }: DialogProps) {
@@ -48,7 +49,7 @@ export function TemplatesDialog({ api: ed, onClose }: DialogProps) {
   const [cat, setCat] = useState('Alle');
   const previews = useTemplatePreviews();
   const use = (key: string) => {
-    const els = buildTemplate(key, newId, { x: 0, y: 0 });
+    const els = buildTemplate(key, newId, { x: 0, y: 0 }, getLocale() === 'en' ? 'en' : 'de');
     if (!els) return;
     const [cx, cy] = ed.center();
     const ids = ed.insert(els, { at: [cx, cy] });

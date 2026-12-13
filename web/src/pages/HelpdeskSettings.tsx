@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Icon } from '../icons';
 import { api } from '../api';
 import { Badge, Check, CodeBox, Empty, Field, Input, Modal, Select, Spinner, Tabs, Textarea, act, confirmAsk, toast, useLoad } from '../ui';
-import { useTicketMeta } from './Tickets';
+import { ticketCategoryOptions, ticketStageLabel, useTicketMeta } from './Tickets';
 import { getLocale, useT } from '../i18n';
 import { SOURCE_LOCALE } from '../i18n/registry';
 import { MoreFields } from '../areas/fields';
@@ -62,7 +62,7 @@ function Pipelines() {
       {(pipes.data ?? []).map((p) => (
         <div key={p.id} className="row pipe-row" style={{ alignItems: 'center' }}>
           <strong className="grow">{p.name}</strong>
-          <span className="muted small grow">{p.stages.map((s: any) => s.name).join(' → ')}</span>
+          <span className="muted small grow">{p.stages.map((s: any) => ticketStageLabel(s, t)).join(' → ')}</span>
           <button className="btn small secondary" onClick={() => setEdit(structuredClone(p))}>
             {t('Bearbeiten')}
           </button>
@@ -403,7 +403,7 @@ export function HelpdeskSettings() {
                     return (
                       <div key={i} className="row" style={{ alignItems: 'center', marginBottom: 6 }}>
                         <div className="grow">
-                          <Select value={r.category} onChange={(v) => setR({ category: v })} placeholder={t('Kategorie')} options={s.categories} />
+                          <Select value={r.category} onChange={(v) => setR({ category: v })} placeholder={t('Kategorie')} options={ticketCategoryOptions(s.categories, t)} />
                         </div>
                         <div className="grow">
                           <Select value={r.team_id} onChange={(v) => setR({ team_id: v })} placeholder="Team" options={teams.map((tk: any) => [tk.id, tk.name])} />
@@ -468,7 +468,7 @@ export function HelpdeskSettings() {
                     <Select value={s.email_to_ticket.priority} onChange={(v) => set('email_to_ticket', { priority: v })} options={PRIOS.map(([k, l]) => [k, t(l)] as [string, string])} />
                   </Field>
                   <Field label={t('Kategorie')}>
-                    <Select value={s.email_to_ticket.category} onChange={(v) => set('email_to_ticket', { category: v })} placeholder="–" options={s.categories} />
+                    <Select value={s.email_to_ticket.category} onChange={(v) => set('email_to_ticket', { category: v })} placeholder="–" options={ticketCategoryOptions(s.categories, t)} />
                   </Field>
                 </div>
                 <Check checked={s.email_to_ticket.include_imported} onChange={(v) => set('email_to_ticket', { include_imported: v })} label={t('Auch E-Mails aus der Postfach-Synchronisation (IMAP) prüfen – ab jetzt, keine alten Mails')} />
@@ -644,7 +644,7 @@ export function TicketStep({ step, set }: { step: any; set: (p: any) => void }) 
   const meta = useTicketMeta();
   const m = meta.data;
   if (!m) return <Spinner />;
-  const stages = m.pipelines.flatMap((p: any) => p.stages.map((s: any) => [s.id, m.pipelines.length > 1 ? `${p.name}: ${s.name}` : s.name]));
+  const stages = m.pipelines.flatMap((p: any) => p.stages.map((s: any) => [s.id, m.pipelines.length > 1 ? `${p.name}: ${ticketStageLabel(s, t)}` : ticketStageLabel(s, t)]));
   if (step.type === 'ticket_create')
     return (
       <>
@@ -659,7 +659,7 @@ export function TicketStep({ step, set }: { step: any; set: (p: any) => void }) 
             <Select value={step.priority ?? 'normal'} onChange={(v) => set({ priority: v })} options={m.priorities.map(([k, l]: [string, string]) => [k, t(l)] as [string, string])} />
           </Field>
           <Field label={t('Kategorie')}>
-            <Select value={step.category} onChange={(v) => set({ category: v })} placeholder="–" options={m.categories} />
+            <Select value={step.category} onChange={(v) => set({ category: v })} placeholder="–" options={ticketCategoryOptions(m.categories, t)} />
           </Field>
           <Field label="Team">
             <Select value={step.team_id} onChange={(v) => set({ team_id: v })} placeholder={t('nach Regeln')} options={m.teams.map((tk: any) => [tk.id, tk.name])} />
@@ -714,7 +714,7 @@ export function TicketTriggerFilter({ type, config, set }: { type: string; confi
           <Select value={config.priority} onChange={(v) => set({ priority: v })} placeholder={t('jede')} options={m.priorities.map(([k, l]: [string, string]) => [k, t(l)] as [string, string])} />
         </Field>
         <Field label={t('Kategorie')}>
-          <Select value={config.category} onChange={(v) => set({ category: v })} placeholder={t('jede')} options={m.categories} />
+          <Select value={config.category} onChange={(v) => set({ category: v })} placeholder={t('jede')} options={ticketCategoryOptions(m.categories, t)} />
         </Field>
         {m.pipelines.length > 1 && (
           <Field label="Pipeline">
@@ -723,7 +723,7 @@ export function TicketTriggerFilter({ type, config, set }: { type: string; confi
         )}
         {type === 'ticket.status_changed' && pipe && (
           <Field label={t('Neuer Status')}>
-            <Select value={config.stage_id} onChange={(v) => set({ stage_id: v })} placeholder={t('jeder')} options={pipe.stages.map((s: any) => [s.id, s.name])} />
+            <Select value={config.stage_id} onChange={(v) => set({ stage_id: v })} placeholder={t('jeder')} options={pipe.stages.map((s: any) => [s.id, ticketStageLabel(s, t)])} />
           </Field>
         )}
         {type === 'ticket.assigned' && (
@@ -755,7 +755,7 @@ export function FormTicketSetting({ s, setS }: { s: any; setS: (p: any) => void 
             <Select value={s.ticket_priority ?? 'normal'} onChange={(v) => setS({ ticket_priority: v })} options={meta.data.priorities.map(([k, l]: [string, string]) => [k, t(l)] as [string, string])} />
           </Field>
           <Field label={t('Kategorie')}>
-            <Select value={s.ticket_category} onChange={(v) => setS({ ticket_category: v })} placeholder="–" options={meta.data.categories} />
+            <Select value={s.ticket_category} onChange={(v) => setS({ ticket_category: v })} placeholder="–" options={ticketCategoryOptions(meta.data.categories, t)} />
           </Field>
           <Field label="Team">
             <Select value={s.ticket_team_id} onChange={(v) => setS({ ticket_team_id: v })} placeholder={t('nach Regeln')} options={meta.data.teams.map((tk: any) => [tk.id, tk.name])} />

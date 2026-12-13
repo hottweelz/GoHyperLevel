@@ -1,6 +1,7 @@
+import { locationCurrency, locationEnglish } from '../services/location-money.js';
 import type { App, Module } from '../core/app.js';
 import { parseJson } from '../core/db.js';
-import { HttpError, bad, notFound, str, type User } from '../core/http.js';
+import { HttpError, bad, notFound, str, type Ctx, type User } from '../core/http.js';
 import { PERMISSIONS } from '../core/permissions.js';
 import { id, now, normalizeEmail } from '../core/util.js';
 import {
@@ -218,8 +219,18 @@ const STATUS_LABEL: Record<SubStatus, string> = { trialing: 'Testphase', active:
 const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin' }) : '');
 
 /** The banner a sub-account shows for its billing state (or null). */
-export function bannerFor(sub: Subscription, plan: Plan): { tone: 'info' | 'warn' | 'error'; text: string; action?: 'portal' | 'undo_cancel' } | null {
+export function bannerFor(sub: Subscription, plan: Plan, en = false, timezone = 'America/New_York'): { tone: 'info' | 'warn' | 'error'; text: string; action?: 'portal' | 'undo_cancel' } | null {
   const portal = sub.billing === 'stripe' && !!sub.stripe_customer;
+  if (en) {
+    const date = (iso: string | null) => iso ? new Date(iso).toLocaleDateString('en-US', { timeZone: timezone }) : '';
+    if (sub.status === 'past_due') return { tone: 'warn', text: `Payment failed. Please update your payment method${sub.grace_until ? ` by ${date(sub.grace_until)}` : ''} or your account will be paused.`, action: portal ? 'portal' : undefined };
+    if (sub.status === 'paused' && sub.billing === 'manual' && sub.trial_end) return { tone: 'error', text: 'Your trial has ended. Your account remains readable, but changes are locked until you choose a plan under Settings → Subscription & billing.' };
+    if (sub.status === 'paused') return { tone: 'error', text: 'Your account is paused because a payment is outstanding. Your account remains readable, but changes are locked until payment is received.', action: portal ? 'portal' : undefined };
+    if (sub.status === 'canceled') return { tone: 'error', text: 'Your subscription has ended. Your account is read-only.' };
+    if (sub.cancel_at_period_end) return { tone: 'info', text: `Your ${plan.name} subscription ends ${date(sub.current_period_end) || 'at the end of the period'}.`, action: portal ? 'undo_cancel' : undefined };
+    if (sub.status === 'trialing' && sub.trial_end && new Date(sub.trial_end).getTime() - Date.now() < 7 * 864e5) return { tone: 'info', text: sub.billing === 'manual' ? `Your trial ends ${date(sub.trial_end)}. Choose a plan under Settings → Subscription & billing before then to keep editing.` : `Your trial ends ${date(sub.trial_end)}. Your ${plan.name} plan will continue automatically.`, action: portal ? 'portal' : undefined };
+    return null;
+  }
   if (sub.status === 'past_due')
     return { tone: 'warn', text: `Zahlung fehlgeschlagen. Bitte aktualisiere deine Zahlungsmethode${sub.grace_until ? ` bis ${fmtDate(sub.grace_until)}` : ''} – sonst wird dein Konto pausiert.`, action: portal ? 'portal' : undefined };
   // A trial that ran out without payment data: nothing is overdue, a plan has to be chosen.
@@ -465,11 +476,13 @@ export const saasModule: Module = {
     });
     const allPlans = () => db.all<{ id: string }>('SELECT id FROM saas_plans ORDER BY sort, price_month_cents, name').map((r) => planById(app, r.id)!);
 
+    // Admin routes do not populate locationId for browser sessions. Use the same selection as the plan editor.
+    const agencyCurrency = (ctx: Ctx) => locationCurrency(app, ctx.locationId || String(ctx.req.headers['x-location-id'] ?? ''));
     router.get('/api/saas/plans', 'admin', () => allPlans().map(withCounts));
     router.post('/api/saas/plans', 'admin', async (ctx) => {
       let clean;
       try {
-        clean = cleanPlan(ctx.body ?? {});
+        clean = cleanPlan({ ...(ctx.body ?? {}), currency: ctx.body?.currency ?? agencyCurrency(ctx) });
       } catch (e) {
         throw bad((e as Error).message);
       }
@@ -513,7 +526,7 @@ export const saasModule: Module = {
       return {
         location_id: l.id,
         name: l.name,
-        plan: acc ? { id: acc.plan.id, name: acc.plan.name } : null,
+        plan: acc ? { id: acc.plan.id, name: acc.plan.name, currency: acc.plan.currency } : null,
         subscription: acc?.sub ?? null,
         mrr_cents: acc && PAYING.includes(acc.sub.status) ? monthlyValue(acc.plan, acc.sub.interval) : 0,
         usage: usageOf(app, l.id),
@@ -655,7 +668,7 @@ export const saasModule: Module = {
         disabled_areas: off.map((k) => ({ key: k, label: PERMISSIONS[k] })),
         // Agency admins are never restricted; customers don't see what their plan leaves out.
         blocked: isCustomer(user) ? off : [],
-        banner: bannerFor(sub, plan),
+        banner: bannerFor(sub, plan, locationEnglish(app, locationId), app.location(locationId)?.timezone || 'America/New_York'),
         portal: sub.billing === 'stripe' && !!sub.stripe_customer,
         support_email: brand.support_email,
       };
@@ -872,14 +885,13 @@ export const saasModule: Module = {
     });
 
     // --- agency dashboard ------------------------------------------------------------------
-    router.get('/api/saas/overview', 'admin', () => {
+    router.get('/api/saas/overview', 'admin', (ctx) => {
       const subs = db.all<Subscription & { name: string }>('SELECT s.*, l.name FROM saas_subscriptions s JOIN locations l ON l.id = s.location_id');
       const plans = new Map(allPlans().map((p) => [p.id, p]));
       const counts: Record<SubStatus, number> = { trialing: 0, active: 0, past_due: 0, paused: 0, canceled: 0 };
-      const byPlan = new Map<string, { id: string; name: string; count: number; mrr_cents: number; trialing: number }>();
-      for (const p of plans.values()) byPlan.set(p.id, { id: p.id, name: p.name, count: 0, mrr_cents: 0, trialing: 0 });
-      let mrr = 0;
-      let currency = '';
+      const byPlan = new Map<string, { id: string; name: string; currency: string; count: number; mrr_cents: number; trialing: number }>();
+      for (const p of plans.values()) byPlan.set(p.id, { id: p.id, name: p.name, currency: p.currency, count: 0, mrr_cents: 0, trialing: 0 });
+      const recurring = new Map<string, number>();
       for (const s of subs) {
         counts[s.status] = (counts[s.status] ?? 0) + 1;
         const p = plans.get(s.plan_id);
@@ -889,11 +901,12 @@ export const saasModule: Module = {
         if (s.status === 'trialing') bp.trialing++;
         if (PAYING.includes(s.status)) {
           const v = monthlyValue(p, s.interval);
-          mrr += v;
+          recurring.set(p.currency, (recurring.get(p.currency) ?? 0) + v);
           bp.mrr_cents += v;
-          currency ||= p.currency;
         }
       }
+      const currency = recurring.size === 1 ? [...recurring.keys()][0] : agencyCurrency(ctx);
+      const mrr = recurring.get(currency) ?? 0;
       const since = new Date(Date.now() - 30 * 864e5).toISOString();
       const lost = Number(db.get<{ n: number }>(`SELECT COUNT(DISTINCT location_id) AS n FROM saas_events WHERE type = 'canceled' AND at >= ?`, since)?.n ?? 0);
       const newAccounts = Number(db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM saas_subscriptions WHERE created_at >= ?`, since)?.n ?? 0);
@@ -904,10 +917,11 @@ export const saasModule: Module = {
         .slice(0, 25)
         .map((s) => {
           const p = plans.get(s.plan_id);
-          return { location_id: s.location_id, name: s.name, plan: p?.name ?? '', date: s.current_period_end, amount_cents: p ? priceOf(p, s.interval) : 0, currency: p?.currency ?? 'EUR', interval: s.interval, status: s.status, ends: !!s.cancel_at_period_end };
+          return { location_id: s.location_id, name: s.name, plan: p?.name ?? '', date: s.current_period_end, amount_cents: p ? priceOf(p, s.interval) : 0, currency: p?.currency ?? currency, interval: s.interval, status: s.status, ends: !!s.cancel_at_period_end };
         });
       return {
-        currency: currency || allPlans()[0]?.currency || 'EUR',
+        currency,
+        by_currency: Array.from(recurring, ([currency, mrr_cents]) => ({ currency, mrr_cents, arr_cents: mrr_cents * 12 })),
         mrr_cents: mrr,
         arr_cents: mrr * 12,
         counts,

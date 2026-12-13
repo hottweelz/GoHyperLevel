@@ -1,3 +1,4 @@
+import { locationEnglish, locationMoney } from '../services/location-money.js';
 import type { Module } from '../core/app.js';
 import { HttpError, bad, notFound, redirect } from '../core/http.js';
 import { escapeHtml } from '../core/template.js';
@@ -67,6 +68,7 @@ export const communityGrowthModule: Module = {
   ],
   register(app) {
     const { db, router } = app;
+    const tr = (p: { locationId: string }, de: string, en: string) => locationEnglish(app, p.locationId) ? en : de;
     const ui = communityUi(app);
     ui.head.push(() => CSS);
     const mustGroup = (loc: string, gid: string) => {
@@ -174,13 +176,13 @@ export const communityGrowthModule: Module = {
       const parts: string[] = [];
       const sp = ext.start_here.post_id ? db.get<{ id: string; title: string; status: string }>('SELECT id, title, status FROM community_posts WHERE id = ? AND group_id = ?', ext.start_here.post_id, g.id) : undefined;
       if (sp && sp.status === 'visible' && !db.get('SELECT 1 FROM community_reads WHERE post_id = ? AND contact_id = ?', sp.id, m.contact.id)) {
-        parts.push(`<div class="cm-box cm-start"><span style="font-size:30px" aria-hidden="true">📌</span><div class="grow"><strong>${escapeHtml(ext.start_here.label)}</strong><div class="muted small">${escapeHtml(sp.title)}</div></div><a class="btn" href="${k.postHref(p, g, sp.id)}">Los geht’s</a></div>`);
+        parts.push(`<div class="cm-box cm-start"><span style="font-size:30px" aria-hidden="true">📌</span><div class="grow"><strong>${escapeHtml(ext.start_here.label)}</strong><div class="muted small">${escapeHtml(sp.title)}</div></div><a class="btn" href="${k.postHref(p, g, sp.id)}">${tr(p, 'Los geht’s', 'Get started')}</a></div>`);
       }
       const cl = checklistOf(app, g, m.contact.id, { profile: `${k.cbase(p)}/profile`, compose: `${gh}#schreiben`, start: sp ? k.postHref(p, g, sp.id) : gh, challenges: `${gh}/challenges`, feed: gh });
       if (cl && cl.window_open && !cl.dismissed && cl.done < cl.total) {
         const csrf = k.tokenInput(m);
-        parts.push(`<div class="cm-box cm-onb"><div class="cm-row"><h3 class="grow">So startest du <span class="muted small">· ${cl.done} von ${cl.total}</span></h3><form method="post" action="${gh}/checklist/dismiss">${csrf}<button class="x" title="Checkliste ausblenden" aria-label="Checkliste ausblenden">Ausblenden</button></form></div><div class="bar"><i style="width:${Math.round((cl.done / cl.total) * 100)}%"></i></div><ul>${cl.items
-          .map((it) => `<li class="${it.done ? 'done' : ''}"><span class="ck" aria-hidden="true">${it.done ? '✓' : ''}</span>${it.kind === 'custom' ? (it.done ? `<span class="t">${escapeHtml(it.label)}</span>` : `<form method="post" action="${gh}/checklist/${encodeURIComponent(it.id)}/done" style="flex:1">${csrf}<button class="cm-link" style="background:none;border:0;padding:8px 0;font:inherit;text-align:left;cursor:pointer;min-height:44px;font-weight:500;color:inherit">${escapeHtml(it.label)} – erledigt</button></form>`) : it.done ? `<span class="t">${escapeHtml(it.label)}</span>` : `<a href="${escapeHtml(it.href)}">${escapeHtml(it.label)}</a>`}</li>`)
+        parts.push(`<div class="cm-box cm-onb"><div class="cm-row"><h3 class="grow">${tr(p, 'So startest du', 'Getting started')} <span class="muted small">· ${cl.done} ${tr(p, 'von', 'of')} ${cl.total}</span></h3><form method="post" action="${gh}/checklist/dismiss">${csrf}<button class="x" title="${tr(p, 'Checkliste ausblenden', 'Hide checklist')}" aria-label="${tr(p, 'Checkliste ausblenden', 'Hide checklist')}">${tr(p, 'Ausblenden', 'Hide')}</button></form></div><div class="bar"><i style="width:${Math.round((cl.done / cl.total) * 100)}%"></i></div><ul>${cl.items
+          .map((it) => `<li class="${it.done ? 'done' : ''}"><span class="ck" aria-hidden="true">${it.done ? '✓' : ''}</span>${it.kind === 'custom' ? (it.done ? `<span class="t">${escapeHtml(it.label)}</span>` : `<form method="post" action="${gh}/checklist/${encodeURIComponent(it.id)}/done" style="flex:1">${csrf}<button class="cm-link" style="background:none;border:0;padding:8px 0;font:inherit;text-align:left;cursor:pointer;min-height:44px;font-weight:500;color:inherit">${escapeHtml(it.label)} – ${tr(p, 'erledigt', 'done')}</button></form>`) : it.done ? `<span class="t">${escapeHtml(it.label)}</span>` : `<a href="${escapeHtml(it.href)}">${escapeHtml(it.label)}</a>`}</li>`)
           .join('')}</ul></div>`);
       }
       return parts.join('');
@@ -206,31 +208,37 @@ export const communityGrowthModule: Module = {
       return p && p.active ? p : undefined;
     };
     ui.tabs.push((p, _m, g) => (partnerProgram(g) ? [{ key: 'partner', href: `${kitOf(app).gHref(p, g)}/partner`, label: '🤝 Partner' }] : []));
-    const money = (c: number, cur = 'EUR') => new Intl.NumberFormat('de-DE', { style: 'currency', currency: cur }).format(c / 100);
     const partnerPage = (ctx: any, flash = '') =>
       kitOf(app).withGroup(ctx, (p, m, g) => {
         const k = kitOf(app);
+        const en = locationEnglish(app, g.location_id);
         const prog = partnerProgram(g);
-        if (!prog) return k.errorPage(p, m, 'Hier gibt es kein Partnerprogramm.', 404);
+        if (!prog) return k.errorPage(p, m, en ? 'There is no affiliate program here.' : 'Hier gibt es kein Partnerprogramm.', 404);
         const aff = kit()!.forContact(prog.id, m.contact.id);
         const s = aff ? kit()!.statsOf(aff.id) : undefined;
-        const terms = prog.commission_type === 'fixed' ? `${money(prog.commission_value)} pro Verkauf` : `${prog.commission_value} % Provision`;
+        const money = (c: number, currency?: string) => locationMoney(app, g.location_id, c, currency);
+        const balance = (paid: boolean) => s?.balances?.length
+          ? s.balances.map((b: any) => money(paid ? b.paid_cents : b.pending_cents + b.approved_cents, b.currency)).join(' / ')
+          : money(0);
+        const terms = prog.commission_type === 'fixed'
+          ? (en ? `${(prog.commission_value / 100).toFixed(2)} per sale in sale currency` : `${money(prog.commission_value, 'EUR')} pro Verkauf`)
+          : `${prog.commission_value} % ${en ? 'commission' : 'Provision'}`;
         const body = !aff
-          ? `<p>Empfiehl diese Community weiter und verdiene mit: <strong>${escapeHtml(terms)}</strong>${prog.recurring ? ' – auch bei jeder Folgezahlung' : ''}.</p>${prog.terms ? `<p class="muted small" style="white-space:pre-wrap">${escapeHtml(prog.terms)}</p>` : ''}<form method="post" action="${k.gHref(p, g)}/partner">${k.tokenInput(m)}<label class="cm-check" style="margin:8px 0"><input type="checkbox" name="accept" value="1" required> Ich akzeptiere die Bedingungen des Partnerprogramms.</label><button class="btn">Partner werden</button></form>`
+          ? `<p>${en ? 'Refer people to this community and earn' : 'Empfiehl diese Community weiter und verdiene mit'}: <strong>${escapeHtml(terms)}</strong>${prog.recurring ? (en ? ' – including renewals' : ' – auch bei jeder Folgezahlung') : ''}.</p>${prog.terms ? `<p class="muted small" style="white-space:pre-wrap">${escapeHtml(prog.terms)}</p>` : ''}<form method="post" action="${k.gHref(p, g)}/partner">${k.tokenInput(m)}<label class="cm-check" style="margin:8px 0"><input type="checkbox" name="accept" value="1" required> ${en ? 'I accept the affiliate program terms.' : 'Ich akzeptiere die Bedingungen des Partnerprogramms.'}</label><button class="btn">${en ? 'Become an affiliate' : 'Partner werden'}</button></form>`
           : aff.status !== 'active'
-            ? '<p><strong>Deine Anmeldung wird geprüft.</strong> Sobald sie freigegeben ist, zählen deine Klicks und Verkäufe.</p>'
-            : `<p>Dein persönlicher Link – jeder, der darüber beitritt und kauft, bringt dir Provision (<strong>${escapeHtml(terms)}</strong>).</p><input class="cm-in" readonly value="${escapeHtml(kit()!.linkOf(prog, aff))}" aria-label="Dein Partner-Link" onfocus="this.select()" style="width:100%">
-<div class="cm-pr" style="margin-top:14px"><div><b>${s?.clicks ?? 0}</b><span class="muted small">Klicks</span></div><div><b>${s?.leads ?? 0}</b><span class="muted small">Anmeldungen</span></div><div><b>${s?.sales ?? 0}</b><span class="muted small">Verkäufe</span></div><div><b>${money((s?.pending_cents ?? 0) + (s?.approved_cents ?? 0))}</b><span class="muted small">offen</span></div><div><b>${money(s?.paid_cents ?? 0)}</b><span class="muted small">ausgezahlt</span></div></div>
-<p style="margin-top:14px"><a class="btn ghost" href="${escapeHtml(kit()!.portalUrl(prog))}" target="_blank" rel="noopener noreferrer">Auszahlung &amp; Details im Partnerbereich</a></p>`;
-        return k.frame(p, m, `Partner · ${g.name}`, `${k.groupHead(p, g)}${k.groupTabs(p, m, g, 'partner')}<div class="cm-box" style="max-width:720px"><h2 style="margin-top:0">Partner-Programm</h2>${flash ? `<div class="cm-ok">${escapeHtml(flash)}</div>` : ''}${body}</div>`);
+            ? `<p><strong>${en ? 'Your application is under review.' : 'Deine Anmeldung wird geprüft.'}</strong> ${en ? 'Clicks and sales count once it is approved.' : 'Sobald sie freigegeben ist, zählen deine Klicks und Verkäufe.'}</p>`
+            : `<p>${en ? 'Your personal link earns commission when someone joins and buys through it' : 'Dein persönlicher Link – jeder, der darüber beitritt und kauft, bringt dir Provision'} (<strong>${escapeHtml(terms)}</strong>).</p><input class="cm-in" readonly value="${escapeHtml(kit()!.linkOf(prog, aff))}" aria-label="${en ? 'Your affiliate link' : 'Dein Partner-Link'}" onfocus="this.select()" style="width:100%">
+<div class="cm-pr" style="margin-top:14px"><div><b>${s?.clicks ?? 0}</b><span class="muted small">${en ? 'Clicks' : 'Klicks'}</span></div><div><b>${s?.leads ?? 0}</b><span class="muted small">${en ? 'Signups' : 'Anmeldungen'}</span></div><div><b>${s?.sales ?? 0}</b><span class="muted small">${en ? 'Sales' : 'Verkäufe'}</span></div><div><b>${balance(false)}</b><span class="muted small">${en ? 'pending' : 'offen'}</span></div><div><b>${balance(true)}</b><span class="muted small">${en ? 'paid' : 'ausgezahlt'}</span></div></div>
+<p style="margin-top:14px"><a class="btn ghost" href="${escapeHtml(kit()!.portalUrl(prog))}" target="_blank" rel="noopener noreferrer">${en ? 'Payouts and details in the affiliate portal' : 'Auszahlung &amp; Details im Partnerbereich'}</a></p>`;
+        return k.frame(p, m, `Partner · ${g.name}`, `${k.groupHead(p, g)}${k.groupTabs(p, m, g, 'partner')}<div class="cm-box" style="max-width:720px"><h2 style="margin-top:0">${en ? 'Affiliate program' : 'Partner-Programm'}</h2>${flash ? `<div class="cm-ok">${escapeHtml(flash)}</div>` : ''}${body}</div>`);
       });
     router.get('/portal/:p/community/g/:group/partner', 'public', (ctx) => partnerPage(ctx));
     router.post('/portal/:p/community/g/:group/partner', 'public', (ctx) =>
       kitOf(app).withGroup(ctx, (p, m, g) => {
         const k = kitOf(app);
         const prog = partnerProgram(g);
-        if (!prog) return k.errorPage(p, m, 'Hier gibt es kein Partnerprogramm.', 404);
-        if (!ctx.body?.accept) return k.errorPage(p, m, 'Bitte bestätige die Bedingungen.', 400);
+        if (!prog) return k.errorPage(p, m, locationEnglish(app, g.location_id) ? 'There is no affiliate program here.' : 'Hier gibt es kein Partnerprogramm.', 404);
+        if (!ctx.body?.accept) return k.errorPage(p, m, locationEnglish(app, g.location_id) ? 'Please accept the terms.' : 'Bitte bestätige die Bedingungen.', 400);
         if (!kit()!.forContact(prog.id, m.contact.id)) {
           const c = getContact(app, g.location_id, m.contact.id)!;
           try {

@@ -9,7 +9,7 @@ export default {
   Entwurf: 'Draft',
   offen: 'open',
   bezahlt: 'paid',
-  storniert: 'cancelled',
+  storniert: 'canceled',
   gutgeschrieben: 'credited',
   angenommen: 'accepted',
   'teilweise bezahlt': 'partly paid',

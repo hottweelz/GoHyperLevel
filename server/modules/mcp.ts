@@ -6,7 +6,7 @@ import { id, now, sha256, token } from '../core/util.js';
 import { portableMarkdown } from '../services/wiki-markdown.js';
 import { APP_VERSION } from '../version.js';
 import { classify } from '../services/agent-safety.js';
-import { localizeMcpMetadata } from '../services/mcp-localization.js';
+import { localizeMcpMetadata, localizeMcpSchema } from '../services/mcp-localization.js';
 import { pickLocale } from './language.js';
 import { BUILTIN_SKILLS, findSkillFile, skillEntry, skillName, wikiSkill, type Skill } from '../services/mcp-skills.js';
 import {
@@ -261,8 +261,8 @@ export const TOOLS: Tool[] = [
         pipeline_id: { type: 'string' },
         stage: { type: 'string' },
         name: { type: 'string' },
-        value: { type: 'number', description: 'Wert (ganze Einheiten der Währung, Standard Euro)' },
-        currency: { type: 'string', description: 'Währung als ISO-Code, z. B. EUR, USD, CHF (Standard EUR)' },
+        value: { type: 'number', description: 'Wert (ganze Einheiten der Währung)' },
+        currency: { type: 'string', description: 'Währung als ISO-Code, z. B. EUR, USD, CHF (Standard: Währung des Sub-Accounts)' },
         expected_close_date: { type: 'string', description: 'Erwartetes Abschlussdatum JJJJ-MM-TT' },
         contact_id: { type: 'string' },
         contact: { type: 'object' },
@@ -436,7 +436,7 @@ export const TOOLS: Tool[] = [
 
 const describe = (t: { name: string; title: string; description: string; inputSchema: Json; annotations?: Tool['annotations'] }, english = false) => {
   const localized = localizeMcpMetadata(t, english);
-  return { name: localized.name, title: localized.title, description: localized.description, inputSchema: t.inputSchema, annotations: { ...t.annotations, title: localized.title } };
+  return { name: localized.name, title: localized.title, description: localized.description, inputSchema: localizeMcpSchema(t.inputSchema, english), annotations: { ...t.annotations, title: localized.title } };
 };
 
 /** The two tools of the compact mode: find a tool by keyword, then run it by name. */
@@ -980,8 +980,12 @@ export const mcpModule: Module = {
                 protocolVersion: PROTOCOL_VERSIONS.includes(wanted) ? wanted : PROTOCOL_VERSIONS[0],
                 capabilities: { tools: { listChanged: false }, resources: {}, extensions: { [EXT.skills]: {} } },
                 serverInfo: { name: 'gohigh', title: app.services.brandName?.() ?? 'HyperLevel', version: APP_VERSION },
-                instructions:
-                  (compact ? 'Kompaktmodus: Finde das passende Werkzeug mit ghl_search (Stichworte, z. B. „Kontakt anlegen“) und führe es mit ghl_execute {tool, arguments} aus. ' : '') +
+                instructions: english
+                  ? (compact ? 'Compact mode: Find a tool with ghl_search and run it with ghl_execute {tool, arguments}. ' : '') +
+                    (c.agency
+                      ? 'Agency CRM: Each project is a sub-account (location_id). Start with ghl_list_projects. Write tools take effect immediately and are logged. Create social posts as drafts by default; ghl_send_message sends real messages.'
+                      : `Single sub-account CRM (location_id ${c.locationId}); this connection cannot access other sub-accounts. Start with ghl_list_projects. Write tools take effect immediately and are logged. Create social posts as drafts by default; ghl_send_message sends real messages.`)
+                  : (compact ? 'Kompaktmodus: Finde das passende Werkzeug mit ghl_search (Stichworte, z. B. „Kontakt anlegen“) und führe es mit ghl_execute {tool, arguments} aus. ' : '') +
                   (c.agency
                     ? 'Agentur-CRM: Jedes Projekt ist ein Sub-Account (location_id). Starte mit ghl_list_projects. Schreibende Tools wirken sofort und landen im Protokoll. Social-Posts standardmäßig als Entwurf anlegen; ghl_send_message verschickt echt.'
                     : `CRM eines einzelnen Sub-Accounts (location_id ${c.locationId}) – andere Sub-Accounts sind mit dieser Verbindung nicht erreichbar. Starte mit ghl_list_projects. Schreibende Tools wirken sofort und landen im Protokoll. Social-Posts standardmäßig als Entwurf anlegen; ghl_send_message verschickt echt.`),
@@ -1005,9 +1009,10 @@ export const mcpModule: Module = {
                   throw new RpcError(-32602, (e as Error).message);
                 }
                 const out = searchTools(await visibleTools(), String(a.query ?? ''), Number(a.limit ?? 8));
+                if (english && out.hint) out.hint = 'Enter keywords, e.g. \"contact\", \"invoice\", \"deal\"';
                 out.tools = out.tools.map((tool) => {
                   const localized = localizeMcpMetadata(tool, english);
-                  return { ...localized, annotations: { ...tool.annotations, title: localized.title } };
+                  return { ...localized, inputSchema: localizeMcpSchema(tool.inputSchema, english), annotations: { ...tool.annotations, title: localized.title } };
                 });
                 result = { content: [{ type: 'text', text: JSON.stringify(out) }], structuredContent: out, isError: false };
                 break;

@@ -1,3 +1,4 @@
+import { locationCurrency } from '../services/location-money.js';
 import type { Module } from '../core/app.js';
 import { HttpError, bad, str, type Ctx } from '../core/http.js';
 import { now } from '../core/util.js';
@@ -179,7 +180,7 @@ export const focusModule: Module = {
         .filter((x) => !(x.optional && x.data?.view?.kind === 'locked'))
         .map(({ optional: _o, ...x }) => x);
       if (!say) say = input.lang === 'en' ? 'Here is what I found.' : input.lang === 'es' ? 'Esto es lo que he encontrado.' : 'Das habe ich dazu gefunden.';
-      const facts = factsOf(tiles.map((x) => ({ type: x.type, title: x.title, config: x.config, view: x.data?.view as View | undefined })), input.lang);
+      const facts = factsOf(tiles.map((x) => ({ type: x.type, title: x.title, config: x.config, view: x.data?.view as View | undefined })), input.lang, locationCurrency(app, ctx.locationId));
       if (facts.length) say = `${say.replace(/[.!?…]?$/, '.')} ${facts.join(', ')}.`;
       return { say, source, note, action, tiles, at: now() };
     };

@@ -152,7 +152,7 @@ function PmHome() {
                   </span>
                 )}
               </div>
-              {p.description && <p className="muted small pm-project-desc">{p.description}</p>}
+              {p.description && <p className="muted small pm-project-desc">{p.is_default && p.description === 'Aufgaben ohne eigenes Projekt' ? t('Aufgaben ohne eigenes Projekt') : p.description}</p>}
               <div className="pm-bar-track" role="img" aria-label={t('{n} % erledigt', { n: p.progress })}>
                 <i style={{ width: `${p.progress}%` }} />
               </div>
