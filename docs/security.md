@@ -121,9 +121,29 @@ size-capped and time-boxed. `PGHL_ALLOW_PRIVATE_FETCH=1` turns the check off (on
 ### Secrets at rest
 - Integration credentials (SMTP/IMAP passwords, Twilio, Stripe, Meta, Google, OAuth tokens, AI keys, HubSpot,
   Todoist, Supabase, ads), 2FA secrets and webhook signing secrets are sealed with AES-256-GCM.
-- Key: `data/data.key` (or `PGHL_DATA_KEY`), otherwise derived from `data/secret`. **`npm run rotate-secret`**
-  creates a new key and re-seals every stored value (`--dry-run` to count, `--signing` to also replace the signing
-  secret – old unsubscribe/survey links then stop working). Old keys stay readable via `data.key.previous`.
+- The app uses `PGHL_DATA_KEY`, then `data/data.key`. If neither exists, it derives a key from `data/secret`.
+- Stop the server before rotation. Run `npm run rotate-secret -- --dry-run` to check stored values.
+  For file-backed keys, `npm run rotate-secret` stages the new key in `data/data.key.next` and saves prior keys in
+  `data/data.key.previous`. Keep these files private. Use `--signing` only if you also intend to invalidate old signed links.
+
+#### Rotate an environment-backed data key
+
+1. Stop the server. Keep a secure copy of the current key and the previous keys.
+2. Provision a new 64-character hex key in a secret manager. Mount it as a regular file outside
+   `PGHL_DATA_DIR`. The app user must own the file. Use mode `0400` or `0600`. Do not use a symbolic link.
+3. Save the absolute file path in `PGHL_DATA_KEY_NEXT_FILE` in the deployment configuration.
+   The server and the CLI must have access to the same file after a restart. Keep the file unchanged.
+4. Run the dry run, then `npm run rotate-secret`. In Docker, run
+   `docker compose run --rm gohigh node dist-server/server/cli/rotate-secret.js` with the same mount.
+   The CLI checks the file again before it commits. It reports the key ID. Never put key material in arguments.
+5. After success, add the old key to `PGHL_DATA_KEY_PREVIOUS` and set `PGHL_DATA_KEY` to the staged key through
+   the secret manager. Remove the staging setting only after you save both changes. Restart and verify access.
+
+If rotation stops unexpectedly, keep the original environment and the staged file. The server can use both
+keys. Check the values with a dry run before you retry. If the CLI reports that the staged key is already
+in use, finish step 5 with that same key. Retain previous keys for older backups.
+
+#### Other credentials
 - Secrets never go back to the browser (masked as `••••••`); `tests/secret-leaks.test.ts` calls every GET route with
   every id and fails on any stored credential or sealed value in a response.
 - API keys, session ids, device tokens, magic links and backup codes are stored only as hashes.

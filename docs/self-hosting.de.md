@@ -37,6 +37,7 @@ Alle Variablen sind optional außer `PGHL_BASE_URL`; vieles lässt sich auch in 
 | --- | --- |
 | `PGHL_SECRET` | Optional: festes Signatur-Geheimnis statt `data/secret` (Abmelde-, Umfrage- und Tracking-Links; verschlüsselt auch gespeicherte Zugangsdaten, wenn es keinen Datenschlüssel gibt) – nie mehr ändern |
 | `PGHL_DATA_KEY`, `PGHL_DATA_KEY_PREVIOUS` | Optional: Schlüssel für gespeicherte Zugangsdaten (64 Hex-Zeichen) bzw. frühere Schlüssel (komma-getrennt). Standard: `data/data.key` (von `npm run rotate-secret` angelegt), sonst abgeleitet aus `data/secret` |
+| `PGHL_DATA_KEY_NEXT_FILE` | Absoluter Pfad zur geschützten neuen Schlüsseldatei außerhalb des Datenordners. Server und CLI brauchen bis zum Abschluss dieselbe Datei. |
 | `PGHL_ALLOW_PRIVATE_FETCH=1` | Nur für reine LAN-Installationen: erlaubt ausgehende Abrufe (Webhooks, iCal, SMS-Gateway, SSO-Anbieter nur im Docker-Netz wie `http://keycloak:8080`) an interne Adressen – sonst gesperrt (SSRF-Schutz) |
 | `PGHL_AUTH_BREAK_GLASS=1` | Notfall-Zugang: Admins dürfen sich trotz SSO-Pflicht, ausgeschaltetem Passwort-Login oder 2FA-Pflicht wieder mit Passwort anmelden – nur vorübergehend setzen ([docs/auth.md](auth.md#policies)) |
 | `PGHL_PLUGIN_NETNS=off` | Werkstatt/Plugins: eigenen Netzwerk-Namensraum für Plugin-Skripte abschalten ([docs/werkstatt.md](werkstatt.md#configuration)) |
@@ -200,7 +201,7 @@ Das Image läuft seit Oktober 2026 als Benutzer `node` (nicht root, `cap_drop: A
 Überblick, Bedrohungsmodell und Checkliste: [security.md](security.md).
 
 - `data/secret` signiert Links, `data/data.key` (falls vorhanden) verschlüsselt gespeicherte Zugangsdaten. Beide gehören nicht in Backups, die du weitergibst – getrennt sichern.
-- **Schlüssel wechseln** (nach einem Verdacht oder regelmäßig): Server stoppen, dann `npm run rotate-secret` (Docker: `docker compose run --rm gohigh node dist-server/server/cli/rotate-secret.js`). Alle gespeicherten Zugangsdaten werden mit einem neuen Schlüssel versiegelt, der alte bleibt in `data/data.key.previous` lesbar (für ältere Backups). `--dry-run` zählt nur, `--signing` erneuert zusätzlich `data/secret` (alte Abmelde-, Umfrage- und Tracking-Links funktionieren dann nicht mehr). Mit `PGHL_DATA_KEY` in der Umgebung schreibt das Werkzeug nichts, sondern gibt den neuen Schlüssel aus.
+- **Schlüssel wechseln**. Server stoppen. Bei `PGHL_DATA_KEY` zuerst die geschützte Schlüsseldatei bereitstellen. Dann der [Anleitung zum Schlüsselwechsel](security.md#secrets-at-rest) folgen. Die CLI gibt nur die Schlüssel-ID aus.
 - Erster Admin am besten per `PGHL_ADMIN_EMAIL`/`PGHL_ADMIN_PASSWORD` – solange keiner existiert, wird Admin, wer die Einrichtungsseite zuerst öffnet.
 
 ## Kunden-Login-Domains

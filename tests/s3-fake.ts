@@ -14,7 +14,7 @@ export const S3_CREDS = { accessKey: 'test-access-key', secretKey: 'test-secret-
 const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 
-export async function startFakeS3(o: { pageSize?: number } = {}) {
+export async function startFakeS3(o: { pageSize?: number; bucket?: string } = {}) {
   const objects = new Map<string, { body: Buffer; at: string }>();
   const uploads = new Map<string, Map<number, Buffer>>();
   const log: { method: string; key: string; query: string; status: number }[] = [];
@@ -49,7 +49,7 @@ export async function startFakeS3(o: { pageSize?: number } = {}) {
     const want = signRequest({ method, url, headers: extra, payloadHash, accessKey: S3_CREDS.accessKey, secretKey: S3_CREDS.secretKey, region: S3_CREDS.region, date }).authorization;
     if (want !== auth) return error(403, 'SignatureDoesNotMatch', 'The request signature we calculated does not match the signature you provided.');
     if (payloadHash !== 'UNSIGNED-PAYLOAD' && payloadHash !== sha(body)) return error(400, 'XAmzContentSHA256Mismatch', 'The provided x-amz-content-sha256 header does not match what was computed.');
-    if (bucket !== S3_CREDS.bucket) return error(404, 'NoSuchBucket', 'The specified bucket does not exist');
+    if (bucket !== (o.bucket ?? S3_CREDS.bucket)) return error(404, 'NoSuchBucket', 'The specified bucket does not exist');
     if (refuse?.(method, key)) return error(500, 'InternalError', 'We encountered an internal error. Please try again.');
 
     const q = url.searchParams;

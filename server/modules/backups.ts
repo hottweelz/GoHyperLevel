@@ -38,8 +38,26 @@ function target(app: App, at: Date) {
   return { name, file: join(dir, name) };
 }
 
+function retentionCount(app: App): number | undefined {
+  const configured = process.env.PGHL_BACKUP_KEEP;
+  if (configured === undefined) return 14;
+  const keep = Number(configured);
+  if (configured.trim() !== '' && Number.isSafeInteger(keep) && keep > 0) return keep;
+
+  const alert = {
+    key: 'backup-retention-invalid',
+    severity: 'warning' as const,
+    title: 'Invalid local backup retention',
+    body: 'PGHL_BACKUP_KEEP must be a positive safe integer. Retention pruning is disabled; all snapshots are preserved.',
+  };
+  if (app.services.opsAlert?.event) app.services.opsAlert.event(alert);
+  else console.error('[backups] Invalid PGHL_BACKUP_KEEP; retention pruning is disabled and all snapshots are preserved.');
+  return undefined;
+}
+
 function prune(app: App) {
-  const keep = Math.max(1, Number(process.env.PGHL_BACKUP_KEEP ?? 14));
+  const keep = retentionCount(app);
+  if (keep === undefined) return;
   for (const old of listBackups(app).slice(keep)) rmSync(join(backupDir(app), old.name), { force: true });
 }
 

@@ -12,10 +12,13 @@ wrong, see the [incident runbook](incident-runbook.md).
 
 ## Local snapshots
 
-Unchanged from earlier versions: once a day a consistent copy of the database (`VACUUM INTO` in a worker thread, so requests
-keep being answered) lands in `data/backups/`. `PGHL_BACKUPS=0` turns it off, `PGHL_BACKUP_KEEP` sets how many stay. *Agentur →
-System* and `GET /api/admin/backups` list them; `GET /api/admin/backup` downloads a fresh copy. These copies sit on the same disk
-as the app: they help after a bad migration or a deleted record, not after a lost server.
+The app saves a consistent database copy in `data/backups/` each day. A worker runs `VACUUM INTO`.
+Set `PGHL_BACKUPS=0` to stop scheduled copies. Set `PGHL_BACKUP_KEEP` to a positive integer.
+If you omit it, the app keeps 14 copies. If the value is invalid, the app keeps every copy and
+issues a warning. Correct the setting and check available disk space before the next backup.
+
+Use *Agentur → System* or `GET /api/admin/backups` to list the copies. Use `GET /api/admin/backup`
+to download a fresh copy. A disk failure can destroy the app and these local copies together.
 
 ## Off-site encrypted backups
 
@@ -52,8 +55,11 @@ at the provider as well.
 ### What goes into the bucket
 
 - `db/<stamp>.db.gz.enc` – a consistent copy of the whole database, compressed and encrypted.
-- `files/<hash>.enc` – every file of the upload folders (all folders inside the data folder except `backups`), one object per
-  file version, uploaded **once**; the object name is a hash, so file names never leave the server.
+- `files/<hash>.enc` holds an encrypted attachment. The app streams each file to calculate its SHA-256 digest.
+  It checks the destination, key ID, relative path, digest and remote object list before it reuses an upload.
+  Each new version gets a separate object. The first run after this upgrade uploads the files again because
+  the old records have no destination or key ID. Plan for the additional transfer and storage.
+  The app leaves old objects with unknown ownership in place. Review them separately against retained manifests.
 - `manifests/<stamp>.json.enc` – what belongs to a snapshot: the database object, the row counts of the main tables and the list
   of files with their objects.
 
@@ -66,9 +72,16 @@ AES-256-GCM, streamed, with a fresh random IV per object; the header carries a k
 "corrupt file". The key comes only from `PGHL_BACKUP_KEY`. **Lose the key and the backups are worthless** – store it in your
 password manager and in the runbook's emergency envelope. To rotate it, put the old key into `PGHL_BACKUP_KEY_PREVIOUS`
 (comma-separated, only used for reading) and a new one into `PGHL_BACKUP_KEY`; new backups use the new key, restores of older
-ones still work. Once the oldest backup with the old key has aged out of the retention, drop it from `PGHL_BACKUP_KEY_PREVIOUS`.
+ones still work. Keep previous keys for every retained backup, including copies at old destinations.
+Before you retire a key, restore a full snapshot with `--files` using only the replacement key in an isolated
+environment. Check that no retained snapshot needs the old key. Repeat the full restore after a storage move.
 
 ### Retention
+
+The app checks each file read and the SQLite snapshot before it publishes the manifest.
+If a read or a database check fails, the run fails and the app skips pruning. Fix the reported error
+and run a new backup. A database object without its manifest cannot become the latest snapshot.
+The restore list shows only pairs of database and manifest objects.
 
 Grandfather–father–son: the newest snapshot of each of the last 48 hours, the last 14 days and the last 6 months that have one
 (UTC) is kept, everything else is deleted after each backup. A file object goes once it disappeared locally before the oldest
@@ -77,7 +90,10 @@ customer can live on in backups for up to six months; say so in the AVV and the 
 
 ### Restore
 
-The restore never touches the running database. It writes a checked copy into a folder of its own:
+Select a new or empty destination on a filesystem with room for the database and the requested files.
+The command rejects the live data directory, symbolic link destinations and occupied directories.
+It uses a private staging directory next to the destination. It publishes the verified directory with one
+rename. A failed check leaves the destination unchanged. Use a different destination for each restore.
 
 ```bash
 npm run backup:restore -- --list                            # snapshots in the bucket, newest first
@@ -88,8 +104,9 @@ npm run backup:restore -- ./download.db.gz.enc --to /srv/r  # an encrypted file 
 docker compose run --rm gohigh node dist-server/server/cli/backup-restore.js latest --files --to /data/restore
 ```
 
-Each restore runs SQLite's `integrity_check`, compares the row counts with the manifest and the size of every restored file, and
-exits with code 1 on any problem. Then:
+Both modes check SQLite integrity. A bucket restore also requires the matching manifest and checks row counts
+and the size of each restored attachment. A local archive contains only the database. If the command fails,
+correct the cause and retry. Only after a successful restore, use these steps to switch the application.
 
 1. Stop the app (`docker compose stop gohigh`).
 2. Move `pghl.db`, `pghl.db-wal` and `pghl.db-shm` in the data folder aside.
