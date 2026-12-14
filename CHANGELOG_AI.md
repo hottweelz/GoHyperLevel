@@ -1,5 +1,39 @@
 # AI handoff
 
+## 2026-12-14 18:47 EST · Codex · Phase 1 backup and recovery
+
+Merged the five data protection fixes from `codex/phase-1-data-protection` into fork main at `0e58511`. Codex owned integration, tests, Git and the OptiPlex rollout. Terra 6.1 handled restore staging, Luna checked local retention and Sol 6.1 handled key rotation and an independent recovery review. Scope excluded GHL imports, financial automation, Android, the German demo and upstream PR #47.
+
+### Changes and verification
+
+- `fe109c0` replaced both destructive restore paths with verified staging and a final rename. Updated `server/cli/backup-restore.ts`, `server/services/restore-staging.ts`, the shared offsite service and monthly restore caller. `tests/restore-safety.test.ts` passed 15/15. A separate compiled check preserved a concurrent writer and accepted an empty directory.
+- `569b2a1` validates `PGHL_BACKUP_KEEP` in `server/modules/backups.ts`. Invalid settings keep every copy and raise a warning. `tests/backup-retention-safety.test.ts` passed 17/17.
+- `94fe26f` changed `server/config.ts`, `server/cli/rotate-secret.ts` and `server/services/key-rotation.ts`. Environment-backed rotation verifies a protected recovery file before commit and reports only the key ID. `tests/key-rotation-recovery.test.ts` passed 11/11, including SIGKILL before and after commit.
+- `4ee5029` added the file identity migration and streamed digest checks in `server/modules/offsite-backup.ts` and `server/services/backup-{offsite,crypto}.ts`. Extended `tests/s3-fake.ts`. `tests/offsite-identity.test.ts` passed 5/5 with full attachment restores after key, bucket, prefix, content and remote object changes.
+- `a10eb38` stopped the same offsite modules from accepting incomplete scans, failed checks or missing manifests. `tests/offsite-failures.test.ts` passed 5/5. Prior snapshots remained available.
+- Updated `.env.example`, `docs/backups.md`, `docs/security.md`, both self-hosting guides, the incident runbook, `MEMORY.md` and this handoff. Used the STE documentation guidance. Left the local untracked `AGENTS.md` in place.
+- Ran the new Vitest files against an archive of `4c0f376`. All 49 regression cases failed and four positive controls passed. All 53 passed on the branch. The focused run with existing offsite and documentation checks passed 84/84. `npm run typecheck`, `npm run build`, `npm run docs:check` and `git diff --check` passed.
+- Node 22.23.4 ran four Vitest shards with two workers each. All 457 files ran. The first pass had 6,239 passes, 10 failures and eight skips. Nine failures matched the saved upstream `565b193` assertions. The extra billing order assertion at `tests/pm-time.test.ts:419` also failed on an unmodified upstream run. Equal timestamps reproduced the same reverse order on upstream, original main and the candidate. The unmodified candidate file passed 21/21 on the final comparison. No new failures or skips. Kept the original baseline, tests and financial code unchanged.
+
+### Sandbox and recovery
+
+- Built `gohyperlevel-local:0e58511` for linux/amd64 on Node 22.24.0 from the verified merge archive. Checked OCI revision and UID 1000 asset access. On a network-isolated copy, verified startup, the new `offsite-backup:002-file-identity` migration, clean shutdown and an encrypted CLI restore with a matching SHA-256. The CLI refused the active data directory and rejected a bad key without publishing a database.
+- Retained `gohyperlevel-local:rollback-e6009f0` and the private stopped-volume archive, environment and Compose files in `~/gohyperlevel-rollback/pre-0e58511`. Checked all six extracted files, SQLite integrity and foreign keys. Recreated only `gohigh` with `docker compose up -d --no-build --no-deps --pull never --wait`. The new container stopped in 340 ms with exit 0. Explicit start passed strict health with HTTP 200 and zero automatic restarts.
+- The migration count increased from 309 to 310. Prior migrations, users, location, contacts, issued invoice, two audit rows, bookkeeping settings and app secret matched. No keys were rotated. All 13 other running containers, including six Rakazo services, kept the same IDs, start times and restart counts.
+
+### Lessons learned
+
+- **Mistake** — File timestamps and previous uploads were treated as proof that a backup could restore its attachments.
+- **Root cause** — The file index omitted destination, key ID and content. The backup also ignored some read errors and the SQLite check result.
+- **Future trigger** — Storage, a key or attachment contents change, or an upload stops before publication.
+- **Required behavior change** — Preserve old versions, verify the source, and require a complete snapshot before pruning.
+- **Verification step** — Restore with only the replacement key in disposable storage. Verify attachment bytes and confirm a failed run leaves the prior snapshot usable.
+- **Durable memory update** — Added recovery, key staging and retention rules to `MEMORY.md`.
+
+### Known issues and next steps
+
+Offsite storage remains disabled on this sandbox. Before production, configure an isolated destination, keep previous keys and perform a full restore with attachments. Keep bookkeeping off for USD invoices pending Phase 2. Use the retained image and saved Compose override with the current volume for image rollback. Restore live data only with separate authorization.
+
 ## 2026-12-13 16:51 EST · Codex · American English and location currencies on the OptiPlex
 
 Merged [fork PR #1](https://github.com/hottweelz/GoHyperLevel/pull/1) from `codex/american-english-usd` at `e4c9566` into fork main as `e6009f0`. Codex owned integration, validation, Git and rollout. Luna workers checked spelling, templates and other bounded copy changes. Terra 6.1 workers handled changes that crossed server, UI and currency boundaries and reviewed integration risks.
