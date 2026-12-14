@@ -88,25 +88,19 @@ export const offsiteBackupModule: Module = {
       let uploaded = 0;
       let bytes = 0;
       for await (const f of walkFiles(app.config.dataDir)) {
-        const digest = await fileSha256(f.abs);
+        const digest = await fileSha256(f.abs, f.size);
         const hash = fileHash(destination, keyId, f.rel, digest);
         seen.add(hash);
         if (!known.has(hash) || !remote.has(keys.file(hash))) {
-          try {
-            // Already compressed formats (images, video, audio, PDF, ZIP) gain nothing from gzip.
-            const gzip = !/\.(jpe?g|png|gif|webp|avif|mp4|webm|mov|m4a|mp3|ogg|opus|wav|pdf|zip|gz|br|woff2?)$/i.test(f.rel);
-            bytes += await uploadEncrypted(s3, keys.file(hash), f.abs, tmpDir, c.keys[0], gzip, digest);
-            db.run(`INSERT INTO backup_files (hash, path, size, uploaded_at, destination, key_id, content_sha256)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(hash) DO UPDATE SET uploaded_at = excluded.uploaded_at, gone_at = NULL`,
-              hash, f.rel, f.size, now(), destination, keyId, digest);
-            known.set(hash, null);
-            uploaded++;
-          } catch (e) {
-            // A file that vanished while we read it is no failure of the backup.
-            if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue;
-            throw e;
-          }
+          // Already compressed formats (images, video, audio, PDF, ZIP) gain nothing from gzip.
+          const gzip = !/\.(jpe?g|png|gif|webp|avif|mp4|webm|mov|m4a|mp3|ogg|opus|wav|pdf|zip|gz|br|woff2?)$/i.test(f.rel);
+          bytes += await uploadEncrypted(s3, keys.file(hash), f.abs, tmpDir, c.keys[0], gzip, digest);
+          db.run(`INSERT INTO backup_files (hash, path, size, uploaded_at, destination, key_id, content_sha256)
+                  VALUES (?, ?, ?, ?, ?, ?, ?)
+                  ON CONFLICT(hash) DO UPDATE SET uploaded_at = excluded.uploaded_at, gone_at = NULL`,
+            hash, f.rel, f.size, now(), destination, keyId, digest);
+          known.set(hash, null);
+          uploaded++;
         }
         list.push([f.rel, keys.file(hash), f.size]);
       }
@@ -121,9 +115,10 @@ export const offsiteBackupModule: Module = {
     }
 
     /** Deletes snapshots outside the retention and file objects no kept snapshot needs any more. */
-    async function prune(c: OffsiteConfig, s3: S3Client): Promise<{ kept: number; pruned: number; files_deleted: number }> {
+    async function prune(c: OffsiteConfig, s3: S3Client, current: string): Promise<{ kept: number; pruned: number; files_deleted: number }> {
       const keys = objectKeys(c.prefix);
       const snaps = await listSnapshots(s3, c);
+      if (!snaps.some((s) => s.stamp === current)) throw new Error('Incomplete offsite snapshot. Retention skipped.');
       const p = plan(snaps.map((x) => x.stamp), c.retention);
       for (const stamp of p.prune) {
         await s3.delete(keys.db(stamp));
@@ -156,12 +151,13 @@ export const offsiteBackupModule: Module = {
         const snap = join(tmpDir, `snapshot-${stamp}.db`);
         mkdirSync(tmpDir, { recursive: true });
         await snapshotInto(app, snap);
-        const { rows } = verifyDb(snap, true);
+        const { integrity, rows } = verifyDb(snap, true);
+        if (integrity !== 'ok') throw new Error(`quick_check: ${integrity.slice(0, 300)}`);
         const keys = objectKeys(c.prefix);
         const dbBytes = await uploadEncrypted(s3, keys.db(stamp), snap, tmpDir, c.keys[0], true);
         rmSync(snap, { force: true });
         await writeManifest(s3, c, { format: 1, stamp, created_at: at.toISOString(), instance: app.config.baseUrl, db: { key: keys.db(stamp), bytes: dbBytes }, rows, files: files.list }, tmpDir);
-        const pruned = await prune(c, s3);
+        const pruned = await prune(c, s3, stamp);
         finish(runId, { status: 'ok', bytes: dbBytes + files.bytes, files_uploaded: files.uploaded, detail: JSON.stringify({ rows, files: files.list.length, db_bytes: dbBytes, ...pruned }) });
         await ping(c.pingUrl, true, app.services.backupPingFetch ?? fetch);
       } catch (e) {

@@ -78,6 +78,11 @@ environment. Check that no retained snapshot needs the old key. Repeat the full 
 
 ### Retention
 
+The app checks each file read and the SQLite snapshot before it publishes the manifest.
+If a read or a database check fails, the run fails and the app skips pruning. Fix the reported error
+and run a new backup. A database object without its manifest cannot become the latest snapshot.
+The restore list shows only pairs of database and manifest objects.
+
 Grandfather–father–son: the newest snapshot of each of the last 48 hours, the last 14 days and the last 6 months that have one
 (UTC) is kept, everything else is deleted after each backup. A file object goes once it disappeared locally before the oldest
 kept snapshot was taken – until then a restore of an older snapshot can still bring it back. Mind your deletion promise: a deleted

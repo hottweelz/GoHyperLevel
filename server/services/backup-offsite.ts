@@ -99,18 +99,17 @@ const SKIP_TOP = /^(backups|offsite-tmp|restore-.*|tmp|\.tmp)$/;
 
 /** Every file in the upload folders (all sub-folders of the data folder but backups and temp; never the database or the keys at the top). */
 export async function* walkFiles(dataDir: string): AsyncGenerator<{ rel: string; abs: string; size: number }> {
-  const top = await readdir(dataDir, { withFileTypes: true }).catch(() => []);
+  const top = await readdir(dataDir, { withFileTypes: true });
   const stack = top.filter((d) => d.isDirectory() && !SKIP_TOP.test(d.name)).map((d) => join(dataDir, d.name));
   let n = 0;
   while (stack.length) {
     const dir = stack.pop()!;
-    const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+    const entries = await readdir(dir, { withFileTypes: true });
     for (const e of entries) {
       const abs = join(dir, e.name);
       if (e.isDirectory()) stack.push(abs);
       else if (e.isFile()) {
-        const s = await stat(abs).catch(() => undefined);
-        if (!s) continue;
+        const s = await stat(abs);
         yield { rel: relative(dataDir, abs).split(sep).join('/'), abs, size: s.size };
         // Let requests through now and then on a big tree.
         if (++n % 200 === 0) await new Promise<void>((r) => setImmediate(r));
@@ -128,12 +127,10 @@ export function verifyDb(file: string, quick = false): { integrity: string; rows
   try {
     const integrity = String((db.prepare(quick ? 'PRAGMA quick_check' : 'PRAGMA integrity_check').get() as Record<string, unknown> | undefined)?.[quick ? 'quick_check' : 'integrity_check'] ?? '');
     const rows: Record<string, number> = {};
+    // Optional modules can be absent. A read error in an installed table must fail verification.
+    const tables = new Set(db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all().map((r) => r.name));
     for (const t of COUNTED) {
-      try {
-        rows[t] = Number((db.prepare(`SELECT COUNT(*) AS n FROM "${t}"`).get() as { n: number }).n);
-      } catch {
-        /* a table of a module that is not installed */
-      }
+      if (tables.has(t)) rows[t] = Number(db.prepare(`SELECT COUNT(*) AS n FROM "${t}"`).get()!.n);
     }
     return { integrity, rows };
   } finally {
@@ -192,9 +189,11 @@ export async function writeManifest(s3: S3Client, cfg: OffsiteConfig, m: Manifes
 /** Snapshots in the bucket, newest first. */
 export async function listSnapshots(s3: S3Client, cfg: OffsiteConfig): Promise<{ stamp: string; key: string; size: number }[]> {
   const k = objectKeys(cfg.prefix);
+  // The manifest is published last. Ignore a database left behind by an interrupted upload.
+  const manifests = new Set((await s3.list(`${cfg.prefix}manifests/`)).map((o) => o.key));
   return (await s3.list(k.dbPrefix))
     .map((o) => ({ stamp: k.stampOf(o.key) ?? '', key: o.key, size: o.size }))
-    .filter((o) => o.stamp)
+    .filter((o) => o.stamp && o.key === k.db(o.stamp) && manifests.has(k.manifest(o.stamp)))
     .sort((a, b) => b.stamp.localeCompare(a.stamp));
 }
 

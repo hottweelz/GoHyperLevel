@@ -146,8 +146,13 @@ export async function decryptFile(src: string, dst: string, keys: BackupKey[]): 
 }
 
 /** SHA-256 (hex) of a file, streamed. */
-export async function fileSha256(file: string): Promise<string> {
+export async function fileSha256(file: string, expectedSize?: number): Promise<string> {
   const h = createHash('sha256');
-  for await (const chunk of createReadStream(file)) h.update(chunk as Buffer);
+  let size = 0;
+  for await (const chunk of createReadStream(file)) {
+    size += chunk.length;
+    h.update(chunk);
+  }
+  if (expectedSize !== undefined && size !== expectedSize) throw new Error('File size changed during backup');
   return h.digest('hex');
 }
