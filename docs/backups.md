@@ -55,8 +55,11 @@ at the provider as well.
 ### What goes into the bucket
 
 - `db/<stamp>.db.gz.enc` – a consistent copy of the whole database, compressed and encrypted.
-- `files/<hash>.enc` – every file of the upload folders (all folders inside the data folder except `backups`), one object per
-  file version, uploaded **once**; the object name is a hash, so file names never leave the server.
+- `files/<hash>.enc` holds an encrypted attachment. The app streams each file to calculate its SHA-256 digest.
+  It checks the destination, key ID, relative path, digest and remote object list before it reuses an upload.
+  Each new version gets a separate object. The first run after this upgrade uploads the files again because
+  the old records have no destination or key ID. Plan for the additional transfer and storage.
+  The app leaves old objects with unknown ownership in place. Review them separately against retained manifests.
 - `manifests/<stamp>.json.enc` – what belongs to a snapshot: the database object, the row counts of the main tables and the list
   of files with their objects.
 
@@ -69,7 +72,9 @@ AES-256-GCM, streamed, with a fresh random IV per object; the header carries a k
 "corrupt file". The key comes only from `PGHL_BACKUP_KEY`. **Lose the key and the backups are worthless** – store it in your
 password manager and in the runbook's emergency envelope. To rotate it, put the old key into `PGHL_BACKUP_KEY_PREVIOUS`
 (comma-separated, only used for reading) and a new one into `PGHL_BACKUP_KEY`; new backups use the new key, restores of older
-ones still work. Once the oldest backup with the old key has aged out of the retention, drop it from `PGHL_BACKUP_KEY_PREVIOUS`.
+ones still work. Keep previous keys for every retained backup, including copies at old destinations.
+Before you retire a key, restore a full snapshot with `--files` using only the replacement key in an isolated
+environment. Check that no retained snapshot needs the old key. Repeat the full restore after a storage move.
 
 ### Retention
 

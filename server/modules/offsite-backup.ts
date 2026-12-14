@@ -5,7 +5,8 @@ import { HttpError } from '../core/http.js';
 import { id, now } from '../core/util.js';
 import { listBackups, snapshotInto } from './backups.js';
 import { plan, stampOf, timeOfStamp } from '../services/backup-retention.js';
-import { fileHash, listSnapshots, objectKeys, offsiteConfig, ping, restoreSnapshot, uploadEncrypted, verifyDb, walkFiles, writeManifest, type Manifest, type OffsiteConfig } from '../services/backup-offsite.js';
+import { fileSha256 } from '../services/backup-crypto.js';
+import { backupDestination, fileHash, listSnapshots, objectKeys, offsiteConfig, ping, restoreSnapshot, uploadEncrypted, verifyDb, walkFiles, writeManifest, type Manifest, type OffsiteConfig } from '../services/backup-offsite.js';
 import { S3Client } from '../services/s3-lite.js';
 
 /**
@@ -50,6 +51,14 @@ export const offsiteBackupModule: Module = {
       CREATE TABLE backup_files (hash TEXT PRIMARY KEY, path TEXT NOT NULL, size INTEGER NOT NULL, uploaded_at TEXT NOT NULL, gone_at TEXT);
       CREATE INDEX backup_files_gone ON backup_files(gone_at);`,
     ],
+    [
+      '002-file-identity',
+      // A legacy entry cannot prove which destination or key holds the object. Leave it untouched.
+      `ALTER TABLE backup_files ADD COLUMN destination TEXT;
+      ALTER TABLE backup_files ADD COLUMN key_id TEXT;
+      ALTER TABLE backup_files ADD COLUMN content_sha256 TEXT;
+      CREATE INDEX backup_files_destination ON backup_files(destination, gone_at);`,
+    ],
   ],
   register(app) {
     const { db, router } = app;
@@ -68,21 +77,29 @@ export const offsiteBackupModule: Module = {
 
     /** Uploads the files that are new since the last run and returns the manifest's file list. */
     async function syncFiles(c: OffsiteConfig, s3: S3Client): Promise<{ list: Manifest['files']; uploaded: number; bytes: number }> {
-      const known = new Map(db.all<{ hash: string; gone_at: string | null }>('SELECT hash, gone_at FROM backup_files').map((r) => [r.hash, r.gone_at]));
+      const destination = backupDestination(c);
+      const keyId = c.keys[0].id.toString('hex');
+      const known = new Map(db.all<{ hash: string; gone_at: string | null }>('SELECT hash, gone_at FROM backup_files WHERE destination = ?', destination).map((r) => [r.hash, r.gone_at]));
       const seen = new Set<string>();
       const list: Manifest['files'] = [];
       const keys = objectKeys(c.prefix);
+      // A restored database can remember objects that no longer exist at the destination.
+      const remote = new Set(known.size ? (await s3.list(`${c.prefix}files/`)).map((o) => o.key) : []);
       let uploaded = 0;
       let bytes = 0;
       for await (const f of walkFiles(app.config.dataDir)) {
-        const hash = fileHash(f.rel, f.size, f.mtimeMs);
+        const digest = await fileSha256(f.abs);
+        const hash = fileHash(destination, keyId, f.rel, digest);
         seen.add(hash);
-        if (!known.has(hash)) {
+        if (!known.has(hash) || !remote.has(keys.file(hash))) {
           try {
             // Already compressed formats (images, video, audio, PDF, ZIP) gain nothing from gzip.
             const gzip = !/\.(jpe?g|png|gif|webp|avif|mp4|webm|mov|m4a|mp3|ogg|opus|wav|pdf|zip|gz|br|woff2?)$/i.test(f.rel);
-            bytes += await uploadEncrypted(s3, keys.file(hash), f.abs, tmpDir, c.keys[0], gzip);
-            db.insert('backup_files', { hash, path: f.rel, size: f.size, uploaded_at: now(), gone_at: null });
+            bytes += await uploadEncrypted(s3, keys.file(hash), f.abs, tmpDir, c.keys[0], gzip, digest);
+            db.run(`INSERT INTO backup_files (hash, path, size, uploaded_at, destination, key_id, content_sha256)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(hash) DO UPDATE SET uploaded_at = excluded.uploaded_at, gone_at = NULL`,
+              hash, f.rel, f.size, now(), destination, keyId, digest);
             known.set(hash, null);
             uploaded++;
           } catch (e) {
@@ -116,7 +133,7 @@ export const offsiteBackupModule: Module = {
       const oldest = p.keep.length ? timeOfStamp(p.keep[p.keep.length - 1]) : undefined;
       let filesDeleted = 0;
       if (oldest !== undefined) {
-        for (const f of db.all<{ hash: string }>('SELECT hash FROM backup_files WHERE gone_at IS NOT NULL AND gone_at < ? LIMIT 5000', new Date(oldest).toISOString())) {
+        for (const f of db.all<{ hash: string }>('SELECT hash FROM backup_files WHERE destination = ? AND gone_at < ? LIMIT 5000', backupDestination(c), new Date(oldest).toISOString())) {
           await s3.delete(keys.file(f.hash));
           db.run('DELETE FROM backup_files WHERE hash = ?', f.hash);
           filesDeleted++;
@@ -247,7 +264,7 @@ export const offsiteBackupModule: Module = {
         last_ok: out(last('backup', 'ok')),
         last_restore_test: out(last('restore_test')),
         runs: db.all<Run>('SELECT * FROM backup_runs ORDER BY started_at DESC LIMIT 20').map(out),
-        files_tracked: Number(db.get<{ n: number }>('SELECT COUNT(*) AS n FROM backup_files WHERE gone_at IS NULL')?.n ?? 0),
+        files_tracked: k ? Number(db.get<{ n: number }>('SELECT COUNT(*) AS n FROM backup_files WHERE destination = ? AND gone_at IS NULL', backupDestination(k))?.n ?? 0) : 0,
       };
     });
     router.post('/api/admin/offsite-backup/run', 'admin', () => {

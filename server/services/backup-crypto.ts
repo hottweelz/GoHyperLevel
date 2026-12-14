@@ -47,7 +47,7 @@ export function backupKeys(env: NodeJS.ProcessEnv = process.env): BackupKey[] {
 }
 
 /** Encrypts `src` into `dst` (gzip first when asked). Returns the size and SHA-256 of what was written – the upload signs that hash. */
-export async function encryptFile(src: string, dst: string, key: BackupKey, o: { gzip?: boolean } = {}): Promise<{ bytes: number; sha256: string }> {
+export async function encryptFile(src: string, dst: string, key: BackupKey, o: { gzip?: boolean; sourceSha256?: string } = {}): Promise<{ bytes: number; sha256: string }> {
   const iv = randomBytes(12);
   const header = Buffer.concat([MAGIC, key.id, iv, Buffer.from([o.gzip ? 1 : 0])]);
   const cipher = createCipheriv('aes-256-gcm', key.key, iv);
@@ -81,8 +81,14 @@ export async function encryptFile(src: string, dst: string, key: BackupKey, o: {
     },
   });
   try {
-    if (o.gzip) await pipeline(createReadStream(src), createGzip({ level: 6 }), framer, createWriteStream(dst, { mode: 0o600 }));
-    else await pipeline(createReadStream(src), framer, createWriteStream(dst, { mode: 0o600 }));
+    const input = createReadStream(src);
+    // Verify the bytes that actually entered the cipher, even if the source changed after the scan.
+    const source = o.sourceSha256 ? createHash('sha256') : undefined;
+    if (source) input.on('data', (chunk) => source.update(chunk));
+    const output = createWriteStream(dst, { mode: 0o600 });
+    if (o.gzip) await pipeline(input, createGzip({ level: 6 }), framer, output);
+    else await pipeline(input, framer, output);
+    if (source && source.digest('hex') !== o.sourceSha256) throw new Error('File changed during backup');
   } catch (e) {
     rmSync(dst, { force: true });
     throw e;

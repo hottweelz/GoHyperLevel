@@ -86,14 +86,19 @@ export interface Manifest {
   files: [string, string, number][];
 }
 
-/** One object per version of a file: path, size and modification time decide; the name says nothing about the content. */
-export const fileHash = (rel: string, size: number, mtimeMs: number) => createHash('sha256').update(`${rel}\0${size}\0${Math.floor(mtimeMs)}`).digest('hex');
+/** A credential change does not move the objects. A storage or prefix change does. */
+export const backupDestination = (c: OffsiteConfig) => createHash('sha256')
+  .update(JSON.stringify([c.s3.endpoint, c.s3.region, c.s3.bucket, c.prefix])).digest('hex');
+
+/** Version object names so existing manifests keep pointing at their original ciphertext. */
+export const fileHash = (destination: string, keyId: string, rel: string, digest: string) =>
+  createHash('sha256').update(JSON.stringify([destination, keyId, rel, digest])).digest('hex');
 
 /** Top-level folders of the data folder that are no upload folders: backups, our own temp folders, restores. */
 const SKIP_TOP = /^(backups|offsite-tmp|restore-.*|tmp|\.tmp)$/;
 
 /** Every file in the upload folders (all sub-folders of the data folder but backups and temp; never the database or the keys at the top). */
-export async function* walkFiles(dataDir: string): AsyncGenerator<{ rel: string; abs: string; size: number; mtimeMs: number }> {
+export async function* walkFiles(dataDir: string): AsyncGenerator<{ rel: string; abs: string; size: number }> {
   const top = await readdir(dataDir, { withFileTypes: true }).catch(() => []);
   const stack = top.filter((d) => d.isDirectory() && !SKIP_TOP.test(d.name)).map((d) => join(dataDir, d.name));
   let n = 0;
@@ -106,7 +111,7 @@ export async function* walkFiles(dataDir: string): AsyncGenerator<{ rel: string;
       else if (e.isFile()) {
         const s = await stat(abs).catch(() => undefined);
         if (!s) continue;
-        yield { rel: relative(dataDir, abs).split(sep).join('/'), abs, size: s.size, mtimeMs: s.mtimeMs };
+        yield { rel: relative(dataDir, abs).split(sep).join('/'), abs, size: s.size };
         // Let requests through now and then on a big tree.
         if (++n % 200 === 0) await new Promise<void>((r) => setImmediate(r));
       }
@@ -137,11 +142,11 @@ export function verifyDb(file: string, quick = false): { integrity: string; rows
 }
 
 /** Encrypts and uploads one local file; returns the bytes sent. */
-export async function uploadEncrypted(s3: S3Client, key: string, src: string, tmpDir: string, k: BackupKey, gzip: boolean): Promise<number> {
+export async function uploadEncrypted(s3: S3Client, key: string, src: string, tmpDir: string, k: BackupKey, gzip: boolean, sourceSha256?: string): Promise<number> {
   mkdirSync(tmpDir, { recursive: true });
   const tmp = join(tmpDir, `${createHash('sha1').update(key).digest('hex')}.enc`);
   try {
-    const { bytes, sha256 } = await encryptFile(src, tmp, k, { gzip });
+    const { bytes, sha256 } = await encryptFile(src, tmp, k, { gzip, sourceSha256 });
     await s3.putFile(key, tmp, bytes, sha256);
     return bytes;
   } finally {
