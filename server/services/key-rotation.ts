@@ -3,13 +3,14 @@ import { appendFileSync, existsSync, readFileSync, renameSync, rmSync, writeFile
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { SEALED_IN_TEXT, kidOf, openWith, sealWith } from '../core/secrets.js';
+import { readStagedDataKey } from '../config.js';
 
 /**
  * Re-seals every stored secret with a new data key (used by `npm run rotate-secret`).
  * Sealed values are found by their format in every text column (also inside JSON blobs), opened with the
- * old keys and sealed again – all in one transaction. The new key is written to data.key.next first and only
- * becomes data.key after the commit, so a crash in between never leaves values nobody can open
- * (config.ts also reads data.key.next as a fallback key).
+ * old keys and sealed again – all in one transaction. File-backed keys use data.key.next until commit.
+ * Environment-backed keys require the deployment's immutable PGHL_DATA_KEY_NEXT_FILE outside dataDir;
+ * config.ts loads it as a fallback before and after commit, without copying keys into the data volume.
  */
 
 export interface RotateOptions {
@@ -20,8 +21,10 @@ export interface RotateOptions {
   previousDataKeys?: string[];
   /** Hex key to switch to (default: a new random one). */
   newKey?: string;
+  /** Pre-provisioned PGHL_DATA_KEY_NEXT_FILE, outside dataDir. Required for env-backed real rotations. */
+  newKeyFile?: string;
   dryRun?: boolean;
-  /** Keys come from the environment (PGHL_DATA_KEY): nothing is written to disk, the new key is printed. */
+  /** Keys come from the environment: the deployment retains the staged file; no key material is written. */
   keysFromEnv?: boolean;
 }
 
@@ -36,7 +39,11 @@ export interface RotateResult {
 }
 
 export function rotateDataKey(o: RotateOptions): RotateResult {
-  const newKey = (o.newKey ?? randomBytes(32).toString('hex')).trim();
+  if (o.keysFromEnv && !o.dryRun && (!o.newKeyFile || o.newKey)) {
+    throw new Error('Environment-backed rotation requires a pre-provisioned replacement key file in PGHL_DATA_KEY_NEXT_FILE.');
+  }
+  const staged = o.keysFromEnv && o.newKeyFile ? readStagedDataKey(o.newKeyFile, o.dataDir, !o.dryRun) : undefined;
+  const newKey = (staged?.key ?? o.newKey ?? randomBytes(32).toString('hex')).trim();
   if (!/^[0-9a-f]{64}$/i.test(newKey)) throw new Error('Neuer Schlüssel: 64 Hex-Zeichen erwartet');
   const oldCfg = { secret: o.secret, dataKey: o.dataKey, previousDataKeys: o.previousDataKeys ?? [] };
   const newCfg = { secret: o.secret, dataKey: newKey, previousDataKeys: [] };
@@ -58,6 +65,9 @@ export function rotateDataKey(o: RotateOptions): RotateResult {
         }
         for (const row of rows) {
           if (typeof row.v !== 'string') continue;
+          if (o.keysFromEnv && !o.dryRun && row.v.includes(`v2:${result.kid}:`)) {
+            throw new Error('Staged key is already in use. Promote the completed rotation before staging another replacement.');
+          }
           let n = 0;
           const next = row.v.replace(SEALED_IN_TEXT, (m) => {
             try {
@@ -85,6 +95,13 @@ export function rotateDataKey(o: RotateOptions): RotateResult {
     db.exec('BEGIN IMMEDIATE');
     try {
       for (const u of updates) db.prepare(`UPDATE "${u.table.replace(/"/g, '""')}" SET "${u.col.replace(/"/g, '""')}" = ? WHERE rowid = ?`).run(u.value, u.rowid);
+      if (staged) {
+        // Re-open the deployment's recovery source immediately before committing any ciphertext.
+        const recoverable = readStagedDataKey(o.newKeyFile!, o.dataDir, true);
+        if (recoverable.key !== staged.key || recoverable.dev !== staged.dev || recoverable.ino !== staged.ino) {
+          throw new Error('Replacement key file changed during rotation; transaction rolled back.');
+        }
+      }
       db.exec('COMMIT');
     } catch (e) {
       db.exec('ROLLBACK');

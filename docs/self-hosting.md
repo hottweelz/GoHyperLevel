@@ -37,6 +37,7 @@ All variables are optional except `PGHL_BASE_URL`; much of it can also be set in
 | --- | --- |
 | `PGHL_SECRET` | Optional: a fixed signing secret instead of `data/secret` (unsubscribe, survey and tracking links; also encrypts stored credentials when there is no data key) – never change it later |
 | `PGHL_DATA_KEY`, `PGHL_DATA_KEY_PREVIOUS` | Optional: key for stored credentials (64 hex characters) and earlier keys (comma-separated). Default: `data/data.key` (created by `npm run rotate-secret`), otherwise derived from `data/secret` |
+| `PGHL_DATA_KEY_NEXT_FILE` | Absolute path to the protected replacement key outside the data directory. Keep it available to both the server and CLI until you finish rotation. |
 | `PGHL_ALLOW_PRIVATE_FETCH=1` | For LAN-only installations: allows outgoing requests (webhooks, iCal, SMS gateway, SSO providers only reachable inside the Docker network such as `http://keycloak:8080`) to internal addresses – blocked otherwise (SSRF protection) |
 | `PGHL_AUTH_BREAK_GLASS=1` | Emergency access: admins may sign in with a password again despite required SSO, disabled password sign-in or required 2FA – set it only temporarily ([docs/auth.md](auth.md#policies)) |
 | `PGHL_PLUGIN_NETNS=off` | Werkstatt/plugins: turns off the separate network namespace for plugin scripts ([docs/werkstatt.md](werkstatt.md#configuration)) |
@@ -202,7 +203,7 @@ Since October 2026 the image runs as the user `node` (not root, `cap_drop: ALL`)
 Overview, threat model and checklist: [security.md](security.md).
 
 - `data/secret` signs links, `data/data.key` (if present) encrypts stored credentials. Neither belongs in backups you pass on – back them up separately.
-- **Rotating keys** (after a suspicion or regularly): stop the server, then `npm run rotate-secret` (Docker: `docker compose run --rm gohigh node dist-server/server/cli/rotate-secret.js`). All stored credentials are sealed with a new key, the old one stays readable in `data/data.key.previous` (for older backups). `--dry-run` only counts, `--signing` also renews `data/secret` (old unsubscribe, survey and tracking links then stop working). With `PGHL_DATA_KEY` in the environment the tool writes nothing and prints the new key instead.
+- **Rotating keys**. Stop the server. Follow the [key rotation procedure](security.md#secrets-at-rest). For environment-backed keys, configure a protected replacement file before running `npm run rotate-secret`.
 - Create the first admin with `PGHL_ADMIN_EMAIL`/`PGHL_ADMIN_PASSWORD` if you can – as long as none exists, whoever opens the setup page first becomes admin.
 
 ## Customer login domains

@@ -122,7 +122,7 @@ Rotate everything the attacker may have seen, newest-risk first. Note each rotat
 | Key | How | Side effects |
 | --- | --- | --- |
 | Admin passwords, 2FA | each admin: new password, re-enrol 2FA; sign out other devices | – |
-| Data key (`data/data.key` / `PGHL_DATA_KEY`) – seals SMTP passwords, API tokens, OAuth tokens | stop the app, `npm run rotate-secret`; with `PGHL_DATA_KEY` in the environment set the printed new key and keep the old one in `PGHL_DATA_KEY_PREVIOUS` | none for users; a leaked database stays readable with the old key, so also rotate the third-party secrets below |
+| Data key (`data/data.key` / `PGHL_DATA_KEY`) – seals SMTP passwords, API tokens, OAuth tokens | Stop the app. Follow the [rotation procedure](security.md#secrets-at-rest). With `PGHL_DATA_KEY`, first provision `PGHL_DATA_KEY_NEXT_FILE`. Retain previous keys. | none for users; a leaked database stays readable with the old key, so also rotate the third-party secrets below |
 | Signing secret (`data/secret` / `PGHL_SECRET`) – sessions, unsubscribe and tracking links | `npm run rotate-secret -- --signing` (or a new `PGHL_SECRET`) | every session ends; old unsubscribe, survey and tracking links stop working |
 | Backup key (`PGHL_BACKUP_KEY`) | new key from `openssl rand -hex 32`; old one into `PGHL_BACKUP_KEY_PREVIOUS` until its backups aged out ([backups.md](backups.md#encryption-and-keys)) | backups already in the bucket stay encrypted with the old key – if the old key leaked together with bucket access, delete those backups after a fresh one exists |
 | Object storage access key | create a new key at the provider, set `PGHL_BACKUP_S3_ACCESS_KEY`/`_SECRET_KEY`, restart, delete the old key | – |
