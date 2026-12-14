@@ -12,10 +12,13 @@ wrong, see the [incident runbook](incident-runbook.md).
 
 ## Local snapshots
 
-Unchanged from earlier versions: once a day a consistent copy of the database (`VACUUM INTO` in a worker thread, so requests
-keep being answered) lands in `data/backups/`. `PGHL_BACKUPS=0` turns it off, `PGHL_BACKUP_KEEP` sets how many stay. *Agentur →
-System* and `GET /api/admin/backups` list them; `GET /api/admin/backup` downloads a fresh copy. These copies sit on the same disk
-as the app: they help after a bad migration or a deleted record, not after a lost server.
+The app saves a consistent database copy in `data/backups/` each day. A worker runs `VACUUM INTO`.
+Set `PGHL_BACKUPS=0` to stop scheduled copies. Set `PGHL_BACKUP_KEEP` to a positive integer.
+If you omit it, the app keeps 14 copies. If the value is invalid, the app keeps every copy and
+issues a warning. Correct the setting and check available disk space before the next backup.
+
+Use *Agentur → System* or `GET /api/admin/backups` to list the copies. Use `GET /api/admin/backup`
+to download a fresh copy. A disk failure can destroy the app and these local copies together.
 
 ## Off-site encrypted backups
 
