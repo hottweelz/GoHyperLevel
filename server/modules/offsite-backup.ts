@@ -164,8 +164,10 @@ export const offsiteBackupModule: Module = {
       const dir = join(tmpDir, `restore-test-${runId}`);
       const s3 = (app.services.offsiteS3 as ((c: OffsiteConfig) => S3Client) | undefined)?.(c) ?? new S3Client(c.s3);
       const t0 = Date.now();
+      let published = false;
       try {
         const r = await restoreSnapshot(c, { dir, sampleFiles: SAMPLE_FILES, s3 });
+        published = true;
         const detail = JSON.stringify({ integrity: r.integrity, rows: r.rows, expected: r.expectedRows, files: r.files, files_checked: r.filesChecked, seconds: Math.round((Date.now() - t0) / 1000), problems: r.problems });
         if (r.problems.length) {
           finish(runId, { status: 'failed', stamp: r.stamp, error: r.problems.slice(0, 5).join(' · ').slice(0, 500), detail });
@@ -176,7 +178,7 @@ export const offsiteBackupModule: Module = {
         finish(runId, { status: 'failed', error: msg });
         app.services.opsAlert?.event({ key: 'restore_test_failed', severity: 'critical', title: 'Restore-Test fehlgeschlagen', body: msg });
       } finally {
-        rmSync(dir, { recursive: true, force: true });
+        if (published) rmSync(dir, { recursive: true, force: true });
       }
       return db.get<Run>('SELECT * FROM backup_runs WHERE id = ?', runId)!;
     }

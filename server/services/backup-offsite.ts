@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { backupKeys, decryptFile, encryptFile, type BackupKey } from './backup-crypto.js';
 import { parseRetention, type Retention } from './backup-retention.js';
 import { S3Client, type S3Config } from './s3-lite.js';
+import { stagedRestore } from './restore-staging.js';
 
 /**
  * Off-site backups: the pieces both the app (modules/offsite-backup.ts) and the restore command (cli/backup-restore.ts) use –
@@ -151,12 +152,14 @@ export async function uploadEncrypted(s3: S3Client, key: string, src: string, tm
 /** Downloads and decrypts one object into `dst`. */
 export async function downloadDecrypted(s3: S3Client, key: string, dst: string, keys: BackupKey[]): Promise<void> {
   mkdirSync(dirname(dst), { recursive: true });
-  const tmp = `${dst}.download`;
+  // A real attachment can itself be named e.g. invoice.pdf.download.
+  const scratch = mkdtempSync(join(dirname(dst), '.download-'));
+  const tmp = join(scratch, 'object');
   try {
     await s3.getToFile(key, tmp);
     await decryptFile(tmp, dst, keys);
   } finally {
-    rmSync(tmp, { force: true });
+    rmSync(scratch, { recursive: true, force: true });
   }
 }
 
@@ -212,45 +215,42 @@ export async function restoreSnapshot(cfg: OffsiteConfig, o: { stamp?: string; d
   const s3 = o.s3 ?? new S3Client(cfg.s3);
   const stamp = o.stamp && o.stamp !== 'latest' ? o.stamp : (await listSnapshots(s3, cfg))[0]?.stamp;
   if (!stamp) throw new Error('Im Bucket liegt noch keine Sicherung');
-  mkdirSync(o.dir, { recursive: true });
-  const problems: string[] = [];
-  let manifest: Manifest | undefined;
-  try {
-    manifest = await readManifest(s3, cfg, stamp, o.dir);
-  } catch (e) {
-    problems.push(`Manifest fehlt oder ist unlesbar: ${(e as Error).message}`);
-  }
-  const dbFile = join(o.dir, 'pghl.db');
-  rmSync(dbFile, { force: true });
-  await downloadDecrypted(s3, manifest?.db.key ?? objectKeys(cfg.prefix).db(stamp), dbFile, cfg.keys);
-  const { integrity, rows } = verifyDb(dbFile);
-  if (integrity !== 'ok') problems.push(`integrity_check: ${integrity.slice(0, 300)}`);
-  let rowsMatch: boolean | undefined;
-  if (manifest) {
-    const diff = Object.entries(manifest.rows).filter(([t, n]) => rows[t] !== n);
-    rowsMatch = diff.length === 0;
-    if (!rowsMatch) problems.push(`Zeilen stimmen nicht: ${diff.map(([t, n]) => `${t} ${rows[t] ?? '–'} statt ${n}`).join(', ')}`);
-  }
-  let filesChecked = 0;
-  const list = manifest?.files ?? [];
-  const wanted = o.files ? list : o.sampleFiles ? pickSample(list, o.sampleFiles) : [];
-  for (const [rel, key, size] of wanted) {
-    if (rel.split('/').some((p) => p === '..' || p === '')) {
-      problems.push(`Ungültiger Pfad im Manifest: ${rel}`);
-      continue;
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z$/.test(stamp)) throw new Error('Ungültiger Zeitstempel');
+  return stagedRestore(o.dir, async (staging) => {
+    const manifest = await readManifest(s3, cfg, stamp, staging);
+    if (!manifest || manifest.format !== 1 || manifest.stamp !== stamp || !manifest.db || manifest.db.key !== objectKeys(cfg.prefix).db(stamp) ||
+        !Number.isSafeInteger(manifest.db.bytes) || manifest.db.bytes < 0 || !manifest.rows || typeof manifest.rows !== 'object' || Array.isArray(manifest.rows) ||
+        Object.entries(manifest.rows).some(([name, n]) => !COUNTED.includes(name) || !Number.isSafeInteger(n) || n < 0) || !Array.isArray(manifest.files)) {
+      throw new Error('Ungültiges Manifest');
     }
-    const dst = join(o.dir, ...rel.split('/'));
-    try {
+    const seen = new Set<string>();
+    for (const item of manifest.files) {
+      if (!Array.isArray(item) || item.length !== 3) throw new Error('Ungültige Datei im Manifest');
+      const [rel, key, size] = item;
+      if (typeof rel !== 'string' || rel.includes('\\') || rel.includes('\0') || rel.split('/').length < 2 || rel.split('/').some((p) => !p || p === '.' || p === '..') ||
+          typeof key !== 'string' || !key || !Number.isSafeInteger(size) || size < 0 || seen.has(rel)) throw new Error(`Ungültiger Pfad oder Datei im Manifest: ${rel}`);
+      seen.add(rel);
+    }
+    const stagedDb = join(staging, 'pghl.db');
+    await downloadDecrypted(s3, manifest.db.key, stagedDb, cfg.keys);
+    const { integrity, rows } = verifyDb(stagedDb);
+    if (integrity !== 'ok') throw new Error(`integrity_check: ${integrity.slice(0, 300)}`);
+    const diff = Object.entries(manifest.rows).filter(([t, n]) => rows[t] !== n);
+    if (diff.length) throw new Error(`Zeilen stimmen nicht: ${diff.map(([t, n]) => `${t} ${rows[t] ?? '–'} statt ${n}`).join(', ')}`);
+    let filesChecked = 0;
+    const list = manifest.files;
+    const wanted = o.files ? list : o.sampleFiles ? pickSample(list, o.sampleFiles) : [];
+    for (const [rel, key, size] of wanted) {
+      const dst = join(staging, ...rel.split('/'));
+      if (existsSync(dst)) throw new Error(`Doppelter Dateipfad im Manifest: ${rel}`);
       await downloadDecrypted(s3, key, dst, cfg.keys);
       const got = (await stat(dst)).size;
-      if (got !== size) problems.push(`${rel}: ${got} statt ${size} Bytes`);
+      if (got !== size) throw new Error(`${rel}: ${got} statt ${size} Bytes`);
       filesChecked++;
-    } catch (e) {
-      problems.push(`${rel}: ${(e as Error).message}`);
     }
-    if (!o.files) rmSync(dst, { force: true });
-  }
-  return { stamp, dir: o.dir, dbFile, integrity, rows, expectedRows: manifest?.rows, rowsMatch, files: list.length, filesChecked, problems };
+    if (!o.files) for (const [rel] of wanted) rmSync(join(staging, ...rel.split('/')), { force: true });
+    return { stamp, dir: o.dir, dbFile: join(o.dir, 'pghl.db'), integrity, rows, expectedRows: manifest.rows, rowsMatch: true, files: list.length, filesChecked, problems: [] };
+  });
 }
 
 function pickSample<T>(list: T[], n: number): T[] {

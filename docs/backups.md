@@ -77,7 +77,10 @@ customer can live on in backups for up to six months; say so in the AVV and the 
 
 ### Restore
 
-The restore never touches the running database. It writes a checked copy into a folder of its own:
+Select a new or empty destination on a filesystem with room for the database and the requested files.
+The command rejects the live data directory, symbolic link destinations and occupied directories.
+It uses a private staging directory next to the destination. It publishes the verified directory with one
+rename. A failed check leaves the destination unchanged. Use a different destination for each restore.
 
 ```bash
 npm run backup:restore -- --list                            # snapshots in the bucket, newest first
@@ -88,8 +91,9 @@ npm run backup:restore -- ./download.db.gz.enc --to /srv/r  # an encrypted file 
 docker compose run --rm gohigh node dist-server/server/cli/backup-restore.js latest --files --to /data/restore
 ```
 
-Each restore runs SQLite's `integrity_check`, compares the row counts with the manifest and the size of every restored file, and
-exits with code 1 on any problem. Then:
+Both modes check SQLite integrity. A bucket restore also requires the matching manifest and checks row counts
+and the size of each restored attachment. A local archive contains only the database. If the command fails,
+correct the cause and retry. Only after a successful restore, use these steps to switch the application.
 
 1. Stop the app (`docker compose stop gohigh`).
 2. Move `pghl.db`, `pghl.db-wal` and `pghl.db-shm` in the data folder aside.

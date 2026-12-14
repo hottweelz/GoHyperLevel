@@ -11,12 +11,13 @@
  * lands in a folder of its own, checked with SQLite's integrity_check and the row counts of the manifest; the output says how to
  * switch over. Exit code 1 when the check fails.
  */
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { backupKeys, decryptFile, readHeader } from '../services/backup-crypto.js';
 import { listSnapshots, offsiteConfig, restoreSnapshot, verifyDb } from '../services/backup-offsite.js';
 import { stampOf } from '../services/backup-retention.js';
 import { S3Client } from '../services/s3-lite.js';
+import { stagedRestore } from '../services/restore-staging.js';
 
 const args = process.argv.slice(2);
 const flag = (name: string) => args.includes(name);
@@ -48,12 +49,15 @@ async function main() {
     const head = await readHeader(target);
     if (!head.ok) fail(`${target} ist keine verschlüsselte Sicherung von HyperLevel`);
     const dir = resolve(value('--to') ?? join(dataDir, `restore-${stampOf(new Date())}`));
-    mkdirSync(dir, { recursive: true });
     const dbFile = join(dir, 'pghl.db');
-    rmSync(dbFile, { force: true });
-    await decryptFile(target, dbFile, backupKeys());
-    const v = verifyDb(dbFile);
-    report({ dir, dbFile, integrity: v.integrity, rows: v.rows, problems: v.integrity === 'ok' ? [] : [`integrity_check: ${v.integrity}`] });
+    const v = await stagedRestore(dir, async (staging) => {
+      const stagedDb = join(staging, 'pghl.db');
+      await decryptFile(target, stagedDb, backupKeys());
+      const checked = verifyDb(stagedDb);
+      if (checked.integrity !== 'ok') throw new Error(`integrity_check: ${checked.integrity}`);
+      return checked;
+    });
+    report({ dir, dbFile, integrity: v.integrity, rows: v.rows, problems: [] });
     return;
   }
 
