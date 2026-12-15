@@ -1,5 +1,60 @@
 # AI handoff
 
+## 2026-12-14 23:56 EST · Codex · Phase 5 scalability and compatibility
+
+Checked the merge and deployment records for Phases 1 to 4. Verified Phase 4 on the OptiPlex. Merged the seven commits from `codex/phase-5-scalability-compatibility` into fork main at `3bd1e39`. The merge tree matched the tested branch.
+
+Codex owned integration, browser checks, the mobile API, Git and deployment. Luna covered the clone helper and ad language. Terra 6.1 handled the React lifecycle, SaaS, Android and connector changes because they required checks across components. Sol 6.1 handled recovery and a separate review because failure handling protects stored data. Followed the local `AGENTS.md` and STE rules. Left the existing untracked `AGENTS.md` intact.
+
+### Changes and verification
+
+Ran the new tests against the original fork main `f9272fa` and the fixes. Used disposable data. Each finding had a failing case on main.
+
+- **14** · `1b59e18` · A late response could replace the current result. In `web/src/ui.tsx`, each `useLoad` instance now checks its request number before it sets data, errors or loading state. All three cases in `tests/use-load-race.test.ts` changed from failure to pass. In the built Contacts page, the latest search stayed visible when the old request finished last.
+- **15** · `03f977e` · The list loaded plans, subscriptions and usage for each account. Updated `server/modules/saas.ts`, `web/src/pages/Saas.tsx` and `docs/saas.md`. The server now searches and pages locations first. It batches the related records and groups monthly usage. The settings selector gets only IDs and names. In `tests/saas-locations-pagination.test.ts`, query counts rose from 7 to 304 on main as the account count rose from 2 to 121. The same requests now take five queries each, including authentication. Row comparison, Unicode search, page navigation and the selector passed.
+- **16** · `ea3172c` · The HTTP thread ran SQLite checks and counts. Updated `server/services/backup-offsite.ts`, `server/modules/offsite-backup.ts` and `docs/{backups,performance}.md`. The worker and CLI use the same read-only checks. In `tests/offsite-verification.test.ts`, ten clients accessed contacts during checks on a 687,595,520-byte database. Local HTTP p95 fell from 377.27 to 1.70 ms for quick checks and from 369.62 to 1.12 ms for full checks. The limit is 200 ms. All 11 cases in that file, `tests/offsite-verification-jobs.test.ts` and `tests/offsite-failures.test.ts` passed. Failed checks and file errors kept prior snapshots and blocked pruning.
+- **17** · `b3491e7` · Eleven calls required a browser API that some supported versions lack. Added `web/src/clone.ts` for plain data. Updated the conversions, community, email, helpdesk, calendar, inbox and site editors under `web/src/pages`. In `vite.config.ts`, kept the helper separate and removed duplicate preload entries. The site editor failed without the native function on main. All four cases in `tests/clone-compat.test.ts` passed. The browser targets and bundle limit stayed the same.
+- **18** · `95d62e3` · Android discarded the deal currency. Updated `server/services/mobile-read.ts`, `docs/api.md` and Android `ApiModels.kt`, `DemoData.kt`, `QuickActivity.kt`, `MoreWidgets.kt` and `DealFormatting.kt`. Quick actions and widgets keep the ISO code. Mixed totals use counts. The new `deals-usd.json` fixture showed euros on main. All three `DealCurrencyTest.kt` cases passed, including the old EUR fixture. German formatting stayed the same. The mobile API checks in `tests/mobile.test.ts` passed.
+- **19** · `03da712` · The connectors assumed EUR in their labels and omitted the currency input. Updated `integrations/zapier/lib/definitions.js`, both Make creation modules and both connector guides. An optional code overrides the location default. All four tests in `tests/connector-currency.test.ts` changed from failure to pass. Checked stored USD and EUR invoices and opportunities through both adapters. Checked the default when the code was absent.
+- **23** · `9de2699` · Ad descriptions used the invoice language. Updated `server/{modules,services}/ads-rules.ts` and `docs/ads-manager.md`. Reads and writes now use the interface language. The English, Spanish and write cases failed on main. All four cases in `tests/ads-rule-language.test.ts` passed with German invoice settings. The rule engine did not change.
+
+[Branch run 18](https://github.com/hottweelz/GoHyperLevel/actions/runs/49464175273) and [merge run 19](https://github.com/hottweelz/GoHyperLevel/actions/runs/49465490269) each passed nine jobs. Used `gh run download` to compare all four reports with Git, upstream `565b193` and fork `f9272fa`. Both runs covered 474 files with 6,398 passes, zero failures, zero unhandled errors and eight unchanged skips. No CI exception changed.
+
+Ran Vitest, the Gradle debug build and unit tests, the Zapier tests, build, typecheck, i18n, license, documentation, export and whitespace checks. An intermittent local APK upload error also occurred on main. All 27 mobile tests passed in isolation and in both CI runs. Tested delayed responses and the clone fallback in the built app with Chromium. Did not test physical Android devices or every older browser version.
+
+### OptiPlex sandbox
+
+- Before staging, strict health returned HTTP 503. Free space fell below 10%. Verified the Docker build commands, parent chains and exact cache IDs with `docker buildx du`. Removed only 16 old, unused, private GoHyperLevel build cache entries with ID filters. Docker reported 1.023 GB reclaimed. No other cache entry was removed. Kept all images and the health threshold.
+- Built `gohyperlevel-local:3bd1e39` for linux/amd64 from the verified Git archive. Image ID `sha256:23f72af321279257032e5aef388891f03c97238b16a88c2d56c02502f39bc7d5`. Verified Node 22.24.0 and SQLite 3.54.1. All 20 SQLite and MCP tests passed in `bash scripts/check-image-runtime.sh`. On an isolated copy, the compiled worker matched the CLI for quick checks, full checks and row counts. The worker rejected a missing file.
+- Retained `gohyperlevel-local:rollback-af765a6` and the private configuration and stopped-volume archive in `~/gohyperlevel-rollback/pre-3bd1e39`. Verified the six restored files, SQLite integrity, foreign keys, all 312 migrations, application records, issued invoice and audit. The private environment, backup keys and app secret stayed intact.
+- Changed only the image, build context and revision in the Compose override. The new service stopped in 5.387 seconds with exit 0. After startup and after the restart, strict health returned HTTP 200 with zero automatic restarts. Bookkeeping and demo mode stayed off. All 13 other containers, including six Rakazo services, kept the same IDs, start times and restart counts. No GHL import, change to financial automation or action on upstream PR #47.
+
+### Lessons learned
+
+- **Mistake** — A slow response could replace a current result. A background snapshot still blocked HTTP during verification. Clients could discard the currency or use the wrong language.
+- **Root cause** — The hook accepted each reply. Verification ran on the HTTP thread. Some clients assumed a fixed currency or read an unrelated preference.
+- **Future trigger** — Change a shared request hook, server list, SQLite check, browser target, mobile amount or connector field.
+- **Required behavior change** — Check request order, query growth and concurrent HTTP latency. Keep explicit currency and interface language through each layer.
+- **Verification step** — Reverse two responses. Compare query counts with two and 121 accounts. Run ten clients during verification. Fail the check and restore the prior snapshot. Test without native cloning and use different document and interface settings.
+- **Durable memory update** — Updated `MEMORY.md` with the request, paging, worker, browser, currency, language and disk checks.
+
+### Known issues, next steps and notes for the next agent
+
+- Free space was 10.72% after rollout. Plan additional disk capacity before another build. Recheck strict health first.
+- The default SaaS page has 100 rows. External clients must request additional pages. Connector installations need the updated definitions. No external app or APK was published.
+- Ran `npm audit --package-lock-only --ignore-scripts --json` for the app and docs. The app had zero matches. The docs had three moderate matches for `css-what@7.0.0`. Astro 7.5.1 uses SVGO 4.1.0. Its direct dependency and its path through css-select 6 exclude 8.1.0. Update the parents when both paths accept a fixed version. Repeat the audit and docs build. See [Supply chain](docs/security.md#supply-chain).
+
+### December 14 review ledger · `4c0f376`
+
+| Phase | Status | Findings |
+| --- | --- | --- |
+| 1 · `0e58511` | Fixed | 1 staged restore, 2 invalid retention, 3 recoverable key rotation, 4 attachment identity, 5 incomplete backups |
+| 2 · `12f3843` | Fixed | 6 EUR ledger guard, 7 separate payouts, 11 complete Stripe fee pages, 12 comparable ad spend |
+| 3 · `e54fc8d` | Fixed | 8 offline customer data |
+| 3 · `e54fc8d` | Partly open | 22 CLA pin and permissions fixed. Advisory matches fell from 17 to 3 in the two lockfiles. The three docs matches remain open. |
+| 4 · `af765a6` | Fixed | 9 workflow cancellation, 10 channel retries and consent, 13 clock validation, 20 complete regression reports, 21 pinned and tested Node image |
+| 5 · `3bd1e39` | Fixed | 14 request order, 15 SaaS queries, 16 verification latency, 17 browser cloning, 18 Android currency, 19 connector currency, 23 ad description language |
+
 ## 2026-12-14 22:47 EST · Codex · Phase 4 reliability
 
 Verified the Phase 1, 2 and 3 merges and the Phase 3 sandbox on the OptiPlex. Merged `codex/phase-4-reliability` into fork main at `af765a6`. Codex owned integration, the Docker pin, testing, Git and deployment. Luna checked calendar validation. Terra 6.1 handled the workflow state transitions and the CI gate across jobs. Sol 6.1 handled delivery state and independently reviewed duplicate sends, consent and concurrent operations.
