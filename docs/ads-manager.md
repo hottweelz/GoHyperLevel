@@ -193,7 +193,7 @@ All routes are scoped to the sub-account (`X-Location` or the signed-in project)
 - Approvals and log: `GET /api/ads/approvals`, `POST /api/ads/approvals/:id/approve|reject`, `GET /api/ads/activity`.
 - Audiences and targeting: `GET|POST /api/ads/audiences`, `GET …/preview`, `POST …/:id/sync|lookalike`, `DELETE …/:id`, `GET /api/ads/targeting/interests|locations`.
 - Leads: `GET|POST /hooks/ads/meta` (public: handshake and signed deliveries), `GET /api/ads/leads/status`, `POST …/enable|disable|poll`, `PUT …/settings`, `GET /api/ads/leads`, `GET|POST /api/ads/leadforms`, `DELETE /api/ads/leadforms/:id`.
-- Rules: `GET|POST /api/ads/rules`, `PATCH|DELETE /api/ads/rules/:id`, `POST /api/ads/rules/run` `{dry_run?}`.
+- Rules: `GET|POST /api/ads/rules`, `PATCH|DELETE /api/ads/rules/:id`, `POST /api/ads/rules/run` `{dry_run?}`. The `text` field uses the interface language from `x-pghl-lang`. Set it to `en`, `es` or `de`. The default is German. The invoice language has no effect on this field.
 - Offline conversions (Google): `GET|PUT /api/ads/conversions`, `GET /api/ads/conversions/log`, `POST /api/ads/conversions/run|validate`, `POST /api/ads/conversions/:id/retry` – see [Offline conversions](#offline-conversions-google-ads).
 - Native app: `GET /api/mobile/ads` (campaigns with metrics and open approvals), `POST /api/mobile/ads/:ref/status` (pause; resume with the confirmation flag), `GET /api/mobile/ads/approvals`, `POST /api/mobile/ads/approvals/:id/approve|reject`.
 
