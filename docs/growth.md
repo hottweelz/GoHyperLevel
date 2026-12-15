@@ -122,11 +122,23 @@ In the partner area: personal link and code, clicks, leads, sales, commission op
 ### Approving and paying out
 
 1. *Commissions* (filter “Open”) → tick → **approve** (or automatically through the holding period).
-2. *Payouts* → **Create payouts**: bundles all approved commissions per partner as soon as the total reaches the payout threshold.
-3. Download the **CSV** (all open payouts with IBAN/PayPal) or **SEPA file** (`pain.001.001.03`, execution the next day) and upload it in online banking. The SEPA file uses your IBAN/BIC from **Settings → Invoices**; PayPal partners are only in the CSV.
-4. After the transfer, click **Paid out** – the commissions then show as *paid out*.
+2. Select *Payouts* → **Create payouts**. The app groups approved commissions by partner and currency.
+   Each group must have a positive balance and meet its own threshold. Set a threshold for each currency
+   in the program settings. Leave it blank to use the program default in that currency. Zero removes
+   the minimum. The app never adds USD to EUR. An unsupported currency stops the batch.
+3. Download the **CSV** to review each amount and currency. The **SEPA file** accepts EUR only.
+   A partner who selected SEPA needs a manual transfer for other currencies. PayPal payouts appear in
+   the CSV. Check the recipient, currency and amount before you transfer funds.
+4. After the transfer, select **Paid out**. The app marks the linked commissions as paid.
 
-Also: *Credit note / correction* for manual entries (also negative), *Cancel* for individual commissions.
+For API clients, `payout_thresholds` maps currency codes to nonnegative integer cents.
+For example, `{"USD":5000,"EUR":3000}` sets the thresholds to USD 50 and EUR 30. Other currencies
+use `payout_threshold_cents`. A program update replaces the map only when you include it.
+
+Use *Credit note / correction* for a manual entry. Select the currency before you save it.
+Refunds reduce the balance in the original currency. If an old payout combines currencies, the app
+blocks export and payment confirmation. Check the bank record first. Delete and recreate an open
+payout only if no transfer occurred. Reconcile previous transfers separately.
 
 ### Workflows
 
