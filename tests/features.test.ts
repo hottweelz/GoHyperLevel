@@ -256,7 +256,7 @@ describe('live chat', () => {
     const wf = (await t.api.post('/api/workflows', { name: 'Chat', trigger: { type: 'message.inbound', config: {} }, steps: [{ type: 'add_tag', tags: ['chat-lead'] }] })).data;
     await t.api.patch(`/api/workflows/${wf.id}`, { status: 'active' });
     const first = await (await post({ body: 'Was kostet eine Website?', name: 'Chat Kundin', email: 'chat@kunde.de' })).json();
-    expect(first.visitor).toMatch(/\w{10,}/);
+    expect(first.visitor).toMatch(/^[A-Za-z0-9_-]{24}$/); // token(18) uses unpadded base64url.
     await post({ body: 'Und wie lange dauert es?', visitor: first.visitor });
 
     const contact = (await t.api.get('/api/contacts?q=chat@kunde.de')).data.contacts?.[0] ?? (await t.api.get('/api/contacts?q=chat@kunde.de')).data[0];
