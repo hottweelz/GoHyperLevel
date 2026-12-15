@@ -1,6 +1,6 @@
 import dns from 'node:dns';
 import net from 'node:net';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startTestApp } from './helpers.js';
 import { DEMO_OUTSIDE_NOTE, DEMO_PAGE_NOTE, demoBlocks, demoResetHours, dueResetSlot, withDemoNote } from '../server/modules/demo.js';
 import { deliverEmail, deliverSms } from '../server/services/messaging.js';
@@ -319,19 +319,20 @@ describe('demo mode safety', () => {
 describe('demo seed: a thriving company everywhere', () => {
   let t: Awaited<ReturnType<typeof startTestApp>>;
   let seed: Awaited<ReturnType<typeof seedDemo>>;
-  let seedAt: Date;
+  // Use the default 03:00 demo reset for both the seed and the dashboard's rolling 30-day window.
+  const seedAt = new Date(2026, 11, 15, 3);
   let ms = 0;
   const n = (sql: string, ...p: any[]) => Number(t.app.db.get(sql, ...p)?.n ?? 0);
   const loc = (name: string) => seed.locations.find((l) => l.name === name)!.id;
 
   beforeAll(async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: seedAt });
     t = await startTestApp();
-    const started = Date.now();
+    const started = performance.now();
     // The main fixture covers the documented German default even when the caller
     // runs this suite with PGHL_DEMO_LANG=en. A separate parity case below covers
     // the environment override.
     const requestedLang = process.env.PGHL_DEMO_LANG;
-    seedAt = new Date();
     try {
       delete process.env.PGHL_DEMO_LANG;
       seed = await seedDemo(t.app, { now: seedAt });
@@ -339,12 +340,13 @@ describe('demo seed: a thriving company everywhere', () => {
       if (requestedLang === undefined) delete process.env.PGHL_DEMO_LANG;
       else process.env.PGHL_DEMO_LANG = requestedLang;
     }
-    ms = Date.now() - started;
+    ms = performance.now() - started;
     console.info(`[demo seed] ${ms} ms, ${seed.ok} calls, ${seed.failed.length} failed`);
     expect((await t.api.post('/api/auth/login', { email: seed.email, password: seed.password })).status).toBe(200);
   }, 180_000);
 
   afterAll(async () => {
+    vi.useRealTimers();
     await t.close();
   });
 

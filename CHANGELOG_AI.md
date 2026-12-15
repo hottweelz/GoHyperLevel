@@ -1,5 +1,22 @@
 # AI handoff
 
+## 2026-12-15 08:44 EST · Codex · Demo dashboard clock in focused CI
+
+[Run 21](https://github.com/hottweelz/GoHyperLevel/actions/runs/49551949060) passed the translation scan in 12.324 s at `f4074f4`. The only failure across all four shards also failed in the focused job. Codex reproduced it on unchanged `62d81fe` with `TZ=UTC`. Luna traced the date calculations. In `tests/demo.test.ts`, fixed the fixture clock at the default 03:00 reset. Used `performance.now()` for real elapsed time. Kept the dashboard, seed, bookkeeping and all thresholds unchanged. Updated this handoff.
+
+All 26 demo tests and the 35-file selection passed in UTC, with one focused skip. Reran local shard 1 in New York time. All 26 demo tests passed. The combined local results matched the previous entry. The seven unrelated failures remain local checks to track separately.
+
+### Lessons learned
+
+- **Mistake** — The test used the runner clock for a fixed revenue threshold.
+- **Root cause** — Payments at 11:56 and 12:31 UTC aged out of the 30-day window. The same fictional account showed 4,325.65 at reset and 2,964.29 at CI time.
+- **Future trigger** — A demo assertion depends on a rolling date range.
+- **Required behavior change** — Give the fixture and its reader the same clock. Measure execution time separately.
+- **Verification step** — Compare both cutoff times and run the demo tests in UTC and New York time.
+- **Durable memory update** — MEMORY.md update: not needed.
+
+**Next step and note** — Verify the focused job and full regression gate on this push. Actual demo totals can still vary during the day.
+
 ## 2026-12-15 08:32 EST · Codex · Focused translation scan timeout
 
 Codex worked on fork main without delegation. At `62d81fe`, the [focused job](https://github.com/hottweelz/GoHyperLevel/actions/runs/49467049162/job/152277943778) timed out after 20.814 s. The same scan passed in 9.130 s in shard 3 and 13.007 s on retry. In `tests/i18n.test.ts`, set a 60 s limit only for the repository scan. Kept all assertions, the 20 s default and the CI gate. Updated this handoff. No app or data changes.
