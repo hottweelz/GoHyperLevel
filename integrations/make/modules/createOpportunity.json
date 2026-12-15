@@ -71,9 +71,16 @@
     },
     {
       "name": "value",
-      "label": "Wert (€)",
+      "label": "Wert",
       "required": false,
       "type": "number"
+    },
+    {
+      "name": "currency",
+      "label": "Währung",
+      "required": false,
+      "help": "Dreistelliger Code, z. B. USD oder EUR. Leer = Standard des Sub-Accounts.",
+      "type": "text"
     },
     {
       "name": "status",

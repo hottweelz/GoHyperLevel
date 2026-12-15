@@ -25,3 +25,5 @@ Eigene Make-App als JSON – nichts wird veröffentlicht. Du legst sie in deinem
 7. Im Szenario „HyperLevel → Neues Ereignis (sofort)“ wählen, Verbindung anlegen, Auslöser wählen – Make registriert den Webhook selbst. In HyperLevel steht das Abo dann unter **Einstellungen → API & Webhooks** (Quelle „Make“).
 
 Hinweise: Zustellungen tragen `x-pghl-signature = sha256(secret + body)`. Antwortet Make dreimal mit 410 (Webhook gelöscht), schaltet HyperLevel das Abo ab. Alle Endpunkte: `/api/docs.html` bzw. `/api/openapi.json` deiner Installation.
+
+Für Opportunities und Rechnungsentwürfe kann `currency` als dreistelliger Code (z. B. `USD` oder `EUR`) angegeben oder aus einem vorherigen Schritt zugeordnet werden. Leer verwendet die Standardwährung des Sub-Accounts. Bestehende Installationen müssen die aktualisierte App-Version übernehmen, bevor das Feld im Editor erscheint.
