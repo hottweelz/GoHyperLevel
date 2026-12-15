@@ -34,7 +34,7 @@ export const accountingAutopostModule: Module = {
     });
     app.events.on('payment.refunded', (e) => {
       try {
-        bookStripeRefund(app, e.locationId, { invoiceId: e.data?.invoiceId, amount_cents: e.data?.amount_cents });
+        bookStripeRefund(app, e.locationId, { invoiceId: e.data?.invoiceId, amount_cents: e.data?.amount_cents, currency: e.data?.currency });
       } catch (err) {
         console.error('[accounting] refund', (err as Error).message);
       }

@@ -1,3 +1,4 @@
+import { isInvoiceCurrency } from './invoice-preferences.js';
 import { toCsv } from '../core/csv.js';
 import { checkIban, normalizeIban } from './invoice-model.js';
 import { creditTransferXml, sepaText } from './sepa-xml.js';
@@ -51,7 +52,7 @@ export function refundAdjustment(
 export const validIban = (raw: unknown): boolean => checkIban(raw);
 export const cleanIban = (raw: unknown) => normalizeIban(raw);
 export { sepaText };
-const eur = (cents: number) => (cents / 100).toFixed(2);
+const decimalAmount = (cents: number) => (cents / 100).toFixed(2);
 
 export interface PayoutLine {
   id: string;
@@ -67,9 +68,10 @@ export interface PayoutLine {
 }
 
 export function payoutCsv(lines: PayoutLine[]): string {
+  if (lines.some((l) => !isInvoiceCurrency(l.currency))) throw new Error('Unsupported affiliate currency');
   return toCsv([
     ['Name', 'E-Mail', 'Methode', 'IBAN', 'BIC', 'PayPal', 'Betrag', 'Währung', 'Verwendungszweck'],
-    ...lines.map((l) => [l.name, l.email, l.method === 'paypal' ? 'PayPal' : 'SEPA', l.iban, l.bic, l.paypal, eur(l.amount_cents).replace('.', ','), l.currency, l.reference]),
+    ...lines.map((l) => [l.name, l.email, l.method === 'paypal' ? 'PayPal' : l.method === 'sepa' && l.currency === 'EUR' ? 'SEPA' : 'Manual', l.iban, l.bic, l.paypal, decimalAmount(l.amount_cents).replace('.', ','), l.currency, l.reference]),
   ]);
 }
 
@@ -79,6 +81,7 @@ export function payoutCsv(lines: PayoutLine[]): string {
  * Written by the shared builder in services/sepa-xml.ts (the SEPA module writes pain.001.001.09 with it).
  */
 export function sepaXml(debtor: { name: string; iban: string; bic?: string }, lines: PayoutLine[], opts: { msgId: string; executionDate: string; at?: Date }): string {
+  if (lines.some((l) => l.currency !== 'EUR')) throw new Error('SEPA payouts require EUR');
   const tx = lines.filter((l) => l.iban && validIban(l.iban) && l.amount_cents > 0);
   return creditTransferXml({
     version: '001.001.03',

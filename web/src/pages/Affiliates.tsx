@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { api, EURO_SETTLEMENT, currentLocation, d as day, money } from '../api';
+import { api, currentLocation, d as day, money } from '../api';
 import { Icon } from '../icons';
 import { act, Badge, Check, CodeBox, confirmAsk, Copy, Empty, Field, Input, Modal, navigate, PageHead, pressable, Select, Spinner, Stat, Tabs, Textarea, toast, useLoad } from '../ui';
 import { SortableGrid } from '../sortable/Sortable';
+import { locationCurrency } from '../i18n/currency';
 import { intlLocale, tr, useT } from '../i18n';
 
 /** Affiliate manager: programs, affiliates, commissions (pending → approved → paid) and payouts. */
@@ -20,12 +21,16 @@ const C_STATUS: Record<string, [string, 'green' | 'yellow' | 'red' | 'gray' | 'b
   open: ['offen', 'yellow'],
 };
 const KIND: Record<string, string> = { sale: 'Verkauf', recurring: 'Abo-Verlängerung', clawback: 'Rückbuchung', manual: 'Gutschrift' };
+const currencyOptions = (saved: string[] = []): [string, string][] => {
+  const codes = Intl.supportedValuesOf?.('currency') ?? ['EUR', 'USD', 'CAD', 'GBP', 'CHF'];
+  return [...new Set([...codes, locationCurrency(), ...saved])].sort().map((code) => [code, code]);
+};
 const euroIn = (cents: number) => intlLocale() === 'en-US' ? String((cents || 0) / 100) : String((cents || 0) / 100).replace('.', ',');
 const toCents = (v: string) => Math.round(Number(intlLocale() === 'en-US' ? String(v).replace(/,/g, '') : String(v).replace(/\./g, '').replace(',', '.')) * 100) || 0;
 const balances = (row: any, key: string) => row.balances?.length ? row.balances.map((b: any) => money(b[key], b.currency)).join(' / ') : money(0);
 const terms = (p: any) => {
   const t = tr('agency');
-  return `${p.commission_type === 'fixed' ? t('{n} in Verkaufswährung', { n: (p.commission_value / 100).toLocaleString(intlLocale(), { minimumFractionDigits: 2 }) }) : `${String(p.commission_value).replace('.', ',')} %`} · ${p.attribution === 'first' ? t('erster Klick') : t('letzter Klick')} · ${t('{n} Tage', { n: p.cookie_days })}${p.recurring ? ' · ' + t('auch Abo-Verlängerungen') : ''} · ${t('Auszahlung ab {amount}', { amount: money(p.payout_threshold_cents, EURO_SETTLEMENT) })}`;
+  return `${p.commission_type === 'fixed' ? t('{n} in Verkaufswährung', { n: (p.commission_value / 100).toLocaleString(intlLocale(), { minimumFractionDigits: 2 }) }) : `${String(p.commission_value).replace('.', ',')} %`} · ${p.attribution === 'first' ? t('erster Klick') : t('letzter Klick')} · ${t('{n} Tage', { n: p.cookie_days })}${p.recurring ? ' · ' + t('auch Abo-Verlängerungen') : ''} · ${t('Auszahlung ab {amount}', { amount: [`${euroIn(p.payout_threshold_cents)} (${t('Standard')})`, ...Object.entries(p.payout_thresholds ?? {}).map(([code, value]) => money(Number(value), code))].join(' / ') })}`;
 };
 
 export function Affiliates({ tab }: { tab?: string }) {
@@ -310,6 +315,8 @@ function ProgramModal({ p, onClose, onSaved }: { p: any; onClose: () => void; on
     cookie_days: p.cookie_days ?? 30,
     recurring: !!p.recurring,
     threshold: euroIn(p.payout_threshold_cents ?? 5000),
+    threshold_currency: locationCurrency(),
+    thresholds: Object.fromEntries(Object.entries(p.payout_thresholds ?? {}).map(([code, value]) => [code, euroIn(Number(value))])),
     hold_days: p.hold_days ?? 0,
     landing_url: p.landing_url ?? '',
     public_signup: p.id ? !!p.public_signup : true,
@@ -327,6 +334,7 @@ function ProgramModal({ p, onClose, onSaved }: { p: any; onClose: () => void; on
       cookie_days: Number(f.cookie_days),
       recurring: f.recurring,
       payout_threshold_cents: toCents(f.threshold),
+      payout_thresholds: Object.fromEntries(Object.entries(f.thresholds as Record<string, string>).filter(([, value]) => value.trim()).map(([code, value]) => [code, toCents(value)])),
       hold_days: Number(f.hold_days),
       landing_url: f.landing_url,
       public_signup: f.public_signup,
@@ -388,8 +396,14 @@ function ProgramModal({ p, onClose, onSaved }: { p: any; onClose: () => void; on
         <Field label={tx('Cookie-Laufzeit (Tage)')} hint={tx('So alt darf der Klick beim Lead sein')}>
           <Input type="number" min={1} max={365} value={f.cookie_days} onChange={(v) => set('cookie_days', v)} />
         </Field>
-        <Field label={tx('Auszahlung ab ({currency})', { currency: EURO_SETTLEMENT })}>
+        <Field label={tx('Auszahlung ab ({currency})', { currency: tx('Standard') })}>
           <Input value={f.threshold} onChange={(v) => set('threshold', v)} inputMode="decimal" />
+        </Field>
+        <Field label={tx('Währung')}>
+          <Select value={f.threshold_currency} onChange={(v) => set('threshold_currency', v)} options={currencyOptions(Object.keys(f.thresholds))} />
+        </Field>
+        <Field label={tx('Auszahlung ab ({currency})', { currency: f.threshold_currency })} hint={`${tx('Standard')}: ${money(toCents(f.threshold), f.threshold_currency)}`}>
+          <Input value={f.thresholds[f.threshold_currency] ?? ''} onChange={(v) => set('thresholds', { ...f.thresholds, [f.threshold_currency]: v })} inputMode="decimal" />
         </Field>
         <Field label={tx('Haltefrist (Tage)')} hint={tx('0 = Provisionen von Hand freigeben')}>
           <Input type="number" min={0} max={365} value={f.hold_days} onChange={(v) => set('hold_days', v)} />
@@ -507,7 +521,7 @@ function Commissions() {
 
 function ManualCommission({ affiliates, onClose, onSaved }: { affiliates: any[]; onClose: () => void; onSaved: () => void }) {
   const tx = useT('agency');
-  const [f, setF] = useState({ affiliate_id: affiliates[0]?.id ?? '', amount: '', note: '' });
+  const [f, setF] = useState({ affiliate_id: affiliates[0]?.id ?? '', amount: '', currency: locationCurrency(), note: '' });
   return (
     <Modal
       title={tx('Gutschrift oder Korrektur')}
@@ -517,7 +531,7 @@ function ManualCommission({ affiliates, onClose, onSaved }: { affiliates: any[];
           <button className="btn secondary" onClick={onClose}>
             {tx('Abbrechen')}
           </button>
-          <button className="btn" onClick={async () => (await act(() => api.post('/api/affiliates/commissions', { affiliate_id: f.affiliate_id, amount_cents: toCents(f.amount), note: f.note }), tx('Gebucht'))) && onSaved()}>
+          <button className="btn" onClick={async () => (await act(() => api.post('/api/affiliates/commissions', { affiliate_id: f.affiliate_id, amount_cents: toCents(f.amount), currency: f.currency, note: f.note }), tx('Gebucht'))) && onSaved()}>
             {tx('Buchen')}
           </button>
         </>
@@ -526,7 +540,10 @@ function ManualCommission({ affiliates, onClose, onSaved }: { affiliates: any[];
       <Field label={tx('Affiliate')}>
         <Select value={f.affiliate_id} onChange={(v) => setF({ ...f, affiliate_id: v })} options={affiliates.map((a) => [a.id, `${a.name || a.email} (${a.code})`] as [string, string])} />
       </Field>
-      <Field label={tx('Betrag ({currency})', { currency: EURO_SETTLEMENT })} hint={tx('negativ für eine Belastung, z. B. -25')}>
+      <Field label={tx('Währung')}>
+        <Select value={f.currency} onChange={(v) => setF({ ...f, currency: v })} options={currencyOptions()} />
+      </Field>
+      <Field label={tx('Betrag ({currency})', { currency: f.currency })} hint={tx('negativ für eine Belastung, z. B. -25')}>
         <Input value={f.amount} onChange={(v) => setF({ ...f, amount: v })} inputMode="decimal" />
       </Field>
       <Field label={tx('Grund')}>
@@ -542,6 +559,7 @@ function Payouts() {
   const [busy, setBusy] = useState(false);
   const rows = list.data ?? [];
   const open = rows.filter((o) => o.status === 'open');
+  const sepa = open.filter((o) => o.currency === 'EUR' && o.method === 'sepa');
   const loc = encodeURIComponent(currentLocation());
   return (
     <>
@@ -565,9 +583,9 @@ function Payouts() {
             <a className="btn secondary" href={`/api/affiliates/payouts/export.csv?locationId=${loc}`}>
               <Icon name="download" /> {tx('CSV (offen)')}
             </a>
-            <a className="btn secondary" href={`/api/affiliates/payouts/sepa.xml?locationId=${loc}`}>
-              <Icon name="download" /> {tx('SEPA-Datei (offen)')}
-            </a>
+            {sepa.length > 0 && <a className="btn secondary" href={`/api/affiliates/payouts/sepa.xml?locationId=${loc}&ids=${sepa.map((o) => encodeURIComponent(o.id)).join(',')}`}>
+              <Icon name="download" /> {tx('SEPA-Datei (offen)')} ({sepa[0].currency})
+            </a>}
           </>
         )}
       </div>
@@ -599,7 +617,7 @@ function Payouts() {
                     {o.reference} <Copy text={o.reference} label={tx('Kopieren')} />
                   </td>
                   <td>
-                    {o.method === 'paypal' ? tx('PayPal') : 'SEPA'} {(o.method === 'paypal' ? !o.has_paypal : !o.has_iban) && <Badge tone="red">{tx('Daten fehlen')}</Badge>}
+                    {o.method === 'paypal' ? tx('PayPal') : o.method === 'sepa' && o.currency === 'EUR' ? 'SEPA' : tx('Manuell')} {(o.method === 'paypal' ? !o.has_paypal : o.method === 'sepa' && !o.has_iban) && <Badge tone="red">{tx('Daten fehlen')}</Badge>}
                   </td>
                   <td className="num">
                     <strong>{money(o.amount_cents, o.currency)}</strong>

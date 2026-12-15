@@ -2,6 +2,8 @@ import type { Catalog } from '../registry';
 
 /** Spanish – pages/Saas.tsx, pages/Agency.tsx, pages/Affiliates.tsx, pages/AgencyPlatform.tsx, pages/PartnerLinks.tsx, pages/SaasBilling.tsx, pages/AgencyLists.tsx. */
 export default {
+  'Währung': 'Moneda',
+  'Manuell': 'Manual',
   'Betrag (Verkaufswährung)': 'Importe (moneda de la venta)',
   'Betrag ({currency})': 'Importe ({currency})',
   'Auszahlung ab ({currency})': 'Pago desde ({currency})',

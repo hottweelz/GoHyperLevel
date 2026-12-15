@@ -1,7 +1,7 @@
 import type { App } from '../core/app.js';
 import { openSecret } from '../core/secrets.js';
 import { ymdInTz } from '../core/time.js';
-import { bookingDate, entryBySourceKey, getSettings, postEntry, stornoEntry, todayYmd, trail, type AccSettings, type PostingIn } from './acc-ledger.js';
+import { LEDGER_CURRENCY, isLedgerCurrency, bookingDate, entryBySourceKey, getSettings, postEntry, stornoEntry, todayYmd, trail, type AccSettings, type PostingIn } from './acc-ledger.js';
 import { codeForRate, type TaxCode } from './acc-vat.js';
 import { calcTotals, creditClosed, creditClosedSql, isTaxMode, type Deduction, type TaxMode } from './invoice-model.js';
 import { stripeRequest } from './stripe.js';
@@ -147,6 +147,7 @@ const parsed = <T>(v: unknown, fallback: T): T => {
  * original's document number, so the receivable of the invoice shrinks by it.
  */
 export function ensureIssued(app: App, locationId: string, inv: any, settings: AccSettings) {
+  if (!isLedgerCurrency(inv.currency)) return null;
   const key = `invoice:${inv.id}:issue`;
   const existing = entryBySourceKey(app, locationId, key);
   if (existing) return existing;
@@ -171,6 +172,7 @@ export function ensureIssued(app: App, locationId: string, inv: any, settings: A
     text: credit ? `Gutschrift ${inv.number}${ref ? ` zu Rechnung ${ref.number}` : ''}${inv.title ? `: ${inv.title}` : ''}` : `Rechnung ${inv.number}${inv.title ? `: ${inv.title}` : ''}`,
     doc_ref: ref?.number ?? inv.number,
     source: 'invoice',
+    currency: inv.currency,
     source_id: inv.id,
     source_key: key,
     postings,
@@ -184,6 +186,7 @@ export function ensureIssued(app: App, locationId: string, inv: any, settings: A
 
 /** Books a payment for an invoice: money into the bank (or the Stripe clearing account), the receivable down. */
 export function postInvoicePayment(app: App, locationId: string, inv: any, opts: { date?: string; amount_cents?: number; via?: 'bank' | 'stripe'; key?: string; actor?: string } = {}) {
+  if (!isLedgerCurrency(inv.currency)) return null;
   const settings = getSettings(app, locationId);
   const m = settings.mapping;
   const balance = invoiceBalance(app, locationId, inv.number, m.receivable);
@@ -198,6 +201,7 @@ export function postInvoicePayment(app: App, locationId: string, inv: any, opts:
     text: `Zahlungseingang ${inv.number}${via === 'stripe' ? ' (Stripe)' : ''}`,
     doc_ref: inv.number,
     source: via === 'stripe' ? 'stripe' : 'payment',
+    currency: inv.currency,
     source_id: inv.id,
     source_key: key,
     postings: [{ debit: via === 'stripe' ? m.transit : m.bank, credit: m.receivable, amount_cents: amount, tax_code: 'none', text: `Zahlung ${inv.number}` }],
@@ -221,9 +225,11 @@ export function syncInvoices(app: App, locationId: string, opts: { invoiceId?: s
   const m = settings.mapping;
   const unbookedPayment = `EXISTS (SELECT 1 FROM invoice_payments p WHERE p.invoice_id = i.id AND p.kind = 'payment' AND p.source != 'bank' AND NOT EXISTS (SELECT 1 FROM acc_entries e WHERE e.location_id = i.location_id AND e.source_key = 'invoice:' || i.id || ':pay:' || p.id))`;
   const pendingReversal = `EXISTS (SELECT 1 FROM invoice_payments r JOIN acc_entries e ON e.location_id = r.location_id AND e.source_key = 'invoice:' || r.invoice_id || ':pay:' || r.reverses_id WHERE r.invoice_id = i.id AND r.kind = 'reversal' AND e.reversed_by IS NULL)`;
+  // A batch must not repeatedly select the same unsupported documents ahead of eligible ones.
+  // A targeted run still sees its document so it can report the reason to the operator.
   const rows = app.db.all<any>(
     `SELECT i.* FROM invoices i
-     WHERE i.location_id = ? AND i.kind IN ('invoice', 'credit_note') AND NOT (i.kind = 'credit_note' AND i.credit_type = 'storno') AND i.status IN ('sent', 'paid', 'void') ${opts.invoiceId ? 'AND i.id = ?' : ''}
+     WHERE i.location_id = ? AND i.kind IN ('invoice', 'credit_note') AND NOT (i.kind = 'credit_note' AND i.credit_type = 'storno') AND i.status IN ('sent', 'paid', 'void') ${opts.invoiceId ? 'AND i.id = ?' : 'AND UPPER(TRIM(i.currency)) = ?'}
        ${settings.autopost.skip_linked ? 'AND NOT EXISTS (SELECT 1 FROM invoice_links l WHERE l.invoice_id = i.id)' : ''}
        AND (
          ((i.status != 'void' OR ${creditClosedSql('i.')}) AND NOT EXISTS (SELECT 1 FROM acc_entries e WHERE e.location_id = i.location_id AND e.source_key = 'invoice:' || i.id || ':issue'))
@@ -233,12 +239,20 @@ export function syncInvoices(app: App, locationId: string, opts: { invoiceId?: s
        )
      ORDER BY i.issued_at LIMIT ?`,
     locationId,
-    ...(opts.invoiceId ? [opts.invoiceId] : []),
+    opts.invoiceId || LEDGER_CURRENCY,
     m.receivable,
     opts.limit ?? 100,
   );
   for (const inv of rows) {
     try {
+      // Check before any lookup or reversal, including entries posted before this guard existed.
+      if (!isLedgerCurrency(inv.currency)) {
+        const detail = `${inv.number}: ${inv.currency} nicht gebucht (nur EUR)`;
+        if (!app.db.get("SELECT 1 FROM acc_audit WHERE location_id = ? AND action = 'autopost.warning' AND detail = ?", locationId, detail)) {
+          trail(app, locationId, null, 'autopost.warning', null, detail);
+        }
+        continue;
+      }
       // cancelled by a Stornorechnung (which is not booked itself): its entry is reversed; one closed by credit notes keeps it
       if (inv.status === 'void' && !creditClosed(inv)) {
         const e = entryBySourceKey(app, locationId, `invoice:${inv.id}:issue`);
@@ -302,7 +316,7 @@ export function bookStripePayout(app: App, locationId: string, payout: any): { h
   const amount = Number(payout?.amount ?? 0);
   const cur = String(payout?.currency ?? 'eur').toUpperCase();
   if (!payout?.id || !Number.isInteger(amount) || amount <= 0) return { handled: 'ignored' };
-  if (cur !== 'EUR') {
+  if (!isLedgerCurrency(cur)) {
     trail(app, locationId, null, 'autopost.error', null, `Stripe-Auszahlung ${payout.id} in ${cur} nicht gebucht (nur EUR)`);
     return { handled: 'ignored' };
   }
@@ -329,20 +343,31 @@ export function bookStripePayout(app: App, locationId: string, payout: any): { h
  */
 export async function bookStripeFees(app: App, locationId: string, payout: any): Promise<number> {
   const settings = getSettings(app, locationId);
-  if (!settings.enabled || !settings.autopost.stripe || !payout?.id) return 0;
+  if (!settings.enabled || !settings.autopost.stripe || !payout?.id || !isLedgerCurrency(payout.currency)) return 0;
   const key = `stripe:payout:${payout.id}:fees`;
   if (entryBySourceKey(app, locationId, key)) return 0;
   const acc = app.db.get<{ secret_key: string }>('SELECT secret_key FROM stripe_accounts WHERE location_id = ?', locationId);
   if (!acc?.secret_key) return 0;
   const secret = openSecret(app, acc.secret_key);
+  // A payout can span more than ten pages. Only a complete list can claim the fee source key.
   let fees = 0;
   let after = '';
-  for (let page = 0; page < 10; page++) {
-    const r: any = await stripeRequest(secret, 'GET', '/v1/balance_transactions', { payout: payout.id, limit: 100, ...(after ? { starting_after: after } : {}) });
-    const list: any[] = Array.isArray(r?.data) ? r.data : [];
-    for (const t of list) if (t.type !== 'payout') fees += Math.max(0, Number(t.fee ?? 0));
-    if (!r?.has_more || !list.length) break;
-    after = list[list.length - 1].id;
+  const seen = new Set<string>();
+  for (;;) {
+    const r = await stripeRequest(secret, 'GET', '/v1/balance_transactions', { payout: payout.id, limit: 100, ...(after ? { starting_after: after } : {}) });
+    if (!Array.isArray(r?.data) || typeof r.has_more !== 'boolean' || (!r.data.length && (after || r.has_more))) {
+      throw new Error('Incomplete Stripe balance transaction page');
+    }
+    for (const t of r.data) {
+      if (typeof t?.id !== 'string' || !t.id.trim() || seen.has(t.id)) throw new Error('Missing or duplicate Stripe balance transaction ID');
+      seen.add(t.id);
+      if (t.type === 'payout') continue;
+      if (t.currency !== undefined && !isLedgerCurrency(t.currency)) throw new Error('Stripe fees must be in EUR');
+      if (!Number.isSafeInteger(t.fee) || t.fee < 0 || !Number.isSafeInteger(fees + t.fee)) throw new Error('Invalid Stripe fee amount');
+      fees += t.fee;
+    }
+    if (!r.has_more) break;
+    after = r.data[r.data.length - 1].id;
   }
   if (fees <= 0) return 0;
   const m = settings.mapping;
@@ -354,6 +379,7 @@ export async function bookStripeFees(app: App, locationId: string, payout: any):
     doc_ref: String(payout.id),
     source: 'stripe',
     source_id: String(payout.id),
+    currency: payout.currency,
     source_key: key,
     postings: [{ debit: m.fees, credit: m.transit, amount_cents: fees, tax_code: 'none', text: 'Zahlungsgebühren Stripe' }],
     party_name: 'Stripe',
@@ -363,11 +389,12 @@ export async function bookStripeFees(app: App, locationId: string, payout: any):
 }
 
 /** A refund pays money back to the customer: the receivable opens again by that amount (cancel or credit the invoice afterwards). */
-export function bookStripeRefund(app: App, locationId: string, e: { invoiceId?: string; amount_cents?: number }): { handled: string } {
+export function bookStripeRefund(app: App, locationId: string, e: { invoiceId?: string; amount_cents?: number; currency?: string }): { handled: string } {
   const settings = getSettings(app, locationId);
   if (!settings.enabled || !settings.autopost.stripe || !e.invoiceId) return { handled: 'ignored' };
   const inv = app.db.get<any>('SELECT * FROM invoices WHERE id = ? AND location_id = ?', e.invoiceId, locationId);
-  if (!inv || !entryBySourceKey(app, locationId, `invoice:${inv.id}:issue`)) return { handled: 'ignored' };
+  if (!inv || !isLedgerCurrency(inv.currency) || (e.currency !== undefined && !isLedgerCurrency(e.currency))) return { handled: 'ignored' };
+  if (!entryBySourceKey(app, locationId, `invoice:${inv.id}:issue`)) return { handled: 'ignored' };
   // payment.refunded carries the refunded total so far: book the part not booked yet.
   const booked = app.db.get<{ s: number }>(`SELECT COALESCE(SUM(json_extract(postings, '$[0].amount_cents')), 0) AS s FROM acc_entries WHERE location_id = ? AND source_key LIKE ?`, locationId, `refund:${inv.id}:%`)?.s ?? 0;
   const amount = Number(e.amount_cents ?? 0) - booked;
@@ -380,6 +407,7 @@ export function bookStripeRefund(app: App, locationId: string, e: { invoiceId?: 
     text: `Stripe-Rückzahlung ${inv.number}`,
     doc_ref: inv.number,
     source: 'stripe',
+    currency: inv.currency,
     source_id: inv.id,
     source_key: `refund:${inv.id}:${Number(e.amount_cents)}`,
     postings: [{ debit: m.receivable, credit: m.transit, amount_cents: amount, tax_code: 'none', text: `Rückzahlung ${inv.number}` }],

@@ -6,6 +6,7 @@ import { addDaysYmd } from '../core/time.js';
 import { centsToMoney, id, normalizeEmail, now, sha256, slugify, token } from '../core/util.js';
 import { cleanRef, type AttributionHook, type TouchRow } from '../services/attribution.js';
 import { today } from '../services/bo-common.js';
+import { isInvoiceCurrency } from '../services/invoice-preferences.js';
 import { cleanIban, commissionFor, payoutCsv, refundAdjustment, sepaXml, validIban, type PayoutLine } from '../services/affiliates.js';
 import { getContact, logActivity, upsertContact } from '../services/contacts.js';
 import { deliverEmail, type OutMail } from '../services/messaging.js';
@@ -136,6 +137,7 @@ export const affiliatesModule: Module = {
       );
       `,
     ],
+    ['002-payout-thresholds', `ALTER TABLE affiliate_programs ADD COLUMN payout_thresholds TEXT NOT NULL DEFAULT '{}';`],
   ],
   register(app) {
     const { db, router } = app;
@@ -143,6 +145,12 @@ export const affiliatesModule: Module = {
     app.services.workflowTriggers = [...(app.services.workflowTriggers ?? []), ...AFFILIATE_TRIGGERS];
     const mailer = (loc: LocationRow, mail: OutMail): Promise<{ status: string }> => (app.services.affiliateMailer ?? deliverEmail)(loc, mail);
     const ipHash = (ip: string) => (ip ? sha256(`${app.config.secret}:ip:${ip}`).slice(0, 32) : '');
+    const currencyOf = (value: unknown): string => {
+      if (!isInvoiceCurrency(value)) throw bad('Unsupported affiliate currency');
+      return String(value).trim().toUpperCase();
+    };
+    const thresholdsOf = (p: any): Record<string, number> => JSON.parse(p.payout_thresholds || '{}');
+    const thresholdOf = (p: any, currency: string): number => thresholdsOf(p)[currency] ?? p.payout_threshold_cents;
     const money = (c: number, cur = 'EUR') => centsToMoney(c, cur);
 
     const program = (pid: string, locationId?: string) => db.get(`SELECT * FROM affiliate_programs WHERE id = ?${locationId ? ' AND location_id = ?' : ''}`, pid, ...(locationId ? [locationId] : []));
@@ -271,7 +279,7 @@ export const affiliatesModule: Module = {
       );
     function commissionForInvoice(locationId: string, invoiceId: string, opts: { recurring?: boolean } = {}) {
       const inv = db.get('SELECT * FROM invoices WHERE id = ? AND location_id = ?', invoiceId, locationId);
-      if (!inv?.contact_id || inv.kind !== 'invoice' || inv.status !== 'paid') return;
+      if (!inv?.contact_id || inv.kind !== 'invoice' || inv.status !== 'paid' || !isInvoiceCurrency(inv.currency)) return;
       const ref = db.get('SELECT * FROM affiliate_referrals WHERE location_id = ? AND contact_id = ?', locationId, inv.contact_id);
       if (!ref) return;
       const a = affiliate(ref.affiliate_id);
@@ -283,7 +291,7 @@ export const affiliatesModule: Module = {
       const base = Math.max(0, commissionBase(inv) - creditedNet(locationId, inv.id));
       const amount = commissionFor(p as any, { base_cents: base, recurring });
       if (!amount) return;
-      const c = { id: id(), location_id: locationId, program_id: p.id, affiliate_id: a.id, contact_id: inv.contact_id, invoice_id: inv.id, kind: recurring ? 'recurring' : 'sale', base_cents: base, amount_cents: amount, currency: inv.currency, status: 'pending', note: `Rechnung ${inv.number}${inv.title ? ` – ${inv.title}` : ''}`.slice(0, 300), created_at: now() };
+      const c = { id: id(), location_id: locationId, program_id: p.id, affiliate_id: a.id, contact_id: inv.contact_id, invoice_id: inv.id, kind: recurring ? 'recurring' : 'sale', base_cents: base, amount_cents: amount, currency: currencyOf(inv.currency), status: 'pending', note: `Rechnung ${inv.number}${inv.title ? ` – ${inv.title}` : ''}`.slice(0, 300), created_at: now() };
       if (!db.run(
         `INSERT OR IGNORE INTO affiliate_commissions (id, location_id, program_id, affiliate_id, contact_id, invoice_id, kind, base_cents, amount_cents, original_cents, currency, status, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         c.id, c.location_id, c.program_id, c.affiliate_id, c.contact_id, c.invoice_id, c.kind, c.base_cents, c.amount_cents, c.amount_cents, c.currency, c.status, c.note, c.created_at,
@@ -428,6 +436,16 @@ export const affiliatesModule: Module = {
       if (b.cookie_days !== undefined) out.cookie_days = Math.min(Math.max(Math.round(num(b.cookie_days, 30)), 1), 365);
       if (b.recurring !== undefined) out.recurring = b.recurring ? 1 : 0;
       if (b.payout_threshold_cents !== undefined) out.payout_threshold_cents = Math.max(0, Math.round(num(b.payout_threshold_cents, 0)));
+      if (b.payout_thresholds !== undefined) {
+        if (!b.payout_thresholds || typeof b.payout_thresholds !== 'object' || Array.isArray(b.payout_thresholds)) throw bad('Invalid payout thresholds');
+        const thresholds: Record<string, number> = {};
+        for (const [code, value] of Object.entries(b.payout_thresholds)) {
+          const currency = currencyOf(code);
+          if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw bad('Payout threshold must be nonnegative integer cents');
+          thresholds[currency] = value;
+        }
+        out.payout_thresholds = JSON.stringify(thresholds);
+      }
       if (b.hold_days !== undefined) out.hold_days = Math.min(Math.max(Math.round(num(b.hold_days, 0)), 0), 365);
       if (b.landing_url !== undefined) {
         const u = str(b.landing_url, 'Ziel-Link', { max: 500 });
@@ -440,6 +458,7 @@ export const affiliatesModule: Module = {
     };
     const programOut = (p: any) => ({
       ...p,
+      payout_thresholds: thresholdsOf(p),
       portal_url: portalUrl(p),
       signup_url: `${portalUrl(p)}/join`,
       affiliates: db.get<{ n: number }>('SELECT COUNT(*) AS n FROM affiliates WHERE program_id = ?', p.id)!.n,
@@ -491,7 +510,8 @@ export const affiliatesModule: Module = {
       if (!a) throw bad('Affiliate wählen');
       const amount = Math.round(num(ctx.body?.amount_cents, 0));
       if (!amount) throw bad('Betrag fehlt');
-      const row = { id: id(), location_id: ctx.locationId, program_id: a.program_id, affiliate_id: a.id, kind: 'manual', base_cents: 0, amount_cents: amount, currency: 'EUR', status: 'approved', note: str(ctx.body?.note, 'Notiz', { max: 300 }) || 'Manuelle Buchung', created_at: now(), approved_at: now() };
+      const currency = currencyOf(ctx.body?.currency === undefined ? 'EUR' : ctx.body.currency);
+      const row = { id: id(), location_id: ctx.locationId, program_id: a.program_id, affiliate_id: a.id, kind: 'manual', base_cents: 0, amount_cents: amount, currency, status: 'approved', note: str(ctx.body?.note, 'Notiz', { max: 300 }) || 'Manuelle Buchung', created_at: now(), approved_at: now() };
       db.insert('affiliate_commissions', row);
       return row;
     });
@@ -511,6 +531,15 @@ export const affiliatesModule: Module = {
     });
 
     // --- admin API: payouts ----------------------------------------------------------------------------
+    // Older payout files may have combined currencies. Stop exports and payment confirmation;
+    // deleting an open payout releases its unchanged commissions for a corrected generation.
+    const validatePayout = (o: any) => {
+      const currency = currencyOf(o.currency);
+      const rows = db.all('SELECT currency, amount_cents, affiliate_id, location_id FROM affiliate_commissions WHERE payout_id = ?', o.id);
+      if (!rows.length || rows.some((c) => currencyOf(c.currency) !== currency || c.affiliate_id !== o.affiliate_id || c.location_id !== o.location_id) || rows.reduce((sum, c) => sum + c.amount_cents, 0) !== o.amount_cents)
+        throw bad('Payout currencies or amounts do not match. Regenerate open payouts; reconcile paid payouts separately.');
+      return o;
+    };
     const payoutLines = (locationId: string, ids: string[]): PayoutLine[] =>
       db
         .all(
@@ -519,6 +548,7 @@ export const affiliatesModule: Module = {
           locationId,
           ...ids,
         )
+        .map(validatePayout)
         .map((o) => ({ id: o.id, name: o.name || o.email, email: o.email, iban: o.iban, bic: o.bic, paypal: o.paypal_email, method: o.method, amount_cents: o.amount_cents, currency: o.currency, reference: o.reference }));
     const idsOf = (ctx: Ctx) => String(ctx.query.get('ids') ?? '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 500);
 
@@ -529,24 +559,32 @@ export const affiliatesModule: Module = {
         ctx.locationId,
       ),
     );
-    /** Bundles each affiliate's approved, unpaid commissions into a payout once they reach the program's threshold. */
+    /** Bundles approved, unpaid commissions per affiliate and currency after that currency's threshold is reached. */
     router.post('/api/affiliates/payouts', 'location', (ctx) => {
       const created: any[] = [];
-      const skipped: { affiliate: string; balance_cents: number; threshold_cents: number }[] = [];
+      const skipped: { affiliate: string; currency?: string; balance_cents: number; threshold_cents: number }[] = [];
       const month = today(app, ctx.locationId).slice(0, 7);
       db.tx(() => {
-        for (const a of db.all(`SELECT a.*, p.payout_threshold_cents, p.name AS program_name FROM affiliates a JOIN affiliate_programs p ON p.id = a.program_id WHERE a.location_id = ? AND a.status != 'blocked'${ctx.body?.program_id ? ' AND a.program_id = ?' : ''}`, ctx.locationId, ...(ctx.body?.program_id ? [String(ctx.body.program_id)] : []))) {
-          const rows = db.all(`SELECT id, amount_cents FROM affiliate_commissions WHERE affiliate_id = ? AND status = 'approved' AND payout_id IS NULL`, a.id);
-          const sum = rows.reduce((n, r) => n + r.amount_cents, 0);
-          if (!rows.length) continue;
-          if (sum <= 0 || sum < a.payout_threshold_cents) {
-            skipped.push({ affiliate: a.name || a.email, balance_cents: sum, threshold_cents: a.payout_threshold_cents });
-            continue;
+        for (const a of db.all(`SELECT a.*, p.payout_threshold_cents, p.payout_thresholds, p.name AS program_name FROM affiliates a JOIN affiliate_programs p ON p.id = a.program_id WHERE a.location_id = ? AND a.status != 'blocked'${ctx.body?.program_id ? ' AND a.program_id = ?' : ''}`, ctx.locationId, ...(ctx.body?.program_id ? [String(ctx.body.program_id)] : []))) {
+          const rows = db.all(`SELECT id, amount_cents, currency FROM affiliate_commissions WHERE affiliate_id = ? AND status = 'approved' AND payout_id IS NULL`, a.id);
+          const groups = new Map<string, typeof rows>();
+          for (const row of rows) {
+            const currency = currencyOf(row.currency);
+            if (!groups.has(currency)) groups.set(currency, []);
+            groups.get(currency)!.push(row);
           }
-          const o = { id: id(), location_id: ctx.locationId, affiliate_id: a.id, amount_cents: sum, currency: 'EUR', method: a.payout_method, reference: `Provision ${a.program_name} ${month} ${a.code}`.slice(0, 140), status: 'open', created_at: now() };
-          db.insert('affiliate_payouts', o);
-          for (const r of rows) db.run('UPDATE affiliate_commissions SET payout_id = ? WHERE id = ?', o.id, r.id);
-          created.push({ ...o, affiliate_name: a.name, email: a.email });
+          for (const [currency, commissions] of groups) {
+            const sum = commissions.reduce((n, r) => n + r.amount_cents, 0);
+            const threshold = thresholdOf(a, currency);
+            if (sum <= 0 || sum < threshold) {
+              skipped.push({ affiliate: a.name || a.email, ...(currency !== 'EUR' || groups.size > 1 ? { currency } : {}), balance_cents: sum, threshold_cents: threshold });
+              continue;
+            }
+            const o = { id: id(), location_id: ctx.locationId, affiliate_id: a.id, amount_cents: sum, currency, method: a.payout_method === 'sepa' && currency !== 'EUR' ? 'manual' : a.payout_method, reference: `Provision ${a.program_name} ${month} ${a.code}`.slice(0, 140), status: 'open', created_at: now() };
+            db.insert('affiliate_payouts', o);
+            for (const r of commissions) db.run('UPDATE affiliate_commissions SET payout_id = ? WHERE id = ?', o.id, r.id);
+            created.push({ ...o, affiliate_name: a.name, email: a.email });
+          }
         }
       });
       return { created, skipped };
@@ -554,6 +592,7 @@ export const affiliatesModule: Module = {
     router.post('/api/affiliates/payouts/:id/paid', 'location', (ctx) => {
       const o = db.get('SELECT * FROM affiliate_payouts WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
       if (!o) throw notFound();
+      validatePayout(o);
       if (o.status === 'paid') return o;
       db.tx(() => {
         db.run(`UPDATE affiliate_payouts SET status = 'paid', paid_at = ? WHERE id = ?`, now(), o.id);
@@ -581,6 +620,7 @@ export const affiliatesModule: Module = {
       const inv = loc.settings.invoices ?? {};
       if (!inv.iban || !validIban(inv.iban)) throw bad('Für die SEPA-Datei fehlt deine IBAN (Einstellungen → Rechnungen)');
       const lines = payoutLines(ctx.locationId, idsOf(ctx)).filter((l) => l.method !== 'paypal');
+      if (lines.some((l) => currencyOf(l.currency) !== 'EUR')) throw bad('SEPA payouts require EUR. Select only EUR payouts.');
       if (!lines.some((l) => validIban(l.iban))) throw bad('Keine Auszahlung mit gültiger IBAN');
       // Execution date = the next calendar day in the sub-account's zone (a UTC "tomorrow" is today between 00:00 and 02:00 in Berlin).
       const tomorrow = addDaysYmd(today(app, ctx.locationId), 1);
@@ -745,11 +785,17 @@ ${opts.error ? `<p class="err">${escapeHtml(opts.error)}</p>` : ''}<p><button cl
 ${p.public_signup ? `<p class="muted small">${lang(p, 'Noch kein Partner?', 'Not an affiliate yet?')} <a href="${base(p)}/join">${lang(p, 'Jetzt anmelden', 'Sign up')}</a></p>` : ''}</div></div>`,
       });
 
+    const portalThresholds = (p: any) => {
+      const overrides = thresholdsOf(p);
+      const configured = Object.entries(overrides).filter(([code]) => code !== 'EUR').map(([currency, amount]) => portalMoney(p, amount, currency)).join(' / ');
+      const fallback = `${(p.payout_threshold_cents / 100).toFixed(2)} ${lang(p, 'in Verkaufswährung (Standard)', 'in sale currency (default)')}`;
+      return `${portalMoney(p, thresholdOf(p, 'EUR'), 'EUR')}${configured ? ` / ${configured}` : ''} · ${fallback}`;
+    };
     const terms = (p: any) => {
       const en = locationEnglish(app, p.location_id);
       const value = p.commission_type === 'fixed' ? (en ? `${(p.commission_value / 100).toFixed(2)} in sale currency` : portalMoney(p, p.commission_value, 'EUR')) : `${en ? String(p.commission_value) : String(p.commission_value).replace('.', ',')} %`;
-      if (en) return `${value} commission${p.commission_type === 'percent' ? ' on net sales' : ' per sale'}${p.recurring ? ', including subscription renewals' : ''} · ${p.cookie_days}-day cookie · ${p.attribution === 'first' ? 'first' : 'last'} click counts · payout threshold ${portalMoney(p, p.payout_threshold_cents, 'EUR')}`;
-      return `${value} Provision${p.commission_type === 'percent' ? ' vom Nettoumsatz' : ' je Verkauf'}${p.recurring ? ', auch auf Abo-Verlängerungen' : ''} · ${p.cookie_days} Tage Cookie-Laufzeit · ${p.attribution === 'first' ? 'erster' : 'letzter'} Klick zählt · Auszahlung ab ${portalMoney(p, p.payout_threshold_cents)}`;
+      if (en) return `${value} commission${p.commission_type === 'percent' ? ' on net sales' : ' per sale'}${p.recurring ? ', including subscription renewals' : ''} · ${p.cookie_days}-day cookie · ${p.attribution === 'first' ? 'first' : 'last'} click counts · payout threshold ${portalThresholds(p)}`;
+      return `${value} Provision${p.commission_type === 'percent' ? ' vom Nettoumsatz' : ' je Verkauf'}${p.recurring ? ', auch auf Abo-Verlängerungen' : ''} · ${p.cookie_days} Tage Cookie-Laufzeit · ${p.attribution === 'first' ? 'erster' : 'letzter'} Klick zählt · Auszahlung ab ${portalThresholds(p)}`;
     };
 
     const dashboard = (p: any, a: any, notice = '') => {
@@ -773,9 +819,9 @@ ${a.status === 'pending' ? `<div class="panel"><strong>${en ? 'Your application 
 <p class="muted small" style="margin-bottom:0">${en ? 'You can also add' : 'Du kannst'} <code>?ref=${escapeHtml(a.code)}</code> ${en ? 'to another page on our site. Your code:' : 'auch an jede andere Seite von uns hängen. Dein Code:'} <strong>${escapeHtml(a.code)}</strong></p></div>
 <div class="tiles">${tile(en ? 'Clicks' : 'Klicks', String(s.clicks))}${tile(en ? 'Leads' : 'Leads', String(s.leads))}${tile(en ? 'Sales' : 'Verkäufe', String(s.sales))}${tile(en ? 'Pending commission' : 'Provision offen', stat('pending_cents'))}${tile(en ? 'Approved' : 'Freigegeben', stat('approved_cents'))}${tile(en ? 'Paid' : 'Ausgezahlt', stat('paid_cents'))}</div>
 <div class="grid2"><div class="panel scroll"><h2>${lang(p, 'Provisionen', 'Commissions')}</h2>${comms.length ? `<table><thead><tr><th>${lang(p, 'Datum', 'Date')}</th><th>${lang(p, 'Art', 'Type')}</th><th>${lang(p, 'Betrag', 'Amount')}</th><th>Status</th></tr></thead><tbody>${comms.map((c) => `<tr><td>${new Date(c.created_at).toLocaleDateString(en ? 'en-US' : 'de-DE')}</td><td>${kind(c.kind)}</td><td>${portalMoney(p, c.amount_cents, c.currency)}</td><td>${pill(c.status)}</td></tr>`).join('')}</tbody></table>` : `<p class="muted">${en ? 'No commissions yet.' : 'Noch keine Provisionen.'}</p>`}</div>
-<div class="panel scroll"><h2>${lang(p, 'Auszahlungen', 'Payouts')}</h2>${payouts.length ? `<table><thead><tr><th>${lang(p, 'Datum', 'Date')}</th><th>${lang(p, 'Betrag', 'Amount')}</th><th>Status</th></tr></thead><tbody>${payouts.map((o) => `<tr><td>${new Date(o.paid_at || o.created_at).toLocaleDateString(en ? 'en-US' : 'de-DE')}</td><td>${portalMoney(p, o.amount_cents, o.currency)}</td><td>${pill(o.status)}</td></tr>`).join('')}</tbody></table>` : `<p class="muted">${en ? 'No payouts yet. The payout threshold is' : 'Noch keine Auszahlung. Ausgezahlt wird ab'} ${portalMoney(p, p.payout_threshold_cents, 'EUR')}${en ? '.' : ' freigegebener Provision.'}</p>`}</div></div>
+<div class="panel scroll"><h2>${lang(p, 'Auszahlungen', 'Payouts')}</h2>${payouts.length ? `<table><thead><tr><th>${lang(p, 'Datum', 'Date')}</th><th>${lang(p, 'Betrag', 'Amount')}</th><th>Status</th></tr></thead><tbody>${payouts.map((o) => `<tr><td>${new Date(o.paid_at || o.created_at).toLocaleDateString(en ? 'en-US' : 'de-DE')}</td><td>${portalMoney(p, o.amount_cents, o.currency)}${o.method === 'manual' || (o.method === 'sepa' && o.currency !== 'EUR') ? ` <span class="muted small">(${lang(p, 'manuell', 'manual')})</span>` : ''}</td><td>${pill(o.status)}</td></tr>`).join('')}</tbody></table>` : `<p class="muted">${en ? 'No payouts yet. The payout threshold is' : 'Noch keine Auszahlung. Ausgezahlt wird ab'} ${portalThresholds(p)}${en ? '.' : ' freigegebener Provision.'}</p>`}</div></div>
 <div class="panel"><h2>${lang(p, 'Auszahlungsdaten', 'Payout details')}</h2><form method="post" action="${base(p)}/settings">
-<label>${lang(p, 'Auszahlung per', 'Payout method')}</label><select name="payout_method"><option value="sepa"${a.payout_method !== 'paypal' ? ' selected' : ''}>${lang(p, 'Überweisung (SEPA)', 'Bank transfer (SEPA)')}</option><option value="paypal"${a.payout_method === 'paypal' ? ' selected' : ''}>PayPal</option></select>
+<label>${lang(p, 'Auszahlung per', 'Payout method')}</label><select name="payout_method"><option value="sepa"${a.payout_method !== 'paypal' ? ' selected' : ''}>${lang(p, 'Überweisung (SEPA, EUR)', 'Bank transfer (SEPA, EUR)')}</option><option value="paypal"${a.payout_method === 'paypal' ? ' selected' : ''}>PayPal</option></select>
 <div class="grid2"><div><label for="iban">IBAN</label><input id="iban" name="iban" value="${escapeHtml(a.iban)}" autocomplete="off"></div><div><label for="bic">BIC (optional)</label><input id="bic" name="bic" value="${escapeHtml(a.bic)}"></div></div>
 <label for="paypal">${lang(p, 'PayPal-E-Mail', 'PayPal email')}</label><input id="paypal" name="paypal_email" type="email" value="${escapeHtml(a.paypal_email)}">
 <p><button class="btn">${lang(p, 'Speichern', 'Save')}</button></p></form></div>`,

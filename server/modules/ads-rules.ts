@@ -1,3 +1,4 @@
+import { isInvoiceCurrency } from '../services/invoice-preferences.js';
 import { locationEnglish } from '../services/location-money.js';
 import type { Module } from '../core/app.js';
 import { bad, notFound } from '../core/http.js';
@@ -96,16 +97,20 @@ export const adsRulesModule: Module = {
       const active = db.all<{ platform: Platform; campaign_id: string; name: string }>(`SELECT platform, campaign_id, name FROM ads_remote WHERE location_id = ? AND status = 'active'`, locationId);
       const reports = new Map<number, any[]>();
       const rowsFor = (days: number) => {
-        if (!reports.has(days)) reports.set(days, app.services.adsReport?.(locationId, dayAgo(locationId, days - 1), dayAgo(locationId, 0), 'last')?.rows ?? []);
+        if (!reports.has(days)) reports.set(days, app.services.adsReport?.(locationId, dayAgo(locationId, days - 1), dayAgo(locationId, 0), 'last', true)?.rows ?? []);
         return reports.get(days)!;
       };
       let checked = 0;
       for (const rule of rules) {
+        const monetary = rule.metric === 'spend' || rule.metric === 'cpl' || rule.metric === 'cpc' || rule.min_spend_cents > 0;
+        const expected = monetary ? ruleCurrency(rule)?.trim().toUpperCase() : null;
         for (const c of active) {
           if (!applies(locationId, rule, c.platform, c.campaign_id)) continue;
           const row = rowsFor(rule.window_days).find((r) => r.platform === c.platform && String(r.campaign_id) === c.campaign_id);
           if (!row) continue;
           checked++;
+          // Never use the report's zero for mixed spend or its display fallback for an unknown currency.
+          if (monetary && (!isInvoiceCurrency(expected) || row.currency_unknown || row.currency_mixed !== false || row.currency !== expected)) continue;
           const res = evaluate(rule, row);
           if (!res.hit) continue;
           const recent = db.get('SELECT 1 FROM ads_rule_log WHERE rule_id = ? AND platform = ? AND campaign_id = ? AND created_at > ?', rule.id, c.platform, c.campaign_id, new Date(Date.now() - COOLDOWN_MS).toISOString());
