@@ -1,5 +1,13 @@
 # AI handoff
 
+## 2026-12-14 21:39 EST · Codex · Phase 3 hosted CI
+
+With maintainer approval, Codex restored workflows on the fork's Actions page. The repository API accepted `enabled=true`, but GitHub still rejected dispatch until the fork control showed “Actions Enabled.” The default token stayed read-only. No OptiPlex or upstream changes were made.
+
+Ran `gh workflow run ci.yml --repo hottweelz/GoHyperLevel --ref main`. [Run 12](https://github.com/hottweelz/GoHyperLevel/actions/runs/49447216813) passed all nine jobs at `587b961`. The focused checks passed 393 tests with one skip. All four CLA policy tests and eight dependency checks passed. CI did not collect signatures or trigger a live CLA event.
+
+Downloaded all four reports with `gh run download` and matched them against the Git file list and upstream `565b193`. All 463 files were present. The suite had 6,322 passes, zero failures and the same eight skips. This closes the hosted CI check below. Only `CHANGELOG_AI.md` changed. MEMORY.md update: not needed.
+
 2026-12-14 - Codex - trivial: Identified the fork workflow pause on the GitHub Actions page. Updated the next step for Phase 3 in CHANGELOG_AI.md.
 
 ## 2026-12-14 21:08 EST · Codex · Phase 3 customer information protection
