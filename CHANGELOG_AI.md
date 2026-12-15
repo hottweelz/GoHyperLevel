@@ -1,5 +1,40 @@
 # AI handoff
 
+## 2026-12-14 21:08 EST · Codex · Phase 3 customer information protection
+
+Merged `codex/phase-3-customer-protection` at `e54fc8d` after verifying both prerequisite merges and the healthy Phase 2 image on the OptiPlex. Codex owned the service worker, regression comparison, integration, Git and rollout. Luna traced the browser session paths. Terra 6.1 checked dependency compatibility across both builds. Sol 6.1 reviewed the privileged CLA code and independently checked concurrent service worker requests.
+
+### Changes and verification
+
+- Finding 8, `e4d3cb6`. The old worker stored CRM JSON despite `no-store`. It keyed entries by URL and location and retained them after 403. Updated `web/public/sw.js` and `server/modules/{core,language}.ts`. The worker removes previous API caches, bypasses the HTTP cache and keeps only validated public language codes in memory. Updated the web app guides in English, German and Spanish and both iOS guides.
+- Ran the revised `tests/service-worker.test.ts`, `tests/service-worker-ios.test.ts` and `tests/i18n.test.ts` against an archive of fork main `9b62cb3`. The old worker returned cached contacts after a 403 and let a second session use the previous copy. Two additional checks exposed a missing HTTP cache bypass and a delayed response after a newer no-store instruction. The final suites passed 41/41, 13/13 and 12/12. Chrome removed a seeded old cache, kept public language codes available offline, handled a second login in the same tab and returned 200, 403 and then offline 503 for a fictional contact list. Cache Storage held no API entries.
+- Finding 22, `982204d` and `482c702`. Updated `.github/workflows/{cla,ci}.yml`, `package.json`, both npm lockfiles, `NOTICE` and `docs/security.md`. Pinned CLA Assistant v2.6.1 to `ca4a40a7d1004f18d9960b404b97e5f30a505a08`. Removed status writes. Only the CLA job has write access to actions, contents and pull requests. Avoided dependency overrides. Removed the obsolete minimum worker option.
+- `tests/cla-workflow.test.ts` had two failing checks on main. All four passed on the branch. `tests/dependency-advisories.test.ts` went from eight failures to eight passes. Both workflows passed actionlint 1.7.12. The reviewed action bundle passed three isolated checks with simulated GitHub APIs for signature storage, reruns and closed PRs. No live signatures or PR events were sent.
+- Ran clean installs and `npm audit --package-lock-only --ignore-scripts --json` in both roots. The app dropped from 12 package and advisory pairs to zero, including the runtime `ip-address` dependency. Docs dropped from five to three. Combined counts changed from 17 pairs, eight packages and 16 advisory IDs to three pairs, one package and three IDs. The fresh npm feed classified three IDs on two development packages as critical before the update and zero after it. The root production scan was clean.
+- The local CI command passed 393 tests with one skip in 34 files. App build, typecheck, translations, licenses, export checks, whitespace checks and documentation checks passed. The docs build produced 245 pages. Hosted CI did not start. GitHub reported an active workflow and enabled Actions settings, but both dispatch methods returned HTTP 422 because Actions was disabled. No repository settings changed.
+- Four Vitest shards ran all 463 files on Node 22.23.4. The first pass had 6,312 passes, 10 failures and eight skips. The new failure identified the old `ip-address` version in `NOTICE`. After the correction, all 11 tests in `tests/oss.test.ts` passed. The final comparison had 6,313 passes, nine failures and eight skips. Every remaining failure matched the upstream `565b193` results. No new skips. Checked changed test names and the Vitest 5 formatting of the two Berlin times without changing the baseline.
+
+### Sandbox and recovery
+
+- Built `gohyperlevel-local:e54fc8d` for linux/amd64 on Node 22.24.0. Image ID `sha256:622ef51df491566232f8bab4e8facde1c0dd383f90a9054b2fdf05d71acf6d04`. Verified the merge archive, OCI revision and UID 1000 access. The isolated rehearsal and the restarted service returned the expected worker SHA-256 and public language response.
+- Retained `gohyperlevel-local:rollback-12f3843` and the private configuration and stopped-volume archive under `~/gohyperlevel-rollback/pre-e54fc8d`. All six extracted files matched. Verified integrity, foreign keys, the issued invoice and both audit rows. Matched the previous 311 migrations, account data, CRM records, ledger, app secret and environment. Kept the existing backup encryption keys.
+- The new service stopped in 382 ms with exit 0 and passed an explicit start. Strict health returned HTTP 200. Demo mode and bookkeeping stayed off. Zero automatic restarts. All 13 other running containers, including the six Rakazo services, kept their IDs, start times and restart counts.
+
+### Lessons learned
+
+- **Mistake** — A successful JSON response was treated as permission to keep it offline. The first dependency change also left an old package version in `NOTICE`.
+- **Root cause** — Cache Storage had no sensitivity rule, access boundary or expiry. The package list is generated separately from npm.
+- **Future trigger** — A change affects offline reads, authenticated sessions, permissions, a package lock or a privileged workflow.
+- **Required behavior change** — Allow only known public fields. Invalidate pending reads on access changes. Check the pinned code and refresh the distributed package list.
+- **Verification step** — Revoke access in a real browser and disconnect it. Compare both lockfiles against current advisories. Run the workflow tests and check all distributed licenses.
+- **Durable memory update** — Updated `MEMORY.md` with offline, CLA and dependency checks. Followed the local `AGENTS.md` and STE documentation guidance. Preserved the local untracked instruction file.
+
+### Known issues and next steps
+
+- Check why GitHub rejected hosted runs before relying on hosted CI. The fork has no `cla-signatures` branch. Provision a writable storage branch before accepting live signatures. The one-branch scope excluded creating that branch.
+- The three remaining moderate advisories affect `css-what@7.0.0` in the docs toolchain. Astro 7.5.1 uses SVGO 4.1.0, which requires version 7 directly and through css-select 6.0.0. Both paths must accept 8.1.0 or later before an ordinary update can resolve them. See [Supply chain](docs/security.md#supply-chain).
+- Open each existing installation online so the new worker can clear old caches. There was no GHL import. Financial automation, backup and restore code, Android, the German demo path and upstream PR #47 stayed unchanged.
+
 ## 2026-12-14 19:40 EST · Codex · Phase 2 financial accuracy
 
 Merged `codex/phase-2-financial-accuracy` into fork main at `12f3843` after verifying Phase 1 at `0e58511` on the OptiPlex. Codex owned accounting, Stripe, integration, verification, Git and deployment. Luna traced posting paths. Terra 6.1 checked the ad report and rule runner together. Sol 6.1 handled payout integrity and a separate review of the paths that can post money or approve transfers.

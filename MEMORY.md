@@ -18,6 +18,13 @@
 - Use `en-US` for English UI formats. Read the resolved currency from the selected location in `/api/me`. An explicit document, transaction or plan currency takes priority. Group amounts by currency and never relabel stored amounts. Session requests to agency admin routes must use the selected location header for defaults.
 - Translate built-in labels before substituting user values. Apply English starter copy when creating or previewing a design. Preserve edited text, template identifiers, German defaults, values and dates. Run `tests/us-localization.test.ts` and `tests/dashboard-currency-display.test.ts` for currency and language changes.
 
+## Customer information protection
+
+- Keep API responses out of persistent service worker storage. Only `GET /api/language` without query parameters can supply an offline API response. Require the exact cache policy and check the public language codes. Use a single in-memory copy for up to five minutes. Match the browser client, session and permissions marker, location and language headers.
+- An authentication change, logout, HTTP 401 or HTTP 403 invalidates the copy. A late response must never restore it. A service worker upgrade must remove all legacy `pghl-api-*` caches. Existing installations need to load the updated worker online. Test offline behavior with a permission change and a second user in the same browser.
+- For the CLA job, review both the source and the distributed entry point at the pinned SHA. Keep the workflow permissions empty and restrict the job to the permissions required for PR discussions, signature storage and reruns. Never check out PR code in the privileged job. Check for a writable `cla-signatures` branch before collecting signatures.
+- Run the advisory check on the app and docs lockfiles separately. Count distinct package and advisory ID pairs from direct advisory objects. Check transitive version ranges before changing parents. See [Supply chain](docs/security.md#supply-chain). Refresh `NOTICE` with `node scripts/check-licenses.mjs --notice` when a distributed package changes. Vitest 5 supports `--maxWorkers` and rejects `--minWorkers`.
+
 ## Financial accuracy
 
 - Keep bookkeeping off on the USD sandbox. The ledger and DATEV use EUR. Never convert a value by changing its currency label. Check the source currency before issue, payment, refund or reversal. Only EUR bank lines can pay a receipt, settle an invoice or create a manual booking.
