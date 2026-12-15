@@ -206,6 +206,7 @@ data class Stage(
     val name: String = "",
     val count: Int = 0,
     @SerialName("value_cents") val valueCents: Long = 0,
+    val currency: String? = null,
 )
 
 @Serializable
@@ -231,6 +232,7 @@ data class Deal(
     @SerialName("location_id") @Serializable(LenientStringSerializer::class) val locationId: String = "",
     @SerialName("location_name") val locationName: String = "",
     @SerialName("updated_at") val updatedAt: String? = null,
+    val currency: String = "EUR",
 )
 
 @Serializable

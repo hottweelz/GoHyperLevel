@@ -32,6 +32,8 @@ import androidx.glance.text.Text
 import org.gohigh.android.AppGraph
 import org.gohigh.android.R
 import org.gohigh.android.api.Deal
+import org.gohigh.android.util.shortAmount
+import org.gohigh.android.util.totalCurrency
 import org.gohigh.android.api.DealsResponse
 import org.gohigh.android.api.DemoData
 import org.gohigh.android.api.Pipeline
@@ -77,11 +79,16 @@ class PipelineWidget : GoHighWidget<Loaded<DealsResponse>>(WidgetKind.PIPELINE) 
 
     override fun demo(env: WidgetEnv, d: DemoData) = Loaded.demo(d.deals(), env.now - 6 * 60_000)
 
-    /** The pipeline with the most open value (the one worth watching). */
-    private fun main(d: DealsResponse): Pipeline? = d.pipelines.maxByOrNull { p -> p.stages.sumOf { it.valueCents } * 1000 + p.stages.sumOf { it.count } }
+    /** Compare values only when every pipeline uses the same known currency. */
+    private fun main(d: DealsResponse): Pipeline? {
+        val currencies = d.pipelines.map { it.totalCurrency() }
+        val comparable = currencies.isNotEmpty() && currencies.all { it != null } && currencies.distinct().size == 1
+        return if (comparable) d.pipelines.maxWithOrNull(compareBy<Pipeline> { p -> p.stages.sumOf { if (it.count > 0) it.valueCents else 0L } }.thenBy { p -> p.stages.sumOf { it.count } })
+        else d.pipelines.maxByOrNull { p -> p.stages.sumOf { it.count } }
+    }
 
     private sealed interface Entry {
-        data class StageRow(val stage: Stage, val max: Long) : Entry
+        data class StageRow(val stage: Stage, val max: Long, val useValues: Boolean) : Entry
         data object DealsLabel : Entry
         data class DealRow(val deal: Deal) : Entry
     }
@@ -98,7 +105,7 @@ class PipelineWidget : GoHighWidget<Loaded<DealsResponse>>(WidgetKind.PIPELINE) 
                 env = env,
                 fetchedAt = state.fetchedAt,
                 open = actionStartActivity(Launch.web(ctx, DeepLinks.opportunities(env.base, env.loc))),
-                extra = p?.let { { Chip(Fmt.moneyShort(it.stages.sumOf { s -> s.valueCents })); HSpace(2.dp) } },
+                extra = p?.let { pipeline -> pipeline.totalCurrency()?.let { currency -> { Chip(Fmt.moneyShort(pipeline.stages.sumOf { if (it.count > 0) it.valueCents else 0L }, currency)); HSpace(2.dp) } } },
             )
             Gate(env, state) { d ->
                 val pipeline = main(d)
@@ -107,8 +114,9 @@ class PipelineWidget : GoHighWidget<Loaded<DealsResponse>>(WidgetKind.PIPELINE) 
                 } else if (size.height < 180.dp) {
                     StageTiles(pipeline)
                 } else {
-                    val maxValue = pipeline.stages.maxOfOrNull { it.valueCents }?.coerceAtLeast(1) ?: 1
-                    val entries = pipeline.stages.take(6).map { Entry.StageRow(it, maxValue) } +
+                    val useValues = pipeline.totalCurrency() != null
+                    val maxValue = pipeline.stages.maxOfOrNull { if (useValues) it.valueCents else it.count.toLong() }?.coerceAtLeast(1) ?: 1
+                    val entries = pipeline.stages.take(6).map { Entry.StageRow(it, maxValue, useValues) } +
                         (if (d.top.isNotEmpty()) listOf(Entry.DealsLabel) + d.top.take(8).map { Entry.DealRow(it) } else emptyList())
                     LazyColumn(modifier = GlanceModifier.fillMaxSize().padding(bottom = 6.dp)) {
                         items(entries, itemId = { e ->
@@ -119,7 +127,7 @@ class PipelineWidget : GoHighWidget<Loaded<DealsResponse>>(WidgetKind.PIPELINE) 
                             }
                         }) { e ->
                             when (e) {
-                                is Entry.StageRow -> StageBar(e.stage, e.max, size.width)
+                                is Entry.StageRow -> StageBar(e.stage, e.max, size.width, e.useValues)
                                 Entry.DealsLabel -> Text("TOP-DEALS", style = style(WC.header, 10.sp, bold = true), modifier = GlanceModifier.padding(start = 14.dp, top = 8.dp, bottom = 2.dp))
                                 is Entry.DealRow -> DealRow(e.deal, env)
                             }
@@ -133,7 +141,8 @@ class PipelineWidget : GoHighWidget<Loaded<DealsResponse>>(WidgetKind.PIPELINE) 
     @Composable
     private fun StageTiles(p: Pipeline) {
         val stages = p.stages.take(5)
-        val max = stages.maxOfOrNull { it.valueCents }?.coerceAtLeast(1) ?: 1
+        val useValues = p.totalCurrency() != null
+        val max = stages.maxOfOrNull { if (useValues) it.valueCents else it.count.toLong() }?.coerceAtLeast(1) ?: 1
         Row(modifier = GlanceModifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 8.dp)) {
             stages.forEachIndexed { i, s ->
                 if (i > 0) HSpace(6.dp)
@@ -143,10 +152,10 @@ class PipelineWidget : GoHighWidget<Loaded<DealsResponse>>(WidgetKind.PIPELINE) 
                     Text(s.name, style = style(WC.muted, 10.sp, medium = true), maxLines = 1)
                     Spacer(GlanceModifier.defaultWeight())
                     Text("${s.count}", style = style(WC.text, 20.sp, bold = true), maxLines = 1)
-                    Text(Fmt.moneyShort(s.valueCents), style = style(WC.accent, WT.small, medium = true), maxLines = 1)
+                    Text(s.shortAmount() ?: "Wert nicht verfügbar", style = style(WC.accent, WT.small, medium = true), maxLines = 1)
                     VSpace(4.dp)
                     val d = LocalContext.current.resources.displayMetrics.density
-                    val bar = Charts.bar(s.valueCents.toFloat() / max, (60 * d).toInt(), (4 * d).toInt(), 0xFF2563EB.toInt(), 0xFF0EA5E9.toInt(), 0x332563EB)
+                    val bar = Charts.bar((if (useValues) s.valueCents else s.count.toLong()).toFloat() / max, (60 * d).toInt(), (4 * d).toInt(), 0xFF2563EB.toInt(), 0xFF0EA5E9.toInt(), 0x332563EB)
                     Image(ImageProvider(bar), contentDescription = null, modifier = GlanceModifier.fillMaxWidth().height(4.dp), contentScale = ContentScale.FillBounds)
                 }
             }
@@ -154,14 +163,14 @@ class PipelineWidget : GoHighWidget<Loaded<DealsResponse>>(WidgetKind.PIPELINE) 
     }
 
     @Composable
-    private fun StageBar(s: Stage, max: Long, width: Dp) {
+    private fun StageBar(s: Stage, max: Long, width: Dp, useValues: Boolean) {
         val d = LocalContext.current.resources.displayMetrics.density
         val barW = (width.value - 28) * d
-        val bmp = Charts.bar(s.valueCents.toFloat() / max, barW.toInt(), (6 * d).toInt(), 0xFF2563EB.toInt(), 0xFF0EA5E9.toInt(), 0x332563EB)
+        val bmp = Charts.bar((if (useValues) s.valueCents else s.count.toLong()).toFloat() / max, barW.toInt(), (6 * d).toInt(), 0xFF2563EB.toInt(), 0xFF0EA5E9.toInt(), 0x332563EB)
         Column(modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)) {
             Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(s.name, style = style(WC.text, WT.small, medium = true), maxLines = 1, modifier = GlanceModifier.defaultWeight())
-                Text("${s.count} · ${Fmt.moneyShort(s.valueCents)}", style = style(WC.muted, WT.small), maxLines = 1)
+                Text("${s.count} · ${s.shortAmount() ?: "Wert nicht verfügbar"}", style = style(WC.muted, WT.small), maxLines = 1)
             }
             VSpace(3.dp)
             Image(ImageProvider(bmp), contentDescription = null, modifier = GlanceModifier.fillMaxWidth().height(6.dp), contentScale = ContentScale.FillBounds)
@@ -181,7 +190,7 @@ class PipelineWidget : GoHighWidget<Loaded<DealsResponse>>(WidgetKind.PIPELINE) 
                 Text(sub.joinToString(" · "), style = style(WC.muted, WT.small), maxLines = 1)
             }
             HSpace(8.dp)
-            Text(Fmt.moneyShort(deal.valueCents), style = style(WC.text, WT.body, bold = true), maxLines = 1)
+            Text(deal.shortAmount(), style = style(WC.text, WT.body, bold = true), maxLines = 1)
             Icon(R.drawable.ic_chevron_right, WC.muted, 18.dp)
         }
     }

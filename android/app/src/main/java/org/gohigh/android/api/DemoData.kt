@@ -105,10 +105,10 @@ class DemoData(private val nowMs: Long = System.currentTimeMillis(), private val
             Pipeline(
                 "p1", "Vertrieb", loc(0).id, loc(0).name,
                 listOf(
-                    Stage("s1", "Neu", 9, 1_240_000),
-                    Stage("s2", "Kontaktiert", 6, 980_000),
-                    Stage("s3", "Angebot", 5, 1_630_000),
-                    Stage("s4", "Verhandlung", 3, 1_020_000),
+                    Stage("s1", "Neu", 9, 1_240_000, currency = "EUR"),
+                    Stage("s2", "Kontaktiert", 6, 980_000, currency = "EUR"),
+                    Stage("s3", "Angebot", 5, 1_630_000, currency = "EUR"),
+                    Stage("s4", "Verhandlung", 3, 1_020_000, currency = "EUR"),
                 ),
             ),
         ),

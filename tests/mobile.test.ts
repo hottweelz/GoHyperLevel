@@ -203,6 +203,24 @@ describe('read endpoints', () => {
     expect(found).toEqual([expect.objectContaining({ id: contactId, name: 'Anna Alt', email: 'anna@example.com', phone: '+491701112233', company: 'Alt GmbH', location_id: loc1, location_name: 'Testfirma' })]);
   });
 
+  it('keeps deal currency in the widget and withholds mixed stage totals', async () => {
+    const pipeline = (await t.api.get('/api/pipelines')).data[0];
+    const usd = (await t.api.post('/api/opportunities', {
+      pipeline_id: pipeline.id, contact_id: contactId, value: 200, currency: 'USD', name: 'USD widget deal',
+    })).data;
+    try {
+      const mixed = (await get('/api/mobile/deals')).data;
+      expect(mixed.top.find((o: any) => o.id === usd.id)).toMatchObject({ currency: 'USD', value_cents: 20000 });
+      expect(mixed.pipelines.find((p: any) => p.id === pipeline.id).stages[0]).toMatchObject({ count: 2, currency: null, value_cents: 0 });
+      expect((await post(`/api/mobile/deals/${usd.id}/stage`, { stage_id: stageIds[1] })).status).toBe(200);
+      const separate = (await get('/api/mobile/deals')).data.pipelines.find((p: any) => p.id === pipeline.id);
+      expect(separate.stages[0]).toMatchObject({ count: 1, currency: 'EUR', value_cents: 150000 });
+      expect(separate.stages[1]).toMatchObject({ count: 1, currency: 'USD', value_cents: 20000 });
+    } finally {
+      t.app.db.run('DELETE FROM opportunities WHERE id = ?', usd.id);
+    }
+  });
+
   it('tasks with filters', async () => {
     const open = (await get('/api/mobile/tasks')).data;
     expect(open.map((x: any) => x.title)).toEqual(expect.arrayContaining(['Heute anrufen', 'Längst fällig', 'Irgendwann', 'Aufgabe Zweitfirma']));
@@ -219,7 +237,7 @@ describe('read endpoints', () => {
     const d = (await get('/api/mobile/deals')).data;
     const p = d.pipelines.find((x: any) => x.location_id === loc1);
     expect(p).toMatchObject({ name: 'Vertrieb', location_name: 'Testfirma' });
-    expect(p.stages[0]).toEqual({ id: stageIds[0], name: 'Neuer Lead', count: 1, value_cents: 150000 });
+    expect(p.stages[0]).toEqual({ id: stageIds[0], name: 'Neuer Lead', count: 1, value_cents: 150000, currency: 'EUR' });
     expect(d.top).toEqual([expect.objectContaining({ id: oppId, name: 'Website Alt', value_cents: 150000, stage_id: stageIds[0], stage_name: 'Neuer Lead', pipeline_id: p.id, contact_name: 'Anna Alt', location_id: loc1, location_name: 'Testfirma', updated_at: expect.any(String) })]);
     const calls = (await get('/api/mobile/calls?missed=1')).data;
     expect(calls).toEqual([expect.objectContaining({ id: 'call1', direction: 'in', status: 'voicemail', from: '+491701112233', to: '+4930123', contact_id: contactId, contact_name: 'Anna Alt', at: expect.any(String), duration_s: 0, has_voicemail: true, summary: 'Bitte zurückrufen' })]);
