@@ -1,5 +1,5 @@
 import type { Module } from '../core/app.js';
-import { bad } from '../core/http.js';
+import { bad, text } from '../core/http.js';
 
 /**
  * Sprache der Oberfläche (i18n, Phase 1 – docs/translating.md): die Wahl jeder Person am Benutzer, die Browser-Sprache
@@ -47,7 +47,14 @@ export const languageModule: Module = {
     // /api/me answers with the saved language, so the app starts in it without another request.
     app.services.meFields = [...(app.services.meFields ?? []), (user: { id: string }) => ({ lang: saved(user.id) })];
 
-    router.get('/api/language', 'public', (ctx) => ({ lang: pickLocale(ctx.req.headers['accept-language']), locales: UI_LOCALES }));
+    // Only public browser language codes may be used offline. The signed-in profile still uses no-store.
+    router.get('/api/language', 'public', (ctx) => {
+      const body = { lang: pickLocale(ctx.req.headers['accept-language']), locales: UI_LOCALES };
+      const result = text(JSON.stringify(body), 'application/json; charset=utf-8');
+      result.headers['cache-control'] = 'private, max-age=300';
+      result.headers.vary = 'Accept-Language, Cookie';
+      return result;
+    });
 
     router.get('/api/me/language', 'user', (ctx) => ({ lang: saved(ctx.user!.id), auto: pickLocale(ctx.req.headers['accept-language']), locales: UI_LOCALES }));
 

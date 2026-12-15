@@ -4,7 +4,7 @@
 
 Zwei Wege aufs Handy: die installierbare Web-App (unten) oder die native [Android-App](#android-app).
 
-Die Oberfläche ist eine installierbare Web-App (PWA): eigenes Symbol auf dem Home-Bildschirm bzw. im Startmenü, eigenes Fenster ohne Browserleiste, startet auch offline (mit den zuletzt geladenen Daten), und sie meldet Neues per Push aufs Gerät.
+Die Oberfläche ist eine installierbare Web-App (PWA): eigenes Symbol auf dem Home-Bildschirm bzw. im Startmenü, eigenes Fenster ohne Browserleiste, kann die Oberfläche auch offline öffnen, und sie meldet Neues per Push aufs Gerät.
 
 ## Installieren
 
@@ -33,7 +33,7 @@ Ein Klick auf die Benachrichtigung öffnet die passende Seite (und wechselt in d
 - Push braucht **HTTPS** (oder `localhost`). Es werden keine fremden Dienste eingebunden: Die App spricht Web Push (VAPID + verschlüsselte Nachrichten nach RFC 8291) direkt mit den Push-Diensten der Browser (Google, Mozilla, Apple, Microsoft).
 - Die VAPID-Schlüssel entstehen beim ersten Start und liegen in der Datenbank (der private Teil verschlüsselt). Ein Backup enthält sie – nach einem Umzug funktionieren bestehende Abos weiter.
 - Optional `PGHL_PUSH_CONTACT=mailto:du@example.com` setzen – diese Kontaktadresse bekommen die Push-Dienste (Standard: E-Mail des ersten Admins).
-- Der Service Worker (`/sw.js`, Bereich `/app`) cacht nur die App selbst und – für den Offline-Start – die letzten API-Antworten des eigenen Kontos; beim Abmelden wird dieser Zwischenspeicher gelöscht. Öffentliche Seiten (Buchung, Formulare, Rechnungen, Funnels) bleiben unberührt. Er hält nur Dateien vor, die wirklich sind, was ihr Name sagt (nie eine HTML-Seite unter einem Skriptnamen, nie eine Fehlerantwort), und liefert die Offline-Startseite nur aus, wenn alle Dateien, die sie braucht, im Zwischenspeicher liegen. Startet die Oberfläche nicht, ersetzt `/boot-guard.js` die leere Seite nach 10 Sekunden durch „Die App konnte nicht starten“ (Neu laden, Offline-Daten löschen) – siehe [Android-App](android-app.de.md#wenn-die-seite-leer-bleibt-fehlersuche).
+- Der Service Worker (`/sw.js`, Bereich `/app`) speichert die Dateien der App für den Offline-Start. Für die Anmeldung und den Zugriff auf CRM-Daten ist eine Verbindung erforderlich. Nur öffentliche Sprachcodes bleiben bis zu fünf Minuten im Arbeitsspeicher. Bei Abmeldung, Benutzerwechsel, HTTP 401 oder 403 wird diese Kopie gelöscht. Öffne die App nach einem Update einmal online, damit der neue Service Worker alte API-Caches entfernt. Öffentliche Seiten (Buchung, Formulare, Rechnungen, Funnels) bleiben unberührt. Er hält nur Dateien vor, die wirklich sind, was ihr Name sagt (nie eine HTML-Seite unter einem Skriptnamen, nie eine Fehlerantwort), und liefert die Offline-Startseite nur aus, wenn alle Dateien, die sie braucht, im Zwischenspeicher liegen. Startet die Oberfläche nicht, ersetzt `/boot-guard.js` die leere Seite nach 10 Sekunden durch „Die App konnte nicht starten“ (Neu laden, Offline-Daten löschen) – siehe [Android-App](android-app.de.md#wenn-die-seite-leer-bleibt-fehlersuche).
 - Andere Module schicken eigene Benachrichtigungen über `app.services.pushNotify({ locationId | userIds, kind, title, body, url, tag })`.
 
 ## Android-App

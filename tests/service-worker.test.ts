@@ -9,13 +9,13 @@ import { describe, expect, it, vi } from 'vitest';
  * - a missing /assets/ file (404) is passed through and never cached, an HTML page under a script name neither;
  * - a cached entry that is not the file its name says is dropped and fetched again;
  * - the offline shell is only served when every file it names is cached, and only real index.html files are kept;
- * - the cache version is bumped (v2), so every device drops what the old worker cached.
+ * - the cache version is bumped (v3), so every device drops what the old worker cached.
  */
 
 const ROOT = resolve(__dirname, '..');
 const SOURCE = readFileSync(join(ROOT, 'web/public/sw.js'), 'utf8');
 const ORIGIN = 'https://crm.example.test';
-const SHELL = 'pghl-shell-v2';
+const SHELL = 'pghl-shell-v3';
 
 const INDEX = `<!doctype html><html><head>
 <script type="module" crossorigin src="/assets/index-AAAA1111.js"></script>
@@ -73,7 +73,8 @@ function worker(routes: Record<string, Route | 'offline'> = {}) {
     keys: async () => [...store.keys()],
     delete: async (name: string) => store.delete(name),
   };
-  vm.runInNewContext(SOURCE, { self, caches, fetch: fetchMock, Response, Request, Headers, URL, console });
+  let time = Date.now();
+  vm.runInNewContext(SOURCE, { self, caches, fetch: fetchMock, Response, Request, Headers, URL, console, Date: { now: () => time } });
 
   /** Dispatches an event the way the browser does and waits for everything the worker kept alive. */
   async function fire(type: string, init: Record<string, unknown> = {}) {
@@ -92,7 +93,10 @@ function worker(routes: Record<string, Route | 'offline'> = {}) {
     keys: (name = SHELL) => [...(store.get(name)?.keys() ?? [])].map((k) => new URL(k).pathname).sort(),
     install: () => fire('install'),
     activate: () => fire('activate'),
-    get: (path: string, mode?: string, headers?: Record<string, string>) => fire('fetch', { request: request(path, mode, headers) }),
+    get: (path: string, mode?: string, headers?: Record<string, string>, clientId = 'tab') => fire('fetch', { request: request(path, mode, headers), clientId }),
+    post: (path: string) => fire('fetch', { request: { ...request(path), method: 'POST' }, clientId: 'tab' }),
+    logout: () => fire('message', { data: { type: 'logout' } }),
+    advance: (ms: number) => { time += ms; },
     self,
   };
 }
@@ -110,7 +114,7 @@ const goodNetwork = (): Record<string, Route> => ({
 });
 
 describe('service worker – versions', () => {
-  it('uses cache version v2 and an install drops nothing of its own', async () => {
+  it('uses cache version v3 and an install drops nothing of its own', async () => {
     const w = worker(goodNetwork());
     await w.install();
     expect([...w.store.keys()]).toEqual([SHELL]);
@@ -125,7 +129,7 @@ describe('service worker – versions', () => {
     w.store.set('pghl-api-v2', new Map());
     w.store.set('other-app', new Map());
     await w.activate();
-    expect([...w.store.keys()].sort()).toEqual(['other-app', 'pghl-api-v2', SHELL]);
+    expect([...w.store.keys()].sort()).toEqual(['other-app', SHELL]);
     expect(w.self.clients.claim).toHaveBeenCalled();
   });
 });
@@ -309,28 +313,126 @@ describe('service worker – the small boot scripts', () => {
   });
 });
 
-describe('service worker – API', () => {
-  it('still answers /api GETs from the cache when offline, per sub-account, and never caches an error', async () => {
-    const w = worker({
-      '/api/contacts': () => new Response('[1]', { headers: { 'content-type': 'application/json' } }),
-      '/api/broken': () => new Response('{"error":"x"}', { status: 500, headers: { 'content-type': 'application/json' } }),
-    });
-    expect(await (await w.get('/api/contacts', 'cors', { 'x-location-id': 'loc1' })).response!.text()).toBe('[1]');
-    await w.get('/api/broken');
-    w.fetchMock.mockImplementation(async () => {
-      throw new TypeError('Failed to fetch');
-    });
-    expect(await (await w.get('/api/contacts', 'cors', { 'x-location-id': 'loc1' })).response!.text()).toBe('[1]');
-    // another sub-account has no copy: the offline answer, not somebody else's data
-    const other = (await w.get('/api/contacts', 'cors', { 'x-location-id': 'loc2' })).response!;
-    expect(other.status).toBe(503);
-    expect((await w.get('/api/broken')).response!.status).toBe(503);
+describe('service worker – API privacy', () => {
+  const lang = { lang: 'en', locales: ['de', 'en', 'es'] };
+  const language = (control = 'private, max-age=300', data = lang) => Response.json(data, { headers: { 'cache-control': control } });
+  const me = (scope: string) => Response.json({ user: { id: scope } }, { headers: { 'cache-control': 'no-store', 'x-pghl-offline-scope': scope } });
+  const loc = { 'x-location-id': 'one', 'accept-language': 'en' };
+  const offline = () => { throw new TypeError('Failed to fetch'); };
+  const read = async (w: ReturnType<typeof worker>, path = '/api/language', headers = loc, client = 'tab') => (await w.get(path, 'cors', headers, client)).response!;
+
+  it('denies offline CRM access after success and a 403, and clears the safe response too', async () => {
+    const routes: Record<string, Route> = {
+      '/api/me': () => me('alice'),
+      '/api/language': () => language(),
+      '/api/contacts': () => Response.json([{ name: 'Private contact' }], { headers: { 'cache-control': 'no-store' } }),
+    };
+    const w = worker(routes);
+    await read(w, '/api/me');
+    expect((await read(w, '/api/contacts')).status).toBe(200);
+    await read(w);
+    routes['/api/contacts'] = () => new Response(null, { status: 403 });
+    expect((await read(w, '/api/contacts')).status).toBe(403);
+    w.fetchMock.mockImplementation(offline);
+    for (const path of ['/api/contacts', '/api/me', '/api/language']) expect((await read(w, path)).status).toBe(503);
+    expect(w.store.size).toBe(0);
   });
 
-  it('forgets the cached answers after a 401 or a logout', async () => {
-    const w = worker({ '/api/me': () => new Response('{}', { status: 401, headers: { 'content-type': 'application/json' } }) });
-    w.store.set('pghl-api-v2', new Map([[`${ORIGIN}/api/x`, { status: 200, headers: [], body: Buffer.from('1') }]]));
-    await w.get('/api/me');
-    expect(w.store.has('pghl-api-v2')).toBe(false);
+  it('isolates two users and changed permissions in the same tab and location', async () => {
+    let scope = 'alice';
+    const routes = { '/api/me': () => me(scope), '/api/language': () => language() };
+    const w = worker(routes);
+    await read(w, '/api/me');
+    for (const next of ['bob', 'bob-restricted']) {
+      routes['/api/language'] = () => language();
+      await read(w);
+      routes['/api/language'] = offline;
+      expect(await (await read(w)).json()).toEqual(lang);
+      scope = next;
+      await read(w, '/api/me');
+      expect((await read(w)).status).toBe(503);
+    }
+  });
+
+  it('serves only the safe language response offline, scoped to client, location and locale, until expiry', async () => {
+    const w = worker({ '/api/language': () => language() });
+    await read(w);
+    w.fetchMock.mockImplementation(offline);
+    expect(await (await read(w)).json()).toEqual(lang);
+    expect((await read(w, '/api/language', loc, 'other')).status).toBe(503);
+    expect((await read(w, '/api/language', { ...loc, 'x-location-id': 'two' })).status).toBe(503);
+    expect((await read(w, '/api/language', { ...loc, 'accept-language': 'es' })).status).toBe(503);
+    w.advance(300_000);
+    expect((await read(w)).status).toBe(503);
+    expect(w.store.size).toBe(0);
+  });
+
+  it.each(['/api/me', '/api/contacts', '/api/language?contact=123', '/api/language/extra', '/api/version'])('denies %s even if the server permits caching', async (path) => {
+    const w = worker({ [new URL(path, ORIGIN).pathname]: () => language() });
+    await read(w, path);
+    w.fetchMock.mockImplementation(offline);
+    expect((await read(w, path)).status).toBe(503);
+  });
+
+  it.each(['No-Store, private, max-age=300', 'private, no-cache', 'private, max-age=0'])('evicts a prior copy on %s', async (policy) => {
+    const routes = { '/api/language': () => language() };
+    const w = worker(routes);
+    await read(w);
+    routes['/api/language'] = () => language(policy);
+    await read(w);
+    w.fetchMock.mockImplementation(offline);
+    expect((await read(w)).status).toBe(503);
+  });
+
+  it.each(['401', '403 on write', 'logout message', 'auth change'])('invalidates cached metadata on %s', async (event) => {
+    const w = worker({ '/api/language': () => language(), '/api/private': () => new Response(null, { status: event === '401' ? 401 : 403 }), '/api/auth/login': () => Response.json({ ok: true }) });
+    await read(w);
+    if (event === '401') await read(w, '/api/private');
+    else if (event === 'logout message') await w.logout();
+    else await w.post(event === 'auth change' ? '/api/auth/login' : '/api/private');
+    w.fetchMock.mockImplementation(offline);
+    expect((await read(w)).status).toBe(503);
+  });
+
+  it('does not repopulate a cache with a delayed response after access was denied', async () => {
+    let complete!: (r: Response) => void;
+    const pending = new Promise<Response>((resolve) => { complete = resolve; });
+    const w = worker({ '/api/language': () => pending, '/api/private': () => new Response(null, { status: 403 }) });
+    const loading = read(w);
+    await read(w, '/api/private');
+    complete(language());
+    await loading;
+    w.fetchMock.mockImplementation(offline);
+    expect((await read(w)).status).toBe(503);
+  });
+
+  it('bypasses the HTTP cache on private downloads and preserves the authenticated request', async () => {
+    const path = '/api/form-files/fictional';
+    const w = worker({ [path]: () => new Response('file', { headers: { 'cache-control': 'private, max-age=3600' } }) });
+    expect(await (await read(w, path)).text()).toBe('file');
+    expect(w.fetchMock).toHaveBeenCalledWith(expect.objectContaining({ url: ORIGIN + path, method: 'GET' }), { cache: 'no-store' });
+    w.fetchMock.mockImplementation(offline);
+    expect((await read(w, path)).status).toBe(503);
+  });
+
+  it('keeps a late successful read from overriding a newer no-store response', async () => {
+    let complete!: (r: Response) => void;
+    const pending = new Promise<Response>((resolve) => { complete = resolve; });
+    const routes: Record<string, Route> = { '/api/language': () => pending };
+    const w = worker(routes);
+    const loading = read(w);
+    routes['/api/language'] = () => language('no-store');
+    await read(w);
+    complete(language());
+    await loading;
+    w.fetchMock.mockImplementation(offline);
+    expect((await read(w)).status).toBe(503);
+  });
+
+  it('refuses unrecognized JSON even at the allowlisted URL', async () => {
+    const w = worker({ '/api/language': () => Response.json({ ...lang, contacts: ['Private'] }, { headers: { 'cache-control': 'private, max-age=300' } }) });
+    await read(w);
+    w.fetchMock.mockImplementation(offline);
+    expect((await read(w)).status).toBe(503);
   });
 });

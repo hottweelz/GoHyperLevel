@@ -27,7 +27,7 @@ Be clear about this when you promise something to customers.
 - **Tested in this repository:** the pure logic (detection, install hint with dismissal, push steps, badge, share, keyboard,
   width classes, fold reading), the server (manifest, white-label icons and launch images drawn per brand, the badge count, push
   payloads), the service worker against fake caches (badge in push, notification clicks that never leave the app, subscription
-  change, offline page, cache size), the CSS guards (dvh, 16 px fields, balanced braces), and the **layouts in headless Chromium
+  change, offline page, API privacy), the CSS guards (dvh, 16 px fields, balanced braces), and the **layouts in headless Chromium
   with iOS user agents and the viewports of iPhone 15, iPhone SE, iPad Pro 12.9" (landscape and portrait), iPad mini, Split View
   (507 and 678 px) and the iPhone Duo (folded and unfolded), light and dark** – `npm run ios:shots`. The same run **switches the
   window 466×678 → 890×626 → 466×678 in one session and checks that route, page, scroll position, open dialog, open menu, typed
@@ -167,10 +167,10 @@ Launch images and icons exist for both screens (`iphone-duo-folded`, `iphone-duo
 
 ## Offline and robustness
 
-- **Service worker** (`web/public/sw.js`): the app shell is served from the cache only when every file it names is cached (a half-cached shell
-  would start a blank page); hashed files are cached only when they are what their name says; `/api` answers are the offline
-  fallback, **limited to 80 entries per device** and cleared on logout; a page of its own ("Du bist offline", dark mode, safe areas,
-  *Erneut versuchen*) appears when there is nothing cached yet.
+- **Service worker** (`web/public/sw.js`) checks that every file needed by the app shell is available.
+  When the shell is incomplete, it shows a local retry page. Sign-in and CRM access require a connection.
+  Only the public browser language and list of supported languages can remain in worker memory for up
+  to five minutes. The worker discards that copy on logout, account changes, HTTP 401 or HTTP 403.
 - **Storage on iOS:** Safari deletes a site's script-written storage after 7 days without a visit; **apps added to the Home Screen are exempt from
   that cap** (WebKit's Intelligent Tracking Prevention), but iOS may still evict storage when the disk is full. The app asks for persistent
   storage (`navigator.storage.persist()`, iOS 17+), keeps the caches small and never depends on them: a missing cache is a slower first
@@ -201,7 +201,7 @@ Launch images and icons exist for both screens (`iphone-duo-folded`, `iphone-duo
 | Widgets, Siri/Shortcuts, Live Activities, Share extension, Spotlight | **no** | yes |
 | Background work | none while the app is closed (pushes wake the service worker briefly) | background fetch, location, VoIP calls |
 | Links from other apps | open in Safari | Universal Links open the app |
-| Offline | the shell and the last answers | whatever the app stores |
+| Offline | app shell and public language codes | whatever the app stores |
 | Phone calls | browser phone while the app is open; no CallKit | CallKit |
 | Haptics | not available | yes (deliberately skipped) |
 | Biometrics | Passkeys (Face ID/Touch ID) for sign-in work | yes |

@@ -5,7 +5,7 @@
 
 Dos formas de tenerlo en el móvil: la app web instalable (más abajo) o la [app nativa de Android](#android-app).
 
-La interfaz es una app web instalable (PWA): con su propio icono en la pantalla de inicio o en el menú de inicio, su propia ventana sin barra del navegador, arranca también sin conexión (con los últimos datos cargados) y avisa de las novedades a tu dispositivo mediante push.
+La interfaz es una app web instalable (PWA): con su propio icono en la pantalla de inicio o en el menú de inicio, su propia ventana sin barra del navegador, permite abrir la interfaz sin conexión y avisa de las novedades a tu dispositivo mediante push.
 
 <a id="installing"></a>
 ## Instalación
@@ -37,7 +37,7 @@ Un clic en la notificación abre la página correspondiente (y cambia a la subcu
 - El push necesita **HTTPS** (o `localhost`). No intervienen servicios de terceros: la app habla Web Push (VAPID + mensajes cifrados según RFC 8291) directamente con los servicios push de los navegadores (Google, Mozilla, Apple, Microsoft).
 - Las claves VAPID se crean en el primer arranque y se guardan en la base de datos (la parte privada cifrada). Una copia de seguridad las contiene: tras una mudanza, las suscripciones existentes siguen funcionando.
 - Opcionalmente, define `PGHL_PUSH_CONTACT=mailto:du@example.com`: los servicios push reciben esta dirección de contacto (por defecto: la dirección de correo del primer administrador).
-- El service worker (`/sw.js`, ámbito `/app`) guarda en caché solo la propia app y, para el arranque sin conexión, las últimas respuestas de la API de tu propia cuenta; al cerrar sesión, esa caché se elimina. Las páginas públicas (reservas, formularios, facturas, embudos) se dejan en paz. Solo conserva archivos que realmente son lo que dice su nombre (nunca una página HTML con nombre de script, nunca una respuesta de error), y sirve la página de arranque sin conexión solo si todos los archivos que necesita están en la caché. Si la interfaz no arranca, `/boot-guard.js` sustituye la página en blanco a los 10 segundos por “La aplicación no pudo iniciarse” (Recargar, Borrar datos sin conexión); consulta [App de Android](android-app.md#if-the-page-stays-blank-troubleshooting).
+- El service worker (`/sw.js`, ámbito `/app`) guarda los archivos de la app para abrirla sin conexión. Para iniciar sesión o leer datos del CRM se necesita conexión. Solo los códigos de idioma públicos permanecen en memoria durante un máximo de cinco minutos. La copia se borra al cerrar sesión, cambiar de usuario o recibir HTTP 401 o 403. Abre la app con conexión después de una actualización para eliminar las cachés de API antiguas. Las páginas públicas (reservas, formularios, facturas, embudos) se dejan en paz. Solo conserva archivos que realmente son lo que dice su nombre (nunca una página HTML con nombre de script, nunca una respuesta de error), y sirve la página de arranque sin conexión solo si todos los archivos que necesita están en la caché. Si la interfaz no arranca, `/boot-guard.js` sustituye la página en blanco a los 10 segundos por “La aplicación no pudo iniciarse” (Recargar, Borrar datos sin conexión); consulta [App de Android](android-app.md#if-the-page-stays-blank-troubleshooting).
 - Otros módulos envían sus propias notificaciones mediante `app.services.pushNotify({ locationId | userIds, kind, title, body, url, tag })`.
 
 <a id="android-app"></a>
