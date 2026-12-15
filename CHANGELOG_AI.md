@@ -1,5 +1,7 @@
 # AI handoff
 
+2026-12-14 - Codex - trivial: Identified the fork workflow pause on the GitHub Actions page. Updated the next step for Phase 3 in CHANGELOG_AI.md.
+
 ## 2026-12-14 21:08 EST · Codex · Phase 3 customer information protection
 
 Merged `codex/phase-3-customer-protection` at `e54fc8d` after verifying both prerequisite merges and the healthy Phase 2 image on the OptiPlex. Codex owned the service worker, regression comparison, integration, Git and rollout. Luna traced the browser session paths. Terra 6.1 checked dependency compatibility across both builds. Sol 6.1 reviewed the privileged CLA code and independently checked concurrent service worker requests.
@@ -31,7 +33,8 @@ Merged `codex/phase-3-customer-protection` at `e54fc8d` after verifying both pre
 
 ### Known issues and next steps
 
-- Check why GitHub rejected hosted runs before relying on hosted CI. The fork has no `cla-signatures` branch. Provision a writable storage branch before accepting live signatures. The one-branch scope excluded creating that branch.
+- The [fork Actions page](https://github.com/hottweelz/GoHyperLevel/actions) reports that GitHub paused workflows because of usage volume. The permissions API still returns `enabled: true`. After the maintainer approves and restores fork workflows, run `ci.yml` on fork main and check the result for that commit.
+- The fork has no `cla-signatures` branch. Provision a writable storage branch before accepting live signatures. The one-branch scope excluded creating that branch.
 - The three remaining moderate advisories affect `css-what@7.0.0` in the docs toolchain. Astro 7.5.1 uses SVGO 4.1.0, which requires version 7 directly and through css-select 6.0.0. Both paths must accept 8.1.0 or later before an ordinary update can resolve them. See [Supply chain](docs/security.md#supply-chain).
 - Open each existing installation online so the new worker can clear old caches. There was no GHL import. Financial automation, backup and restore code, Android, the German demo path and upstream PR #47 stayed unchanged.
 
