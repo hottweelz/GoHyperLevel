@@ -1,6 +1,7 @@
 import { money } from '../api';
 import { useState } from 'react';
 import { api, dt } from '../api';
+import { cloneCompat } from '../clone';
 import { Badge, Check, Empty, Field, Input, Link, Select, Spinner, Textarea, act, confirmAsk, useLoad } from '../ui';
 import { MarkdownEditor } from './ContentKit';
 import { CopyField, NumberField, Sec, Sub, fromLocalInput, run } from './CommunityParts';
@@ -48,7 +49,7 @@ function Welcome({ group }: { group: any }) {
   const ext = useLoad(() => api.get<any>(`/api/community/groups/${group.id}/ext`), [group.id]);
   const posts = useLoad(() => api.get<any[]>(`/api/community/groups/${group.id}/posts?limit=100`), [group.id]);
   const [f, setF] = useState<any>(null);
-  if (ext.data && !f) setF({ welcome: structuredClone(ext.data.welcome), start_here: { ...ext.data.start_here } });
+  if (ext.data && !f) setF({ welcome: cloneCompat(ext.data.welcome), start_here: { ...ext.data.start_here } });
   if (!f) return <Spinner />;
   const w = f.welcome;
   const setW = (path: 'dm' | 'post' | 'checklist', patch: any) => setF({ ...f, welcome: { ...w, [path]: { ...w[path], ...patch } } });

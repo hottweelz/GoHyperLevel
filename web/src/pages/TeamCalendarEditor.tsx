@@ -2,6 +2,7 @@ import { useEffect, useState, type MutableRefObject } from 'react';
 import './teamtools.css';
 import { Icon } from '../icons';
 import { api, dt } from '../api';
+import { cloneCompat } from '../clone';
 import { Badge, Check, Empty, Field, Input, Link, Modal, Select, Spinner, Textarea, act, confirmAsk, toast, useLoad } from '../ui';
 import { ShareLink } from '../QrCode';
 import { MoreFields } from '../areas/fields';
@@ -79,7 +80,7 @@ export function TeamEditor({ cal, tab, saveRef }: { cal: { id: string; name: str
   const meta = useLoad(() => api.get<any>('/api/team-calendars/meta'), []);
   const [draft, setDraft] = useState<{ config: any; members: any[] } | null>(null);
   useEffect(() => {
-    if (detail.data) setDraft({ config: structuredClone(detail.data.config), members: detail.data.members.map((m: any) => ({ user_id: m.user_id, name: m.name, weight: m.weight, hours: m.hours, connected: m.connected })) });
+    if (detail.data) setDraft({ config: cloneCompat(detail.data.config), members: detail.data.members.map((m: any) => ({ user_id: m.user_id, name: m.name, weight: m.weight, hours: m.hours, connected: m.connected })) });
   }, [detail.data]);
 
   const needsMembers = draft ? draft.config.kind !== 'single' : false;
@@ -542,7 +543,7 @@ export function RoutingForms({ calendars }: { calendars: any[] }) {
 
 function RouteEditor({ route, calendars, onClose, onSaved }: { route: any; calendars: any[]; onClose: () => void; onSaved: () => void }) {
   const tx = useT('teamcal');
-  const [r, setR] = useState<any>(structuredClone(route));
+  const [r, setR] = useState<any>(cloneCompat(route));
   const setOpt = (i: number, patch: Record<string, unknown>) => setR({ ...r, options: r.options.map((o: any, j: number) => (j === i ? { ...o, ...patch } : o)) });
   const save = async () => {
     const body = { name: r.name, question: r.question, intro: r.intro, color: r.color, options: r.options };

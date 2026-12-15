@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ago, api } from '../api';
+import { cloneCompat } from '../clone';
 import { Badge, Check, Empty, Field, Input, Modal, Select, Spinner, Textarea, act, confirmAsk, useLoad } from '../ui';
 import { CopyField, MemberPick, NumberField, Sec, Sub, run } from './CommunityParts';
 import { useT } from '../i18n';
@@ -234,7 +235,7 @@ function Features({ group }: { group: any }) {
   const tx = useT('community');
   const ext = useLoad(() => api.get<any>(`/api/community/groups/${group.id}/ext`), [group.id]);
   const [f, setF] = useState<any>(null);
-  if (ext.data && !f) setF(structuredClone(ext.data));
+  if (ext.data && !f) setF(cloneCompat(ext.data));
   if (!f) return <Spinner />;
   const set = (k: string, patch: any) => setF({ ...f, [k]: { ...f[k], ...patch } });
   const save = () => run(() => api.put(`/api/community/groups/${group.id}/ext`, { dms: f.dms, directory: f.directory, map: f.map, online: f.online, video: f.video, live: f.live }), tx('Gespeichert'));

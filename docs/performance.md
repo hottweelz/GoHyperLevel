@@ -106,9 +106,11 @@ The tour engine waits while a page skeleton is on screen, so `data-tour` targets
 that fails to load after a deploy reloads the page once. The service worker still caches `/assets/*` cache-first, but
 only files that are what their name says (status 200, never an HTML page for a script; a 404 after a deploy is passed
 through and never cached) and it serves the offline shell only when every file the shell names is cached. Chunks you
-have not opened yet are not available offline. `build.target` is `chrome92, edge92, firefox90, safari15` (the Android
-app's WebView minimum): the output is byte-identical to Vite's default for JavaScript (+32 bytes of CSS), and syntax a
-future change adds is lowered instead of leaving older WebViews with a blank page.
+have not opened yet are not available offline. `build.target` is `chrome92, edge92, firefox90, safari15`.
+Keep the Android WebView minimum at Chrome 92. Vite converts newer syntax for these targets.
+Use `cloneCompat` for editor drafts and settings. It copies plain objects, arrays and scalar
+values when the browser has no `structuredClone`. The shared helper loads separately from the
+email editor. The app preloads shared startup files once.
 
 **SQLite.** `synchronous=NORMAL` (safe with WAL: a power cut can lose the last commits, never the file),
 `temp_store=MEMORY`, `cache_size` 32 MB, `mmap_size` 256 MB, prepared statements cached per SQL text,

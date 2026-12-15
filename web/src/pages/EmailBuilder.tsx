@@ -1,6 +1,7 @@
 import { Fragment, Suspense, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api';
+import { cloneCompat } from '../clone';
 import { Icon, type IconName } from '../icons';
 import { useSession } from '../session';
 import { act, confirmAsk, Modal, pressable, Spinner, toast, useLoad } from '../ui';
@@ -172,7 +173,7 @@ function useDesignHistory(initial: EmailDesign) {
     const coalesce = !!key && last.current?.key === key && t - last.current.at < 1200;
     last.current = key ? { key, at: t } : null;
     setH((st) => {
-      const next = structuredClone(st.present);
+      const next = cloneCompat(st.present);
       fn(next);
       return { past: coalesce ? st.past : [...st.past, st.present].slice(-100), present: next, future: [] };
     });
@@ -201,7 +202,7 @@ function findBlock(d: EmailDesign, id: string): (Pos & { block: Block }) | null 
   return null;
 }
 
-const freshBlock = (b: Block): Block => ({ ...structuredClone(b), id: newBlock(b.type).id });
+const freshBlock = (b: Block): Block => ({ ...cloneCompat(b), id: newBlock(b.type).id });
 
 // --- placeholder insertion ---------------------------------------------------------------------
 
