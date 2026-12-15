@@ -168,6 +168,8 @@ jobs:
           tags: gohigh:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Verify Node, SQLite full-text search and MCP inside the image
+        run: bash scripts/check-image-runtime.sh gohigh:ci
       - name: Smoke test (starts, answers /healthz and /api/version, runs unprivileged)
         run: |
           docker run -d --name gohigh-ci -p 4700:4700 -e PGHL_BASE_URL=http://localhost:4700 gohigh:ci
