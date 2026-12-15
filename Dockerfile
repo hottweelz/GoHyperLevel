@@ -8,9 +8,8 @@
 # bundle, pure-JavaScript runtime dependencies) is the same for every CPU, so the multi-arch image
 # (linux/amd64 + linux/arm64) needs no slow emulated npm install.
 
-ARG NODE_VERSION=22
-
-FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-bookworm-slim AS build
+# Pin both multi-platform indexes. Verify a new pair with scripts/check-image-runtime.sh.
+FROM --platform=$BUILDPLATFORM node:22.24.0-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS build
 WORKDIR /app
 ENV CI=true
 COPY package.json package-lock.json ./
@@ -21,7 +20,7 @@ RUN npm run build \
  && npm prune --omit=dev --no-audit --no-fund \
  && rm -rf node_modules/.cache
 
-FROM node:${NODE_VERSION}-alpine AS runtime
+FROM node:22.24.0-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS runtime
 LABEL org.opencontainers.image.title="HyperLevel" \
       org.opencontainers.image.description="The open-source, self-hosted alternative to GoHighLevel and HubSpot" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \

@@ -135,6 +135,26 @@ curl -fsSL https://raw.githubusercontent.com/BAISESYSTEMS/GoHyperLevel/main/scri
 
 The script asks for the domain and the admin e-mail, generates a password and `PGHL_SECRET`, writes `.env` and starts `docker-compose.yml` with Caddy (automatic HTTPS). By hand: `cp .env.example .env`, set the values, `docker compose --profile caddy up -d`. Without `PGHL_ADMIN_EMAIL`/`PGHL_ADMIN_PASSWORD` you create the first account in the browser (setup page).
 
+### Check a Node image update
+
+The Dockerfile pins both stages to Node 22.24.0 and a separate multi-platform
+digest for each stage. Before you change a pin, check the candidate in a
+branch. Use the official Node image indexes for Bookworm Slim and Alpine.
+Check that each index includes Linux AMD64 and ARM64. Keep both stages on the
+same Node patch.
+
+```bash
+docker build -t gohigh:candidate .
+bash scripts/check-image-runtime.sh gohigh:candidate
+```
+
+The check prints the Node and SQLite versions. It installs the test tools in
+a temporary directory. It runs the SQLite full-text search tests and the MCP
+sweep against the compiled server with no external network or live data.
+Stop the update if the version differs, a test fails or the process exits
+early. CI runs this check on each candidate image. The full regression suite
+has a separate Node pin. Test that runtime before you change it.
+
 ## Without Docker
 
 ```bash

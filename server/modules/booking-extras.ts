@@ -1,5 +1,5 @@
 import type { Module } from '../core/app.js';
-import { sendFollowups, sendNoShow, sendReminders } from '../services/booking-messages.js';
+import { sendFollowups, sendNoShow, sendNoShowRetries, sendReminders } from '../services/booking-messages.js';
 
 /**
  * Booking polish for the calendars (Calendly parity): the background jobs and listeners behind several reminders (e-mail and
@@ -16,6 +16,7 @@ export const bookingExtrasModule: Module = {
       try {
         await sendReminders(app);
         await sendFollowups(app);
+        await sendNoShowRetries(app);
       } finally {
         running = false;
       }

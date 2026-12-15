@@ -49,6 +49,7 @@ jobs:
           test_files=(
             tests/service-worker.test.ts
             tests/service-worker-ios.test.ts
+            tests/ci-regression.test.ts
             tests/cla-workflow.test.ts
             tests/dependency-advisories.test.ts
             tests/us-invoicing.test.ts
@@ -98,7 +99,6 @@ jobs:
     name: Full regression (shard ${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    continue-on-error: true
     # Keep the other results if one test worker terminates before writing JSON.
     strategy:
       fail-fast: false
@@ -114,23 +114,30 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Run full suite
-        run: >-
-          npx vitest run --maxWorkers=2
-          --shard=${{ matrix.shard }}/${{ strategy.job-total }}
-          --reporter=default --reporter=json --outputFile.json=full-regression-${{ matrix.shard }}.json
+        env:
+          REGRESSION_COMPLETION_FILE: full-regression-${{ matrix.shard }}.completion.json
+        run: |
+          # Only the final gate may accept a nonzero test result. Keep the status with the report.
+          result=0
+          npx vitest run --maxWorkers=2 \
+            --shard=${{ matrix.shard }}/${{ strategy.job-total }} \
+            --reporter=default --reporter=json --reporter=./scripts/ci-regression-reporter.mjs --outputFile.json=full-regression-${{ matrix.shard }}.json || result=$?
+          printf '%s\n' "$result" > full-regression-${{ matrix.shard }}.exit
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: full-regression-${{ matrix.shard }}
-          path: full-regression-${{ matrix.shard }}.json
+          path: |
+            full-regression-${{ matrix.shard }}.json
+            full-regression-${{ matrix.shard }}.exit
+            full-regression-${{ matrix.shard }}.completion.json
           if-no-files-found: error
 
   regression-report:
-    name: Full regression (informational)
+    name: Full regression gate
     needs: full-regression
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -142,73 +149,10 @@ jobs:
           merge-multiple: true
       - name: Compare failures with the upstream baseline
         if: always()
-        run: |
-          node --input-type=module <<'JS'
-          import { execFileSync } from 'node:child_process';
-          import { appendFileSync, readdirSync, readFileSync } from 'node:fs';
-
-          // Exact assertions on upstream 09ea313. A new failure in one of these files is still flagged.
-          const baseline = new Set([
-            "tests/agent-coverage.test.ts > (d) sub-account isolation and member rights > a sub-account key over MCP never reaches another sub-account’s records with the new tools",
-            "tests/agent-coverage.test.ts > the everyday tools do what they say (MCP, real data) > tasks, appointments, contacts",
-            "tests/gaps-sites-marketing.test.ts > own roles > assigns areas, enforces read-only areas, follows role changes and lets go on manual edits",
-            "tests/office-engine.test.ts > with the (fake) engines > the agent edits a copy and the result is stored as a new version authored by the agent",
-            "tests/office-engine.test.ts > with the (fake) engines > writes ranges of a spreadsheet through a script file and exports a PDF as a new linked file",
-            "tests/office-engine.test.ts > with the (fake) engines > edits a PDF through a script confined to its folder",
-            "tests/office-engine.test.ts > with the (fake) engines > turns a save in the presentation editor's own format into a new .pptx version",
-            "tests/presence.test.ts > presence model (shared with the browser) > has an area for every menu entry, the same as the menu (web/src/main.tsx)",
-            "tests/races2.test.ts > birthday and date workflows catch up on days the server was off (up to 3 days back, once per contact, date and year) > Geburtstag (contact.birthday): a missed day is sent late; older days, a new or a paused workflow are not",
-            "tests/races2.test.ts > birthday and date workflows catch up on days the server was off (up to 3 days back, once per contact, date and year) > Datum erreicht (date.reached): the same rule",
-            "tests/voice.test.ts > push-to-talk: speech to text > refuses what is not audio, empty uploads and recordings above the limit",
-            "tests/wfx-crm.test.ts > deal, task, appointment > books, reschedules and cancels appointments",
-            "tests/xr-spatial.test.ts > type scale for text that sets its own small size > really covers the app’s own small text (nothing is left out by a pattern gap)",
-            "tests/xr-spatial.test.ts > the Raum-Modus stylesheets > shows what a pointer would only reveal: every hover-reveal in the app’s CSS is switched on here",
-          ]);
-          const intermittent = new Set([
-            "tests/sec-w10-testimonials.test.ts > video testimonials: size cap while streaming > reads at most the normal public body limit for an unknown upload",
-            'tests/record-access-leaks.test.ts > [teardown timeout]',
-          ]);
-          const reports = readdirSync('.').filter(name => /^full-regression-\d+\.json$/.test(name))
-            .map(name => JSON.parse(readFileSync(name, 'utf8')));
-          const total = key => reports.reduce((sum, report) => sum + report[key], 0);
-          const files = reports.flatMap(report => report.testResults);
-          const expected = execFileSync('git', ['ls-files', '-z', 'tests/*.test.ts'], { encoding: 'utf8' }).split('\0').filter(Boolean);
-          // Shards and the report may have different absolute checkout paths.
-          const testPath = file => file.name.replace(/^.*\/(tests\/.*\.test\.ts)$/, '$1');
-          const covered = new Set(files.map(testPath));
-          const missing = expected.filter(path => !covered.has(path));
-          const failures = [];
-          for (const file of files) {
-            const path = testPath(file);
-            const failed = file.assertionResults.filter(test => test.status === 'failed');
-            for (const test of failed) failures.push([path, ...test.ancestorTitles, test.title].join(' > '));
-            if (file.status === 'failed' && !failed.length) {
-              const reason = /Hook timed out/.test(file.message) && file.assertionResults.some(test => test.status === 'passed')
-                ? '[teardown timeout]' : '[suite failure]';
-              failures.push(path + ' > ' + reason);
-            }
-          }
-          const newFailures = failures.filter(name => !baseline.has(name) && !intermittent.has(name));
-          const summary = [
-            '## Full regression (informational)',
-            '',
-            `Tests: ${total('numPassedTests')} passed, ${total('numFailedTests')} failed, ${total('numPendingTests')} skipped, ${total('numTodoTests')} todo (${total('numTotalTests')} total).`,
-            `Files: ${files.filter(f => f.status === 'failed').length} failed. Received ${expected.length - missing.length} of ${expected.length} files.`,
-            'Baseline: 14 upstream assertions on 09ea313, plus one intermittent upload and one intermittent teardown timeout.',
-          ];
-          if (missing.length) {
-            summary.push('', `**Incomplete run. Missing test files (${missing.length}). Check the shard logs.**`);
-            process.exitCode = 1;
-          }
-          for (const [label, names] of [
-            ['Outside baseline', newFailures],
-            ['Known upstream', failures.filter(name => baseline.has(name))],
-            ['Intermittent', failures.filter(name => intermittent.has(name))],
-          ]) {
-            summary.push('', '### ' + label + ' (' + names.length + ')', '', ...names.map(name => '- ' + name));
-          }
-          appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary.join('\n') + '\n');
-          JS
+        env:
+          REGRESSION_SHARDS: '4'
+          REGRESSION_JOB_RESULT: ${{ needs.full-regression.result }}
+        run: node scripts/ci-regression-report.mjs
 
   docker:
     name: Docker image builds
@@ -224,6 +168,8 @@ jobs:
           tags: gohigh:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Verify Node, SQLite full-text search and MCP inside the image
+        run: bash scripts/check-image-runtime.sh gohigh:ci
       - name: Smoke test (starts, answers /healthz and /api/version, runs unprivileged)
         run: |
           docker run -d --name gohigh-ci -p 4700:4700 -e PGHL_BASE_URL=http://localhost:4700 gohigh:ci

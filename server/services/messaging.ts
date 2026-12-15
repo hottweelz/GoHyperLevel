@@ -39,7 +39,7 @@ const BUILTIN_SMS = ['twilio', 'http', 'log'];
 function extraTransport<T>(loc: LocationRow, kind: 'emailTransports' | 'smsTransports', provider: unknown): T | undefined {
   if (typeof provider !== 'string' || !provider || (kind === 'emailTransports' ? BUILTIN_EMAIL : BUILTIN_SMS).includes(provider)) return undefined;
   const list: Record<string, T> = loc.app?.services[kind] ?? {};
-  if (!Object.hasOwn(list, provider)) throw new Error(`${kind === 'emailTransports' ? 'E-Mail' : 'SMS'}-Anbieter „${provider}“ ist nicht verfügbar`);
+  if (!Object.hasOwn(list, provider)) throw Object.assign(new Error(`${kind === 'emailTransports' ? 'E-Mail' : 'SMS'}-Anbieter „${provider}“ ist nicht verfügbar`), { status: 400 });
   return list[provider];
 }
 
@@ -86,7 +86,7 @@ export async function deliverSms(loc: LocationRow, to: string, body: string): Pr
       signal: AbortSignal.timeout(15_000),
     });
     const j: any = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.message || `Twilio ${r.status}`);
+    if (!r.ok) throw Object.assign(new Error(j.message || `Twilio ${r.status}`), { status: r.status });
     return { status: 'sent', providerId: j.sid };
   }
   if (cfg.provider === 'http') {
@@ -98,7 +98,7 @@ export async function deliverSms(loc: LocationRow, to: string, body: string): Pr
     if (cfg.token) headers.authorization = `Bearer ${cfg.token}`;
     // The gateway URL is set by the sub-account: SSRF guard, so it can't reach the server's own network.
     const r = await safeFetch(String(cfg.url ?? ''), { method: 'POST', headers, body: payload, timeoutMs: 15_000, maxBytes: 64_000 });
-    if (!r.ok) throw new Error(`SMS-Gateway ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    if (!r.ok) throw Object.assign(new Error(`SMS-Gateway ${r.status}: ${(await r.text()).slice(0, 200)}`), { status: r.status });
     return { status: 'sent' };
   }
   return { status: 'logged' };
@@ -164,6 +164,26 @@ export function unsubscribeHeaders(unsubUrl: string): Record<string, string> {
   return { 'List-Unsubscribe': `<${unsubUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' };
 }
 
+/** A provider accepted the message, but a local record could not be updated. This is never a transport retry. */
+export class AcceptedDeliveryError extends Error {
+  constructor(readonly delivery: { id: string; status: string }, cause: unknown) {
+    super('Delivery accepted; local recording failed', { cause });
+  }
+}
+
+/** A lost reply can follow acceptance. Retry only an explicit rejection or a failure before submission. */
+function deliveryFailure(e: unknown): 'retry' | 'permanent' | 'unknown' {
+  if (!(e instanceof Error)) return 'unknown';
+  const err = e as NodeJS.ErrnoException & { providerStatus?: number; status?: number; statusCode?: number; responseCode?: number; retryable?: boolean };
+  const http = err.providerStatus ?? err.status ?? err.statusCode;
+  if (http && http >= 400) return http === 408 || http === 429 || http >= 500 ? 'retry' : 'permanent';
+  if (err.responseCode && err.responseCode >= 400) return err.responseCode < 500 ? 'retry' : 'permanent';
+  const code = err.code ?? (err.cause as NodeJS.ErrnoException | undefined)?.code;
+  if (code && ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT'].includes(code)) return 'retry';
+  if (err.retryable !== undefined) return err.retryable ? 'retry' : 'permanent';
+  return 'unknown';
+}
+
 /** Sends an email or SMS to a contact and records it in their conversation. */
 export async function sendToContact(app: App, locationId: string, input: SendInput) {
   const loc = app.location(locationId)!;
@@ -188,9 +208,9 @@ export async function sendToContact(app: App, locationId: string, input: SendInp
   app.db.insert('messages', msg);
   app.db.run('UPDATE conversations SET last_message_at = ?, last_message = ? WHERE id = ?', msg.created_at, preview(msg.body), conversationId);
 
-  const fail = (error: string) => {
+  const fail = (error: string, kind: ReturnType<typeof deliveryFailure> = 'permanent') => {
     app.db.run(`UPDATE messages SET status = 'failed', error = ? WHERE id = ?`, error, msg.id);
-    return { ...msg, status: 'failed', error };
+    return { ...msg, status: 'failed', error, retryable: kind === 'retry', outcomeUnknown: kind === 'unknown' };
   };
 
   if (contact.dnd && !input.ignoreDnd && input.channel !== 'chat') return fail('Kontakt hat „Nicht stören“ aktiv');
@@ -203,8 +223,8 @@ export async function sendToContact(app: App, locationId: string, input: SendInp
   if (consent?.blocked) return fail(consent.blocked);
   // Optional hooks from the tracking module: personal trigger links, open/click tracking.
   const body: string = app.services.personalizeLinks ? app.services.personalizeLinks(locationId, contact.id, input.body) : input.body;
+  let res: { status: string; providerId?: string };
   try {
-    let res: { status: string; providerId?: string };
     if (input.channel === 'email') {
       if (!contact.email) return fail('Kontakt hat keine E-Mail-Adresse');
       const unsub = `${app.baseUrl()}/u/${contact.id}/${unsubscribeToken(app, contact.id)}`;
@@ -218,7 +238,7 @@ export async function sendToContact(app: App, locationId: string, input: SendInp
       if (app.services.instrumentEmail && input.track !== false) html = app.services.instrumentEmail({ locationId, messageId: msg.id, contactId: contact.id, html, purpose });
       // Optional plan limit (SaaS mode): counts the send or says why not.
       const gated: string | undefined = app.services.usageGate?.(locationId, 'email');
-      if (gated) return fail(gated);
+      if (gated) return fail(gated, 'retry');
       res = await deliverEmail(loc, { to: contact.email, subject: input.subject || (english ? '(no subject)' : '(kein Betreff)'), html, text, ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(bulk ? { headers: unsubscribeHeaders(unsub) } : {}), ...(input.fromName ? { fromName: input.fromName } : {}) });
     } else if (input.channel === 'chat') {
       // Live chat: the visitor's widget picks the reply up from the conversation.
@@ -226,15 +246,20 @@ export async function sendToContact(app: App, locationId: string, input: SendInp
     } else {
       if (!contact.phone) return fail('Kontakt hat keine Telefonnummer');
       const gated: string | undefined = app.services.usageGate?.(locationId, 'sms');
-      if (gated) return fail(gated);
+      if (gated) return fail(gated, 'retry');
       res = await deliverSms(loc, contact.phone, body);
     }
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : String(e), deliveryFailure(e));
+  }
+  // Keep local writes outside the transport catch. Once accepted, a failed activity write must never queue another send.
+  try {
     app.db.run('UPDATE messages SET status = ?, provider_id = ? WHERE id = ?', res.status, res.providerId ?? null, msg.id);
     logActivity(app, locationId, contact.id, `${input.channel}.sent`, `${input.channel === 'email' ? 'E-Mail' : input.channel === 'chat' ? 'Chat-Antwort' : 'SMS'} gesendet${input.subject ? `: ${input.subject}` : ''}`);
-    return { ...msg, status: res.status };
   } catch (e) {
-    return fail((e as Error).message);
+    throw new AcceptedDeliveryError({ id: msg.id, status: res.status }, e);
   }
+  return { ...msg, status: res.status, retryable: false };
 }
 
 /** Puts a link to the preference centre in front of the first unsubscribe link of a designer footer (same look as that link). */

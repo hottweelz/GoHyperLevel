@@ -48,7 +48,7 @@ export async function readJson(r: Response, label: string, pick?: (j: any) => st
   }
   if (!r.ok) {
     const msg = pick?.(j) || j?.message || j?.error?.message || (typeof j?.error === 'string' ? j.error : '') || j?.raw || '';
-    throw new Error(`${label} ${r.status}${msg ? `: ${String(msg).slice(0, 200)}` : ''}`);
+    throw Object.assign(new Error(`${label} ${r.status}${msg ? `: ${String(msg).slice(0, 200)}` : ''}`), { providerStatus: r.status });
   }
   return j;
 }

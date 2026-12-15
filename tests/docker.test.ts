@@ -17,10 +17,19 @@ const dockerDaemon = dockerCli && has('docker', ['info']);
 const smoke = dockerDaemon && process.env.GOHIGH_DOCKER_SMOKE === '1';
 
 describe('Docker packaging', () => {
+  it('pins both Node stages by patch and digest and checks the built runtime in CI', () => {
+    const df = readFileSync(join(ROOT, 'Dockerfile'), 'utf8');
+    const build = df.match(/^FROM --platform=\$BUILDPLATFORM node:(22\.\d+\.\d+)-bookworm-slim@sha256:[0-9a-f]{64} AS build$/m);
+    const runtime = df.match(/^FROM node:(22\.\d+\.\d+)-alpine@sha256:[0-9a-f]{64} AS runtime$/m);
+    expect(build).toBeTruthy();
+    expect(runtime?.[1]).toBe(build?.[1]);
+    expect(runtime?.[1]).not.toBe('22.23.5');
+    const ci = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+    expect(ci).toContain('bash scripts/check-image-runtime.sh gohigh:ci');
+  });
+
   it('Dockerfile: multi-stage, unprivileged runtime, health check, docs and licenses included', () => {
     const df = readFileSync(join(ROOT, 'Dockerfile'), 'utf8');
-    expect(df).toMatch(/FROM --platform=\$BUILDPLATFORM node:\$\{NODE_VERSION\}-bookworm-slim AS build/);
-    expect(df).toMatch(/FROM node:\$\{NODE_VERSION\}-alpine AS runtime/);
     expect(df).toContain('HEALTHCHECK');
     expect(df).toContain('COPY --from=build /app/docs ./docs');
     expect(df).toMatch(/LICENSE.*NOTICE/);

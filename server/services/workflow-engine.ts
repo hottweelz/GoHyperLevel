@@ -423,6 +423,8 @@ export interface ExecOptions {
    * repeats at most the step that was running – not every step since the run was picked up.
    */
   checkpoint?: (cursor: Cursor) => void;
+  /** False when this run is no longer owned by the current execution. */
+  isRunning?: () => boolean;
 }
 export interface ExecResult {
   status: 'completed' | 'waiting' | 'active' | 'failed' | 'stopped';
@@ -526,7 +528,7 @@ export async function processRun(app: App, runId: string): Promise<void> {
   if (!run || !['active', 'waiting'].includes((run as any).status)) return;
   const wf = parseJson(app.db.get('SELECT * FROM workflows WHERE id = ?', run.workflow_id), ['steps', 'trigger', 'settings']);
   if (!wf || wf.status !== 'active') {
-    app.db.update('workflow_runs', run.id, { status: 'stopped', updated_at: now() });
+    app.db.run(`UPDATE workflow_runs SET status = 'stopped', updated_at = ? WHERE id = ? AND status IN ('active','waiting')`, now(), run.id);
     return;
   }
   // Claim the run so a concurrent tick doesn't process it twice.
@@ -540,13 +542,14 @@ export async function processRun(app: App, runId: string): Promise<void> {
     // After every action the progress is saved (and the run's heartbeat with it); the log follows at the end of the pass.
     const checkpoint = (cursor: Cursor) =>
       app.db.run(`UPDATE workflow_runs SET cursor = ?, vars = ?, contact_id = ?, updated_at = ? WHERE id = ? AND status = 'running'`, JSON.stringify(cursor), JSON.stringify(run.vars), run.contact_id, now(), run.id);
-    res = await execute(app, run, wf, { checkpoint });
+    const isRunning = () => !!app.db.get(`SELECT id FROM workflow_runs WHERE id = ? AND status = 'running'`, run.id);
+    res = await execute(app, run, wf, { checkpoint, isRunning });
   } finally {
     live.delete(run.id);
   }
-  app.db.update('workflow_runs', run.id, { status: res.status, cursor: run.cursor, log: run.log.slice(-200), vars: run.vars, next_run_at: res.next_run_at, contact_id: run.contact_id, updated_at: now() });
+  const saved = app.db.run(`UPDATE workflow_runs SET status = ?, cursor = ?, log = ?, vars = ?, next_run_at = ?, contact_id = ?, updated_at = ? WHERE id = ? AND status = 'running'`, res.status, JSON.stringify(run.cursor), JSON.stringify(run.log.slice(-200)), JSON.stringify(run.vars), res.next_run_at, run.contact_id, now(), run.id).changes;
   // A long run (a loop over hundreds of items) used its pass budget: carry on right away, after other work had its turn.
-  if (res.status === 'active') setImmediate(() => void processRun(app, run.id).catch((e) => console.error('[workflow]', (e as Error).message)));
+  if (saved && res.status === 'active') setImmediate(() => void processRun(app, run.id).catch((e) => console.error('[workflow]', (e as Error).message)));
 }
 
 /** Inputs of a step for the run log: its settings with merge fields filled in, secrets hidden, long text cut. */
@@ -626,6 +629,7 @@ export async function execute(app: App, run: RunState, wf: any, opts: ExecOption
 
   let acted = false;
   for (let n = 0; n < (opts.maxSteps ?? MAX_STEPS_PER_PASS); n++) {
+    if (opts.isRunning && !opts.isRunning()) return done('stopped');
     if (!cursor) return done('completed');
     const here: Cursor = cursor;
     if (acted && !dry) opts.checkpoint?.(here);
@@ -699,12 +703,13 @@ export async function execute(app: App, run: RunState, wf: any, opts: ExecOption
       };
       acted = true;
       const raw = await runAction(app, run, step, vars, fc);
+      if (opts.isRunning && !opts.isRunning()) return done('stopped');
       const out: ActionOutcome = typeof raw === 'string' ? { result: raw } : raw;
       if (out.vars) for (const [k, v] of Object.entries(out.vars)) (v === null || v === undefined ? delete run.vars[k] : (run.vars[k] = v));
       if (out.fields && !dry) applyContactFields(app, run, out.fields);
       if (out.contact_id && out.contact_id !== run.contact_id) {
         run.contact_id = out.contact_id;
-        if (!dry) app.db.run('UPDATE workflow_runs SET contact_id = ? WHERE id = ?', out.contact_id, run.id);
+        if (!dry) app.db.run(`UPDATE workflow_runs SET contact_id = ? WHERE id = ? AND status = 'running'`, out.contact_id, run.id);
       }
       const set = out.vars || out.fields ? { ...(out.vars ? { vars: out.vars } : {}), ...(out.fields ? { fields: out.fields } : {}) } : undefined;
       log.push({ at: now(), step: step.id, type: step.type, result: out.result, input: clipLog(input), ...(out.output !== undefined ? { output: clipLog(out.output) } : {}), ...(set ? { set: clipLog(set, 800) } : {}), ms: Date.now() - started, ...(dry ? { dry: true } : {}) });
@@ -731,6 +736,7 @@ export async function execute(app: App, run: RunState, wf: any, opts: ExecOption
       }
       cursor = advance(steps, here);
     } catch (e) {
+      if (opts.isRunning && !opts.isRunning()) return done('stopped');
       const ignored = step.continue_on_error === true;
       log.push({ at: now(), step: step.id, type: step.type, error: (e as Error).message, ...(ignored ? { ignored: true } : {}), ...(input ? { input: clipLog(input) } : {}), ms: Date.now() - started, ...(dry ? { dry: true } : {}) });
       // "Fehler ignorieren und weiter" on the step: logged, never reported, and the run goes on even when the workflow stops on errors.

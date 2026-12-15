@@ -22,7 +22,7 @@ const validDay = (s: string) => YMD.test(s) && new Date(`${s}T00:00:00Z`).toISOS
 
 // --- date-specific hours -------------------------------------------------------------------------
 
-function cleanWindows(input: unknown, day: string): Windows {
+export function cleanWindows(input: unknown, day: string): Windows {
   if (!Array.isArray(input)) throw bad(`Zeiten für ${day}: Liste von Zeitfenstern erwartet`);
   const out: Windows = [];
   for (const w of input) {
