@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 /**
  * web/public/sw.js on iPhone and iPad (docs/ios-web-app.md): what it does for the number on the app icon, notification clicks that
  * must open the right page of the installed app (and never another site), subscriptions that the push service replaces, the
- * offline page and a small answer cache (iOS evicts storage under pressure). The caching rules are in service-worker.test.ts.
+ * offline page and retention of API data (iOS evicts storage under pressure). The caching rules are in service-worker.test.ts.
  */
 
 const SOURCE = readFileSync(join(resolve(__dirname, '..'), 'web/public/sw.js'), 'utf8');
@@ -186,12 +186,9 @@ describe('service worker – offline page and answer cache', () => {
     expect(html).not.toMatch(/<script|src=|href=/); // nothing it needs from outside
   });
 
-  it('keeps at most 80 answers per device and drops the oldest first', async () => {
-    const w = worker({ fetch: (url) => new Response(JSON.stringify({ n: url.searchParams.get('n') }), { headers: { 'content-type': 'application/json' } }) });
-    for (let i = 0; i < 100; i++) await w.fire('fetch', { request: { url: `${ORIGIN}/api/contacts?n=${i}`, method: 'GET', mode: 'cors', headers: new Headers({ 'x-location-id': 'l1' }) } });
-    const keys = [...w.store.get('pghl-api-v2')!.keys()];
-    expect(keys).toHaveLength(80);
-    expect(keys.some((k) => k.includes('n=0&') || k.includes('n=0 '))).toBe(false);
-    expect(keys.some((k) => k.includes('n=99&'))).toBe(true);
+  it('keeps no contacts in persistent storage, even after 100 list requests', async () => {
+    const w = worker({ fetch: (url) => Response.json({ n: url.searchParams.get('n') }) });
+    for (let i = 0; i < 100; i++) await w.fire('fetch', { clientId: 'tab', request: { url: `${ORIGIN}/api/contacts?n=${i}`, method: 'GET', mode: 'cors', headers: new Headers({ 'x-location-id': 'l1' }) } });
+    expect(w.store.size).toBe(0);
   });
 });

@@ -1,8 +1,8 @@
 name: CLA
 
 # CLA Assistant Lite: a contributor signs CLA.md once by commenting on a pull request; the signatures are
-# stored in this repository (signatures/version1/cla.json on the branch `cla-signatures`, created on first use).
-# The action never checks out or runs the pull request's code, so pull_request_target is safe here.
+# stored in this repository (signatures/version1/cla.json on the designated branch `cla-signatures`).
+# Keep this privileged job limited to the pinned action; never check out or run pull request code.
 
 on:
   issue_comment:
@@ -10,22 +10,22 @@ on:
   pull_request_target:
     types: [opened, closed, synchronize]
 
-permissions:
-  actions: write
-  contents: write
-  pull-requests: write
-  statuses: write
+permissions: {}
 
 jobs:
   cla:
     name: CLA signed
     runs-on: ubuntu-latest
+    permissions:
+      actions: write # The action reruns the last failed CLA workflow after signing.
+      contents: write # Read and update the signature JSON in this repository.
+      pull-requests: write # Read contributors, update PR comments and lock closed PRs.
     if: >-
       github.event_name == 'pull_request_target' ||
       (github.event.issue.pull_request && (github.event.comment.body == 'recheck' ||
       github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA'))
     steps:
-      - uses: contributor-assistant/github-action@v2.6.1
+      - uses: contributor-assistant/github-action@ca4a40a7d1004f18d9960b404b97e5f30a505a08 # v2.6.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:

@@ -3,15 +3,14 @@
  *   in the cache: a shell that references files we do not have would start a blank page.
  * - Hashed files (/assets/*) are cached only when they really are what their name says (200, not an HTML page that a
  *   proxy or an old server sent instead). A missing file (404 after a deploy) is passed through and never cached.
- * - /api: network first; the last good answer is the offline fallback (per sub-account, cleared on logout).
+ * - /api: network only, except for a short-lived, in-memory copy of public UI language codes.
  * - Push: shows the notification, sets the number on the app icon (Badging API) and re-subscribes when the push service
  *   replaces the subscription; a click opens or focuses the app at the right page (only paths inside /app).
  * - iPhone/iPad: the offline page is plain HTML with its own styles (works without the app's CSS), the API cache stays small
  *   (iOS evicts a site's storage under pressure; docs/ios-web-app.md).
  * Tests: tests/service-worker.test.ts and tests/service-worker-ios.test.ts run this very file against fake caches. */
-const VERSION = 'v2';
+const VERSION = 'v3';
 const SHELL = `pghl-shell-${VERSION}`;
-const API = `pghl-api-${VERSION}`;
 const ICONS = ['/icon.svg', '/icon-192.png', '/badge-72.png'];
 /** Small scripts without a hash in their name: network first, the cached copy only when offline. */
 const BOOT = ['/theme-boot.js', '/boot-guard.js'];
@@ -71,7 +70,10 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
-      for (const key of await caches.keys()) if (key.startsWith('pghl-') && !key.endsWith(VERSION)) await caches.delete(key);
+      // Older workers stored CRM responses in Cache Storage. Remove every generation before taking control.
+      for (const key of await caches.keys()) {
+        if (key.startsWith('pghl-api-') || (key.startsWith('pghl-shell-') && key !== SHELL)) await caches.delete(key);
+      }
       await self.clients.claim();
     })(),
   );
@@ -156,54 +158,82 @@ async function fresh(request) {
   }
 }
 
-/** Entries kept per answer cache: iOS may evict a whole site's storage when space runs short, so the cache stays small. */
-const API_MAX_ENTRIES = 80;
-async function trim(cache, max) {
-  try {
-    const keys = await cache.keys();
-    for (const k of keys.slice(0, Math.max(0, keys.length - max))) await cache.delete(k);
-  } catch {
-    /* the cache is only a convenience */
-  }
+// One public response, in this worker's memory only. Never store an API URL, cookie or CRM body on disk.
+// Changing the context also invalidates any reads still in flight in other tabs.
+let context = { scope: '', language: null, revision: 0 };
+function resetContext(scope = '') {
+  context = { scope, language: null, revision: 0 };
 }
 
-async function api(request) {
-  const url = new URL(request.url);
-  url.searchParams.set('__loc', request.headers.get('x-location-id') || '');
-  const key = url.toString();
-  const cache = await caches.open(API);
+function languageKey(request, url, clientId) {
+  if (!clientId || request.method !== 'GET' || url.pathname !== '/api/language' || url.search ||
+      request.headers.has('authorization') || request.cache === 'no-store' || request.credentials === 'omit') return null;
+  return JSON.stringify([clientId, context.scope, request.headers.get('x-location-id'), request.headers.get('accept-language'), request.headers.get('x-pghl-lang')]);
+}
+
+async function rememberLanguage(state, key, revision, res) {
+  state.language = null;
+  const policy = res.headers.get('cache-control') || '';
+  // Require the exact server opt-in. An absent policy, no-store, no-cache or a changed policy fails closed.
+  if (res.status !== 200 || res.redirected || !/^application\/json(?:;|$)/.test(typeOf(res)) ||
+      !/^private,\s*max-age=300$/i.test(policy)) return;
+  const data = await res.clone().json();
+  const valid = (code) => ['de', 'en', 'es'].includes(code);
+  if (!data || Object.keys(data).length !== 2 || !valid(data.lang) || !Array.isArray(data.locales) ||
+      data.locales.length !== 3 || !data.locales.every(valid) || !data.locales.includes(data.lang)) return;
+  if (context !== state || revision !== state.revision) return;
+  state.language = { key, body: JSON.stringify({ lang: data.lang, locales: data.locales }), expires: Date.now() + 300_000 };
+}
+
+async function api(request, url, clientId) {
+  const authChange = url.pathname.startsWith('/api/auth/') && request.method !== 'GET';
+  if (authChange) resetContext();
+  const state = context;
+  const key = languageKey(request, url, clientId);
+  const revision = key ? ++state.revision : 0;
+  let res;
   try {
-    const res = await fetch(request);
-    if (res.status === 401) await caches.delete(API);
-    else if (res.ok && (res.headers.get('content-type') || '').includes('json')) {
-      await cache.put(key, res.clone());
-      await trim(cache, API_MAX_ENTRIES);
+    // Bypass the browser HTTP cache too. Only the worker may reuse a validated language response.
+    res = await fetch(request, { cache: 'no-store' });
+  } catch (err) {
+    if (request.method !== 'GET') throw err;
+    const saved = state.language;
+    if (saved && saved.expires <= Date.now()) state.language = null;
+    if (key && state === context && state.language?.key === key) {
+      return new Response(state.language.body, { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
     }
-    return res;
-  } catch {
-    return (await cache.match(key)) || offlineJson();
+    return offlineJson();
   }
+  if (res.status === 401 || res.status === 403 || authChange) {
+    resetContext();
+  } else if (state === context && url.pathname === '/api/me' && request.method === 'GET') {
+    // The server binds this opaque marker to the authenticated session and its current access.
+    const scope = res.ok && res.headers.get('x-pghl-offline-scope');
+    if (!scope || scope !== state.scope) resetContext(scope || '');
+  } else if (state === context && key && state.revision === revision) {
+    // A malformed response must neither replace the network result nor restore the last good copy.
+    await rememberLanguage(state, key, revision, res).catch(() => undefined);
+  }
+  return res;
 }
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (req.method !== 'GET') {
-    if (url.pathname === '/api/auth/logout') event.waitUntil(caches.delete(API));
-    return;
-  }
+  // Observe denials on writes and auth routes as well as reads. Only GET /api/language can have a fallback.
+  if (url.pathname.startsWith('/api/')) return event.respondWith(api(req, url, event.clientId));
+  if (req.method !== 'GET') return;
   if (req.mode === 'navigate') {
     if (url.pathname === '/app' || url.pathname.startsWith('/app/')) event.respondWith(shell(req, event));
     return;
   }
   if (url.pathname.startsWith('/assets/')) return event.respondWith(asset(req));
   if (BOOT.includes(url.pathname)) return event.respondWith(fresh(req));
-  if (url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/auth/') && !url.pathname.startsWith('/api/push/latest')) return event.respondWith(api(req));
 });
 
 self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'logout') event.waitUntil(caches.delete(API));
+  if (event.data && event.data.type === 'logout') resetContext();
 });
 
 // --- push ---------------------------------------------------------------------

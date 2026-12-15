@@ -4,7 +4,7 @@
 
 Two ways onto your phone: the installable web app (below) or the native [Android app](#android-app).
 
-The interface is an installable web app (PWA): its own icon on the home screen or in the start menu, its own window without a browser bar, it starts offline too (with the data loaded last), and it reports news to your device by push.
+The interface is an installable web app (PWA): its own icon on the home screen or in the start menu, its own window without a browser bar, it can open the interface offline, and it reports news to your device by push.
 
 ## Installing
 
@@ -33,7 +33,7 @@ A click on the notification opens the matching page (and switches to the right s
 - Push needs **HTTPS** (or `localhost`). No third-party services are involved: the app speaks Web Push (VAPID + encrypted messages per RFC 8291) directly with the browsers' push services (Google, Mozilla, Apple, Microsoft).
 - The VAPID keys are created on first start and stored in the database (the private part encrypted). A backup contains them – after a move, existing subscriptions keep working.
 - Optionally set `PGHL_PUSH_CONTACT=mailto:du@example.com` – the push services receive this contact address (default: the first admin's e-mail address).
-- The service worker (`/sw.js`, scope `/app`) caches only the app itself and – for the offline start – the latest API responses of your own account; when you sign out, this cache is deleted. Public pages (booking, forms, invoices, funnels) are left alone. It only keeps files that really are what their name says (never an HTML page under a script name, never an error response), and serves the offline start page only if all the files it needs are in the cache. If the interface does not start, `/boot-guard.js` replaces the blank page after 10 seconds with “The app could not start” (Reload, Clear offline data) – see [Android app](android-app.md#if-the-page-stays-blank-troubleshooting).
+- The service worker (`/sw.js`, scope `/app`) keeps the app files for offline use. Connect to the server to sign in or read CRM records. Only the public language codes can remain in worker memory for up to five minutes. Signing out, changing users or receiving HTTP 401 or 403 clears that copy. Open the app online after an update so the new worker can remove older API caches. Public pages (booking, forms, invoices, funnels) are left alone. It only keeps files that really are what their name says (never an HTML page under a script name, never an error response), and serves the offline start page only if all the files it needs are in the cache. If the interface does not start, `/boot-guard.js` replaces the blank page after 10 seconds with “The app could not start” (Reload, Clear offline data) – see [Android app](android-app.md#if-the-page-stays-blank-troubleshooting).
 - Other modules send their own notifications through `app.services.pushNotify({ locationId | userIds, kind, title, body, url, tag })`.
 
 ## Android app

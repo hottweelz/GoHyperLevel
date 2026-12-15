@@ -47,6 +47,10 @@ jobs:
         run: |
           set -eu
           test_files=(
+            tests/service-worker.test.ts
+            tests/service-worker-ios.test.ts
+            tests/cla-workflow.test.ts
+            tests/dependency-advisories.test.ts
             tests/us-invoicing.test.ts
             tests/us-localization.test.ts
             tests/dashboard-currency-display.test.ts
@@ -111,7 +115,7 @@ jobs:
       - run: npm ci
       - name: Run full suite
         run: >-
-          npx vitest run --maxWorkers=2 --minWorkers=1
+          npx vitest run --maxWorkers=2
           --shard=${{ matrix.shard }}/${{ strategy.job-total }}
           --reporter=default --reporter=json --outputFile.json=full-regression-${{ matrix.shard }}.json
       - uses: actions/upload-artifact@v4

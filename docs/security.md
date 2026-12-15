@@ -220,9 +220,29 @@ your proxy (`PGHL_PROXY_HOPS`), never one a client made up.
   privacy notice or shorten `PGHL_BACKUP_KEEP`.
 
 ### Supply chain
-`package-lock.json` pins every package with an integrity hash (`npm ci`). `npm audit --omit=dev`: 0 known
-issues at the time of the review. The Docker image runs as the unprivileged `node` user; the compose file drops
-all capabilities. CI workflows should pin third-party actions by commit SHA.
+
+Run `npm ci` and `npm audit --package-lock-only --ignore-scripts --json` in the repository root and
+again in `docs-site`. Count unique package and advisory ID pairs in the advisory objects under
+`vulnerabilities.*.via`. Parent names in that list refer to the same underlying reports.
+Use `npm audit --omit=dev` in the root to check runtime dependencies separately.
+
+The December 14, 2026 check found 12 matches in the app and five in the docs before the update.
+The updated app has zero matches. Three moderate advisories remain in the docs build for `css-what@7.0.0`. They are
+[GHSA-4x64-245j-54h4](https://github.com/advisories/GHSA-4x64-245j-54h4),
+[GHSA-2xp8-p559-r942](https://github.com/advisories/GHSA-2xp8-p559-r942) and
+[GHSA-9j36-46c5-8qff](https://github.com/advisories/GHSA-9j36-46c5-8qff).
+Review SVG and CSS inputs before building the docs. Astro 7.5.1 uses SVGO 4.1.0. SVGO requires
+`css-what` 7 directly and through `css-select` 6. Both ranges exclude the fixes in 8.1.0.
+Update the parent packages when both paths support a fixed version. Run the audit and the docs
+build again. Do not force a major version through an override.
+
+The [CLA action](https://github.com/contributor-assistant/github-action/tree/ca4a40a7d1004f18d9960b404b97e5f30a505a08)
+runs at the reviewed v2.6.1 commit. The workflow grants no permissions by default. Only the CLA job
+can update PR discussions, write signatures and rerun failed workflows. Keep PR code out of this job.
+A repository that collects signatures must have a writable `cla-signatures` branch before the first
+signature. Review the bundled entry point and its API calls before you change the pin.
+
+The Docker image runs as the unprivileged `node` user. The Compose file drops all capabilities.
 
 ## Hardening checklist for self-hosters
 

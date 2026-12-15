@@ -262,7 +262,14 @@ export const coreModule: Module = {
       ).map(({ prefs, ...loc }) => ({ ...loc, currency: invoiceCurrency({ settings: JSON.parse(prefs) }) }));
       // Modules add fields of their own to the user (app.services.meFields, e.g. the UI language of modules/language.ts).
       const extra = ((app.services.meFields ?? []) as ((user: typeof u) => Record<string, unknown>)[]).reduce((o, fn) => ({ ...o, ...fn(u) }), {});
-      return { user: { ...extra, ...u }, locations: visibleLocations(app, u, locs) };
+      const locations = visibleLocations(app, u, locs);
+      // Give the worker an opaque partition marker. The session cookie and profile stay out of its cache.
+      const sid = ctx.cookies[SESSION_COOKIE];
+      if (sid && !ctx.viaApiKey) {
+        const partition = ['offline-v1', sid, u.id, u.role, u.permissions, locations.map((l) => l.id)];
+        ctx.res.setHeader('x-pghl-offline-scope', sha256(JSON.stringify(partition)));
+      }
+      return { user: { ...extra, ...u }, locations };
     });
 
     router.post('/api/me/password', 'user', async (ctx) => {

@@ -129,6 +129,26 @@ describe('the language preference on the server', () => {
     expect(de.lang).toBe('de');
   });
 
+  it('allows only public locale metadata offline and binds the session to its current permissions', async () => {
+    const language = await t.api.get('/api/language');
+    expect(language.headers.get('cache-control')).toBe('private, max-age=300');
+    expect(language.headers.get('vary')).toContain('Accept-Language');
+    const me = await t.api.get('/api/me');
+    expect(me.headers.get('cache-control')).toBe('no-store');
+    const scope = me.headers.get('x-pghl-offline-scope');
+    expect(scope).toMatch(/^[a-f0-9]{64}$/);
+    expect((await t.api.get('/api/contacts')).headers.get('cache-control')).toBe('no-store');
+    const id = me.data.user.id;
+    const previous = t.app.db.get('SELECT permissions FROM users WHERE id = ?', id)!.permissions;
+    try {
+      t.app.db.run("UPDATE users SET permissions = '[]' WHERE id = ?", id);
+      const changed = await t.api.get('/api/me');
+      expect(changed.headers.get('x-pghl-offline-scope')).not.toBe(scope);
+    } finally {
+      t.app.db.run('UPDATE users SET permissions = ? WHERE id = ?', previous, id);
+    }
+  });
+
   it('keeps each person’s choice on the user and hands it to the app with /api/me', async () => {
     expect((await t.api.get('/api/me')).data.user.lang).toBeNull();
     expect((await t.api.get('/api/me/language', { 'accept-language': 'en' })).data).toMatchObject({ lang: null, auto: 'en' });
