@@ -1,5 +1,37 @@
 # AI handoff
 
+## 2026-12-14 19:40 EST · Codex · Phase 2 financial accuracy
+
+Merged `codex/phase-2-financial-accuracy` into fork main at `12f3843` after verifying Phase 1 at `0e58511` on the OptiPlex. Codex owned accounting, Stripe, integration, verification, Git and deployment. Luna traced posting paths. Terra 6.1 checked the ad report and rule runner together. Sol 6.1 handled payout integrity and a separate review of the paths that can post money or approve transfers.
+
+### Changes and verification
+
+- Finding 6, `fef41c8`. Guarded invoice, credit, payment, refund, bank and reversal paths in `server/services/acc-{autopost,ledger}.ts` and `server/modules/accounting-{autopost,bank}.ts`. The review identified two more paths for a foreign bank line. Both now reject the transaction before a write. Updated `docs/backoffice.md` and `docs/invoicing.md`. All 14 tests in `tests/accounting-currency.test.ts` passed.
+- Finding 7, `122f7ea`. Updated `server/{modules,services}/affiliates.ts`, `web/src/pages/Affiliates.tsx`, both `agency.ts` catalogs, `docs/growth.md` and `docs/api.md`. Split balances and thresholds by currency. Invalid batches leave commissions unassigned. Blocked mixed historical payouts from export and confirmation. All 10 tests in `tests/affiliate-payout-currency.test.ts` passed. Chrome saved both thresholds and showed USD 42 for manual payment and EUR 33 for SEPA. The export link contained only the EUR ID.
+- Finding 11, `19c88c8`. Updated `server/services/acc-autopost.ts` and `docs/backoffice.md`. The Stripe fixture required 11 pages. The old code recorded 7,000 cents. The new code recorded 7,007 cents once. All seven tests in `tests/stripe-fee-pagination.test.ts` passed, including incomplete responses and retries.
+- Finding 12, `fe8c0dd`. Updated `server/modules/ads.ts`, `server/modules/ads-rules.ts` and `docs/ads-manager.md`. The runner skips monetary comparisons for ambiguous currencies in dry runs and automatic runs. All 12 tests in `tests/ads-rule-currency.test.ts` passed.
+- Compared the same test files with an archive of fork main `a0594b9`. All 40 regression cases failed there and three controls passed. The branch passed all 43. The focused Vitest run passed 220/220. Used local fixtures and mock providers. Ran `npm run typecheck`, `npm run build`, `npm run i18n:check`, `npm run docs:check` and `git diff --check`. All passed.
+- Compared all 461 files on Node 22.23.4 with the saved 445-file upstream `565b193` baseline. Four Vitest shards with two workers each produced 6,280 passes, 12 failures, eight skips and a cloud isolation teardown timeout. A local connection reset interrupted the record access test before cleanup and affected the next assertion. Reran both complete files separately on the same tree. Record access passed 6/6 and cloud isolation passed 9/9. After those reruns, 6,282 passed, eight skipped and 10 failed. All remaining failures matched upstream in Office (4), mobile (2), XR (2), voice (1) and request limits (1). No new failures or skips. Kept the original baseline.
+
+### Sandbox and recovery
+
+- Built `gohyperlevel-local:12f3843` on the OptiPlex from the verified merge archive. The linux/amd64 image ID is `sha256:39417592cb697bc28b110dddaf5b9180def376bc3c96e3ff3a28f4e0b6d09c31`. Verified the OCI revision, Node 22.24.0 and UID 1000. On an isolated copy, checked the compiled currency guards and the encrypted restore. The restored database SHA-256 matched.
+- Kept `gohyperlevel-local:rollback-0e58511` and the private configuration and volume archive in `~/gohyperlevel-rollback/pre-12f3843`. Verified all six restored files. The only new migration, `affiliates:002-payout-thresholds`, increased the count from 310 to 311. The new threshold map defaults to `{}`. The sandbox had no programs, commissions, payouts or ledger entries. A separate migration test preserved a zero threshold and the existing USD commission.
+- Verified SQLite integrity and foreign keys, the issued invoice, both audit rows, prior migrations, settings, application secret and account data. The new service stopped in 337 ms with exit 0. After an explicit start, strict health returned HTTP 200 with zero automatic restarts. The sandbox remains en-US and USD with demo mode and bookkeeping off. All 13 other running containers kept their IDs, start times and restart counts.
+
+### Lessons learned
+
+- **Mistake** — The app could label a foreign amount as EUR, add different currencies or post an incomplete fee total.
+- **Root cause** — Some write paths trusted a default currency, a report for display or a fixed page count.
+- **Future trigger** — A change groups money, imports a bank line, posts a reversal, reads a provider list or acts on a spend threshold.
+- **Required behavior change** — Check the currency at the write or decision point. Reject ambiguous totals. Complete pagination before posting.
+- **Verification step** — Check USD and EUR controls, a mixed payout, a zero-spend mixed window and a payout with more than 1,000 transactions. Verify rejected operations leave records unchanged.
+- **Durable memory update** — Updated the financial rules in `MEMORY.md`. Followed the local `AGENTS.md` and STE documentation guidance. Preserved the local untracked instruction file.
+
+### Known issues and next steps
+
+Keep bookkeeping off. These changes do not repair historical entries. Before using older data, reconcile foreign postings and Stripe fees, and check whether any mixed payouts were transferred. Regenerate only unpaid open payouts. No GHL migration, provider transfer or upstream PR #47 change occurred.
+
 ## 2026-12-14 18:47 EST · Codex · Phase 1 backup and recovery
 
 Merged the five data protection fixes from `codex/phase-1-data-protection` into fork main at `0e58511`. Codex owned integration, tests, Git and the OptiPlex rollout. Terra 6.1 handled restore staging, Luna checked local retention and Sol 6.1 handled key rotation and an independent recovery review. Scope excluded GHL imports, financial automation, Android, the German demo and upstream PR #47.

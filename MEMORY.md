@@ -17,7 +17,13 @@
 - For a new upstream release, compare the full fork suite against the fetched upstream revision on the same runtime. Check every tracked test file, exact failing assertions, suite errors and skips. The historical CI list alone cannot establish the new release baseline.
 - Use `en-US` for English UI formats. Read the resolved currency from the selected location in `/api/me`. An explicit document, transaction or plan currency takes priority. Group amounts by currency and never relabel stored amounts. Session requests to agency admin routes must use the selected location header for defaults.
 - Translate built-in labels before substituting user values. Apply English starter copy when creating or previewing a design. Preserve edited text, template identifiers, German defaults, values and dates. Run `tests/us-localization.test.ts` and `tests/dashboard-currency-display.test.ts` for currency and language changes.
-- The EUR ledger, DATEV, SEPA and affiliate payout processor have separate financial constraints. Display localization provides no conversion. Keep bookkeeping off for USD invoices until posting has a currency policy. Review payouts and ad rules before using mixed currencies.
+
+## Financial accuracy
+
+- Keep bookkeeping off on the USD sandbox. The ledger and DATEV use EUR. Never convert a value by changing its currency label. Check the source currency before issue, payment, refund or reversal. Only EUR bank lines can pay a receipt, settle an invoice or create a manual booking.
+- Group approved commissions by partner and currency. Use the program's `payout_thresholds` override for that currency or apply `payout_threshold_cents` independently. Zero is valid. Keep refund adjustments in the original currency. Reject unknown codes and mismatched payout lines. Use SEPA only for EUR. A SEPA preference requires manual payment for other currencies.
+- Follow Stripe balance transaction pages until `has_more` is false. Validate each page before posting a single fee total. A payout and its fees have separate source keys. Reconcile older postings separately.
+- For monetary ad rules, require one known currency across the campaign history and a matching rule currency. A minimum spend makes a rule monetary. Never treat a display fallback or a mixed total of zero as a valid comparison.
 
 ## Backup and recovery
 
