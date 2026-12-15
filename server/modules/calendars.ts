@@ -7,6 +7,7 @@ import { addDaysYmd, formatInTz, isValidTz, ymdInTz, zonedToUtc } from '../core/
 import { id, now, slugify, token } from '../core/util.js';
 import { addTags, contactVars, getContact, logActivity, upsertContact } from '../services/contacts.js';
 import { notifyTeam, sendToContact } from '../services/messaging.js';
+import { sendLegacyReminders } from '../services/booking-messages.js';
 import { createOpportunity } from '../services/opportunities.js';
 import { locationEnglish } from '../services/location-money.js';
 import { cleanWindows, limitBlocks, normalizeBookingSettings, todayOf, windowsFor } from '../services/booking-rules.js';
@@ -375,6 +376,17 @@ export const calendarsModule: Module = {
     ],
     // Which reminder / follow-up / no-show message went out for which start time ({id: start_at}, services/booking-messages.ts).
     ['002-reminders-sent', `ALTER TABLE appointments ADD COLUMN reminders_sent TEXT NOT NULL DEFAULT '{}';`],
+    ['003-booking-deliveries', `
+      CREATE TABLE booking_deliveries (
+        appointment_id TEXT NOT NULL REFERENCES appointments(id) ON DELETE CASCADE,
+        start_at TEXT NOT NULL, message_key TEXT NOT NULL, channel TEXT NOT NULL,
+        status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+        attempted_at TEXT NOT NULL, retry_at TEXT, message_id TEXT, reason TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (appointment_id, start_at, message_key, channel)
+      );
+      CREATE INDEX booking_deliveries_noshow_retry ON booking_deliveries(retry_at)
+        WHERE message_key = 'noshow' AND status = 'failed';
+    `],
   ],
   register(app) {
     const { db, router } = app;
@@ -612,32 +624,7 @@ export const calendarsModule: Module = {
       return { ok: true };
     });
 
-    // --- reminders ------------------------------------------------------------
-    app.onTick(async () => {
-      const due = db.all(
-        `SELECT a.* FROM appointments a JOIN calendars k ON k.id = a.calendar_id
-         WHERE a.status = 'confirmed' AND a.reminder_sent = 0 AND a.contact_id IS NOT NULL AND a.start_at > ?
-         AND COALESCE(json_extract(k.settings, '$.reminder_hours'), 0) > 0
-         AND json_extract(k.settings, '$.reminders') IS NULL
-         AND a.start_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+' || json_extract(k.settings, '$.reminder_hours') || ' hours')
-         AND a.created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-10 minutes')`,
-        new Date().toISOString(),
-      );
-      for (const row of due) {
-        // Claimed as it is now: sending the reminders before it took a while – an appointment cancelled or moved meanwhile gets none.
-        if (!db.run(`UPDATE appointments SET reminder_sent = 1 WHERE id = ? AND status = 'confirmed' AND reminder_sent = 0 AND start_at = ?`, row.id, row.start_at).changes) continue;
-        const a = db.get<any>('SELECT * FROM appointments WHERE id = ?', row.id)!;
-        const cal = parseJson(db.get<CalendarRow>('SELECT * FROM calendars WHERE id = ?', a.calendar_id)!, ['availability', 'settings']);
-        const vars = { contact: contactVars(getContact(app, a.location_id, a.contact_id)), ...apptVars(app, a, cal) };
-        await sendToContact(app, a.location_id, {
-          contactId: a.contact_id,
-          channel: 'email',
-          subject: render(cal.settings.reminder_subject || (locationEnglish(app, cal.location_id) ? EN_SETTINGS : DEFAULT_SETTINGS).reminder_subject, vars),
-          body: render(cal.settings.reminder_body || (locationEnglish(app, cal.location_id) ? EN_SETTINGS : DEFAULT_SETTINGS).reminder_body, vars),
-          source: 'Terminerinnerung',
-          ignoreDnd: true,
-        });
-      }
-    });
+    // Legacy calendars share the durable per-channel sender with the reminder-list scheduler.
+    app.onTick(async () => { await sendLegacyReminders(app); });
   },
 };

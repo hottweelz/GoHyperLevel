@@ -13,6 +13,10 @@ Already there before: duration, interval, **buffer** (minutes around every appoi
 
 ## Special days (holidays and extra hours)
 
+Use a 24-hour clock from `00:00` through `23:59` for weekly hours and special days.
+Each window must start before it ends. Two windows can meet at the same time.
+If a time is invalid or windows overlap, the API rejects the change and keeps the saved hours.
+
 `date_overrides`: `{"2026-12-24": [], "2026-12-27": [["10:00", "12:00"]]}` – an empty list closes that day, windows **replace** the weekly hours of that date. At most 366 entries; past days are dropped when the calendar is saved. In the editor: **Verfügbarkeit → Abweichende Tage**.
 
 ## Reminders by e-mail and SMS
@@ -23,6 +27,15 @@ Already there before: duration, interval, **buffer** (minutes around every appoi
 - SMS goes out only when an **SMS provider** is set up for the sub-account (not just "log"), the contact has a phone number and has not switched on *Nicht stören*. The e-mail reminder is a service mail like the confirmation and ignores *Nicht stören*.
 - Each reminder is sent **once per start time**; moving an appointment starts its reminders again. A reminder whose moment was **before the booking** is skipped (the confirmation just went out); when several are due at once (for example after downtime) only the closest one is sent.
 - Calendars without a `reminders` list keep the single reminder (`reminder_hours`) they had; setting `reminders: null` returns to it.
+
+The scheduler records the result for each channel. After a temporary rejection,
+it retries that channel after 5, 10, 20 and 40 minutes, while the message is
+still due. It checks consent again before each attempt. It never repeats a
+successful channel or a channel blocked by consent for that reminder.
+
+If the provider reply is lost, check the provider log before you send manually.
+The scheduler keeps the claim in `booking_deliveries` and does not replay it.
+Existing completion records remain in effect after the update.
 
 ## Follow-up and no-show
 
