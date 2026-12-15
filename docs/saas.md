@@ -42,6 +42,16 @@ The key and the signing secret are stored encrypted and never sent to the browse
 
 Protection: required fields are checked, already used e-mail addresses are rejected (“please sign in”), an invisible spam field, at most 10 attempts per hour and IP (free plans: 3 new accounts).
 
+## Find a sub-account
+
+The customer list shows 100 accounts per page. A name search checks all pages.
+The settings selector loads only the account names and IDs.
+
+For API clients, `GET /api/saas/locations` returns an array in name and ID order.
+It returns 100 rows by default. Use `limit` from 1 to 200 and a zero-based `offset`.
+Increase the offset by the number of rows received until the response is shorter than the
+page size. Use `q` to search by name. For names and IDs only, use `GET /api/saas/location-options`.
+
 ## Putting existing sub-accounts on a plan
 
 Agency → SaaS → Customer subscriptions → **Plan**:

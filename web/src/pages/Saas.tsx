@@ -484,21 +484,31 @@ function AccountEditor({ row, plans, onClose, onSaved }: { row: any; plans: any[
   );
 }
 
+const SAAS_LOCATION_PAGE_SIZE = 100;
+
 function Accounts() {
   const t = useT('agency');
-  const rows = useLoad(() => api.get<any[]>('/api/saas/locations'), []);
+  const navT = useT('onboarding');
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(0);
+  // Fetch one extra row to tell whether the next page exists without a second count query.
+  const rows = useLoad(() => {
+    const params = new URLSearchParams({ limit: String(SAAS_LOCATION_PAGE_SIZE + 1), offset: String(page * SAAS_LOCATION_PAGE_SIZE), q });
+    return api.get<any[]>(`/api/saas/locations?${params}`);
+  }, [q, page]);
   const plans = useLoad(() => api.get<any[]>('/api/saas/plans'), []);
   const signups = useLoad(() => api.get<any[]>('/api/saas/signups'), []);
   const [edit, setEdit] = useState<any>(null);
-  const [q, setQ] = useState('');
-  if (!rows.data || !plans.data) return <Spinner />;
-  const list = rows.data.filter((r) => !q || r.name.toLowerCase().includes(q.toLowerCase()));
+  if (!plans.data) return <Spinner />;
+  const list = rows.data?.slice(0, SAAS_LOCATION_PAGE_SIZE) ?? [];
   return (
     <>
       <div className="actions" style={{ marginBottom: 12 }}>
-        <Input value={q} onChange={setQ} placeholder={t('Sub-Account suchen…')} style={{ maxWidth: 280 }} />
+        <Input value={q} onChange={(value) => { setQ(value); setPage(0); }} placeholder={t('Sub-Account suchen…')} style={{ maxWidth: 280 }} />
         <span className="muted small">{t('Verbrauch: aktueller Monat')}</span>
       </div>
+      {rows.error && <div role="alert">{rows.error}</div>}
+      {rows.loading && <Spinner />}
       <div className="table-wrap">
         <table className="t">
           <thead>
@@ -546,6 +556,13 @@ function Accounts() {
           </tbody>
         </table>
       </div>
+      {(page > 0 || (rows.data?.length ?? 0) > SAAS_LOCATION_PAGE_SIZE) && (
+        <div className="actions" style={{ marginTop: 12 }}>
+          <button className="btn secondary" disabled={rows.loading || page === 0} onClick={() => setPage((p) => p - 1)}>{navT('Zurück')}</button>
+          <span>{page + 1}</span>
+          <button className="btn secondary" disabled={rows.loading || (rows.data?.length ?? 0) <= SAAS_LOCATION_PAGE_SIZE} onClick={() => setPage((p) => p + 1)}>{navT('Weiter')}</button>
+        </div>
+      )}
       {signups.data && signups.data.length > 0 && (
         <div className="card" style={{ marginTop: 14 }}>
           <h3 style={{ marginTop: 0 }}>{t('Anmeldungen über die Anmeldeseite')}</h3>
@@ -604,7 +621,7 @@ const HOOK_EVENTS = ['checkout.session.completed', 'customer.subscription.create
 function Settings({ data, onChange }: { data: any; onChange: (s: any) => void }) {
   const t = useT('agency');
   const snaps = useLoad(() => api.get<any[]>('/api/snapshots'), []);
-  const locs = useLoad(() => api.get<any[]>('/api/saas/locations'), []);
+  const locs = useLoad(() => api.get<any[]>('/api/saas/location-options'), []);
   const [keys, setKeys] = useState({ secret_key: '', webhook_secret: '' });
   const [f, setF] = useState<any>(() => ({ ...data, unit_cost: { ...data.unit_cost } }));
   const [busy, setBusy] = useState(false);
