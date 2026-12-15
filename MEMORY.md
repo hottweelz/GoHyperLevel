@@ -12,11 +12,18 @@
 - Check the new service with a timed 30-second Compose stop and an explicit start. Require exit 0, healthy status, zero automatic restarts and unchanged data. For OptiPlex release checks, run demo seeding only in a disposable container with an empty temporary `/data` and networking disabled. Keep demo mode off on the live service.
 - The demo CLI and demo-mode resets share `PGHL_DEMO_LANG=en`. German is the default. Keep programmatic selectors, random draw order and relative dates stable across translations.
 - The interface supports German, English and Spanish independently of demo records and invoice language. Use upstream catalogs and server data translations for agency and integration text. Invoice ranges and tax labels follow the UI. Issued documents retain the language in their snapshots.
-- Fork CI gates the focused checks. The full-suite report compares exact failing assertions with the upstream baseline, and lists known intermittent results separately. Review newly reported failures before changing that baseline.
-- The full regression shards use Node 22.23.4. Before advancing that pin, verify `tests/mcp-sweep.test.ts` on the candidate runtime. Node 22.23.5 crashed in SQLite FTS5 on both upstream and the fork.
+- Fork CI requires the focused checks and the full regression gate. Keep all four shard reports, completion records and exit codes. Check every tracked test file exactly once. Only the named upstream assertions and documented intermittent cases in `scripts/ci-regression-report.mjs` can pass with failures. Never add an exception to clear a new failure.
+- The full regression shards use Node 22.23.4. Node 22.23.5 crashed in SQLite FTS5 on both upstream and the fork. Before changing either the regression runtime or the Docker pins, test SQLite full-text search and the MCP sweep on the candidate. Pin both Docker stages to the same Node patch and to their own official index digests. Run `bash scripts/check-image-runtime.sh <image>` on the built image. See [Check a Node image update](docs/self-hosting.md#check-a-node-image-update).
 - For a new upstream release, compare the full fork suite against the fetched upstream revision on the same runtime. Check every tracked test file, exact failing assertions, suite errors and skips. The historical CI list alone cannot establish the new release baseline.
 - Use `en-US` for English UI formats. Read the resolved currency from the selected location in `/api/me`. An explicit document, transaction or plan currency takes priority. Group amounts by currency and never relabel stored amounts. Session requests to agency admin routes must use the selected location header for defaults.
 - Translate built-in labels before substituting user values. Apply English starter copy when creating or previewing a design. Preserve edited text, template identifiers, German defaults, values and dates. Run `tests/us-localization.test.ts` and `tests/dashboard-currency-display.test.ts` for currency and language changes.
+
+## Workflows and bookings
+
+- Check that a run is still `running` between workflow actions and after each asynchronous result. Limit checkpoints and final writes to active execution. A stop prevents later actions. It cannot recall a request that already left the server.
+- Use `cleanWindows` for weekly calendar hours and date overrides. Accept times from `00:00` to `23:59`. Reject reversed or overlapping windows. Adjacent windows can share a boundary.
+- Keep one delivery record per appointment, start time, message and channel. Respect existing completion markers. Check consent on every attempt. Retry only a confirmed temporary failure while the message is due. Never repeat a success or a policy denial for that message. Do not add new channels to old no-show retries.
+- A lost provider reply or interrupted write can leave an open claim. Check `bookingDeliveryIssues(app, locationId)` and the provider log before manual action. Do not clear a claim just because it is old. See [Reminders](docs/booking.md#reminders-by-e-mail-and-sms).
 
 ## Customer information protection
 

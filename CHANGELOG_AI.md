@@ -1,5 +1,44 @@
 # AI handoff
 
+## 2026-12-14 22:47 EST · Codex · Phase 4 reliability
+
+Verified the Phase 1, 2 and 3 merges and the Phase 3 sandbox on the OptiPlex. Merged `codex/phase-4-reliability` into fork main at `af765a6`. Codex owned integration, the Docker pin, testing, Git and deployment. Luna checked calendar validation. Terra 6.1 handled the workflow state transitions and the CI gate across jobs. Sol 6.1 handled delivery state and independently reviewed duplicate sends, consent and concurrent operations.
+
+### Changes and verification
+
+Compared the regression tests with an archive of fork main `4add462`. Used fictional data and simulated message providers.
+
+- **9** · `d913537` · An action could continue after a stop and overwrite the saved status. In `server/services/workflow-engine.ts`, the engine now checks the state between actions. It saves results only while the run is active. The success, wait and error cases in `tests/workflow-cancellation.test.ts` changed from three failures to three passes.
+- **10** · `23ff5f4` · The schedulers marked a message complete before checking each result. Updated `server/modules/{calendars,booking-extras}.ts`, `server/services/{booking-messages,messaging,channel-kit}.ts` and `docs/booking.md`. The scheduler claims each channel, checks consent on each attempt and retries only confirmed temporary failures. The 28 tests in `tests/booking-delivery.test.ts` went from 22 failures to all passing. They cover transient failure, successful channel retention, consent, restart, lost replies and retry through the no-show scheduler.
+- **13** · `d1a3d72` · Weekly hours checked the text format only. Reused `cleanWindows` from `server/services/booking-rules.ts` in `server/modules/calendars.ts`. Six cases in `tests/calendar-availability-validation.test.ts` failed on main. All seven passed, including adjacent windows and the two limits of the day.
+- **20** · `50e1ec7` · The workflow tolerated failed jobs and reported new failures without blocking the run. Updated `.github/workflows/ci.yml` and added `scripts/ci-regression-report.mjs` and `scripts/ci-regression-reporter.mjs`. The old workflow and report failed nine of the first 12 checks. All 14 cases in `tests/ci-regression.test.ts` passed. New failures and incomplete reports block CI. The exact upstream exception test passed. No exception was added.
+- **20** · `cd37219` · [Run 14](https://github.com/hottweelz/GoHyperLevel/actions/runs/49453177206) caught an existing random failure in `tests/features.test.ts`. Reproduced it on the original main with a valid hyphenated visitor ID. Changed one assertion to check all 24 base64url characters. The same replay passed. The two relevant files passed all 32 tests. Live chat code stayed unchanged.
+- **21** · `ae4e58d` · The floating Node images could select the patch that crashed SQLite. Pinned both stages in `Dockerfile` to Node 22.24.0 and separate official index digests. Updated `tests/docker.test.ts`, the Docker job and `docs/self-hosting.md`. The new pin test failed on main and passed after the change. Ran `bash scripts/check-image-runtime.sh` in CI and on the built sandbox image. All seven tests in `tests/gaps-crm-inbox.test.ts` and 13 in `tests/mcp-sweep.test.ts` passed. The full regression runtime remains Node 22.23.4.
+
+Ran Vitest, build, typecheck, i18n, license, documentation, export and whitespace checks. The CI file passed actionlint 1.7.12. [Branch run 15](https://github.com/hottweelz/GoHyperLevel/actions/runs/49454770581) passed all nine jobs. The focused translation test exceeded 20 seconds once. It passed in the full suite and on a retry of the focused job. No timeout changed. [Merge run 16](https://github.com/hottweelz/GoHyperLevel/actions/runs/49456609580) passed all nine jobs on the first attempt. Downloaded all four reports with `gh run download`. Checked 467 files against Git, fork main `4add462` and upstream `565b193`. The suite had 6,375 passes, zero failures and the same eight skips. The focused job passed 408 tests with one skip.
+
+### Sandbox and recovery
+
+- Built `gohyperlevel-local:af765a6` for linux/amd64 from the verified merge archive. Image ID `sha256:1ca45c993ac48d87841c686ed07b8579a440acdd9ba7f0b36691b3220433923f`. Both the candidate and the running container reported Node 22.24.0 and SQLite 3.54.1.
+- Tested an isolated copy without networking. Retained `gohyperlevel-local:rollback-e54fc8d` and the private configuration and stopped-volume archive in `~/gohyperlevel-rollback/pre-af765a6`. All six restored files matched their checksums. The override changed only the image, source directory and revision. Kept the existing environment and backup keys.
+- Verified the 311 previous migrations and the new `calendars:003-booking-deliveries` migration. The retry index exists. The delivery table was empty. Integrity, foreign keys, existing records, issued invoice, audit and app secret checks passed.
+- Stopped only GoHyperLevel. The candidate stopped in 5.315 seconds with exit 0. After the explicit start, strict health returned HTTP 200 with zero automatic restarts. Bookkeeping and demo mode stayed off. All 13 other containers, including six Rakazo services, kept the same IDs, start times and restart counts.
+
+### Lessons learned
+
+- **Mistake** — A pending request counted as complete. A late action could replace the current workflow status. CI could pass with unexamined failures.
+- **Root cause** — The code did not distinguish an attempt from its result. The workflow wrote stale state. CI did not require complete evidence.
+- **Future trigger** — A change affects an asynchronous action, message transport, test report or Node image.
+- **Required behavior change** — Check current state after each wait. Keep an uncertain send for review. Validate all shard reports. Check the actual image before deployment.
+- **Verification step** — Stop an action while it waits. Fail only one channel. Revoke consent. Simulate a partial report. Run SQLite and MCP in the candidate image.
+- **Durable memory update** — Updated `MEMORY.md` with the cancellation, delivery, calendar, CI and runtime rules. Followed the local `AGENTS.md` and STE rules. Kept the existing untracked instruction file intact.
+
+### Known limits and next steps
+
+GitHub reported action runtime and Android tool deprecation warnings. Review these separately. They did not cause a test failure.
+
+A stop cannot recall a request that has already left the server. Do not replay historical completion markers. If a provider reply is missing, compare `bookingDeliveryIssues(app, locationId)` with provider records before any manual send. Before a future Node update, follow [Check a Node image update](docs/self-hosting.md#check-a-node-image-update). No GHL import or changes to financial automation, backup and restore code, Android, the German demo path or upstream PR #47.
+
 ## 2026-12-14 21:39 EST · Codex · Phase 3 hosted CI
 
 With maintainer approval, Codex restored workflows on the fork's Actions page. The repository API accepted `enabled=true`, but GitHub still rejected dispatch until the fork control showed “Actions Enabled.” The default token stayed read-only. No OptiPlex or upstream changes were made.
