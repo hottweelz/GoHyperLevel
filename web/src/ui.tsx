@@ -57,21 +57,27 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
   const [data, setData] = useState<T | undefined>();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
-  const fnRef = useRef(fn);
-  fnRef.current = fn;
+  // The same counter covers both automatic loads and manual reloads.
+  const load = useRef({ fn, id: 0 }).current;
+  load.fn = fn;
   const reload = useCallback(async () => {
+    const id = ++load.id;
     setLoading(true);
     try {
-      setData(await fnRef.current());
-      setError('');
+      const result = await load.fn();
+      if (id === load.id) {
+        setData(result);
+        setError('');
+      }
     } catch (e) {
-      setError(serverText((e as Error).message));
+      if (id === load.id) setError(serverText((e as Error).message));
     } finally {
-      setLoading(false);
+      if (id === load.id) setLoading(false);
     }
   }, []);
   useEffect(() => {
     void reload();
+    return () => { load.id++; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
   return { data, error, loading, reload, setData };
