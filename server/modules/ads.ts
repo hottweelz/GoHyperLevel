@@ -215,7 +215,8 @@ export const adsModule: Module = {
       const currency = locationCurrency(app, locationId);
       const campaigns = db.all(
         `SELECT platform, campaign_id, MAX(campaign_name) AS campaign_name, SUM(spend_cents) AS spend_cents, SUM(impressions) AS impressions, SUM(clicks) AS clicks,
-           SUM(leads) AS platform_leads, MAX(currency) AS currency
+           SUM(leads) AS platform_leads, MAX(currency) AS currency,
+           COUNT(NULLIF(TRIM(currency), '')) < COUNT(*) AS currency_unknown
          FROM ads_daily WHERE location_id = ? AND date >= ? AND date <= ? GROUP BY platform, campaign_id ORDER BY spend_cents DESC`,
         locationId, from, to,
       );

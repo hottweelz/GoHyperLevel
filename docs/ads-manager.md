@@ -141,6 +141,13 @@ In development mode Meta only delivers leads for people with a role in the app; 
 - **Delete.** Only drafts (and failed attempts) can be deleted in HyperLevel. A campaign that exists at the platform is deleted there (Meta Ads Manager / Google Ads) – HyperLevel only pauses it.
 - **Rules** (*Regeln*): "when *metric* is above/below *value* over the last *N* days (and spent at least *X*), then *pause* or *notify*". Metrics: cost per lead, cost per click, CTR, spend, leads. Evaluated every 30 minutes with fresh numbers, a 24 h cool-down per rule and campaign, a dry run (*Probelauf*) that changes nothing. Every hit is logged and emits `ads.rule_triggered` for workflows (e.g. a Slack message or a task). Cost per lead counts CRM leads first, then platform leads; without any lead the spend counts as the cost.
 
+A spend, cost per lead or cost per click rule requires one known currency for the campaign's full
+reporting period. The currency must match the rule. This check also applies to a minimum spend.
+If the history mixes currencies, a currency is missing or the rule covers accounts with different
+currencies, the app skips the monetary rule. A dry run reports no hit. An automatic run sends no
+notification and does not pause the campaign. Click rate and lead count rules can still run without
+a minimum spend.
+
 ## Offline conversions (Google Ads)
 
 The Google counterpart of the Meta Conversions API: what happens in the CRM goes back to Google Ads as a conversion, so Smart Bidding learns from real deals instead of form fills. Where: **Attribution → Tracking & Werbekonten → Google Ads: Offline-Conversions**. It uses the Google Ads connection above (developer token, OAuth client, refresh token, customer id and login customer id – all sealed in `ads_accounts`); there is nothing else to enter but the conversion actions.
@@ -175,7 +182,7 @@ API (sub-account, area *Einstellungen*): `GET /api/ads/conversions` (settings, c
 | `ghl_ads_update_budget` | creates an approval for a person | not by itself |
 | `ghl_ads_insights` | metrics per campaign (spend, clicks, leads, CPL, ROAS) with the IDs the other tools take | no (read-only) |
 
-Amounts are in the account currency (`20` = 20 €). The HyperLevel Agent uses the same tools and routes; anything under `/api/ads/campaigns|audiences|leadforms|rules|approvals` counts as a sensitive action there and asks the person before it runs, on top of the approval described above.
+Amounts use the account currency. For a USD account, `20` means USD 20. The HyperLevel Agent uses the same tools and routes; anything under `/api/ads/campaigns|audiences|leadforms|rules|approvals` counts as a sensitive action there and asks the person before it runs, on top of the approval described above.
 
 ## API
 
