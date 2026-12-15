@@ -1,5 +1,23 @@
 # AI handoff
 
+## 2026-12-15 08:32 EST · Codex · Focused translation scan timeout
+
+Codex worked on fork main without delegation. At `62d81fe`, the [focused job](https://github.com/hottweelz/GoHyperLevel/actions/runs/49467049162/job/152277943778) timed out after 20.814 s. The same scan passed in 9.130 s in shard 3 and 13.007 s on retry. In `tests/i18n.test.ts`, set a 60 s limit only for the repository scan. Kept all assertions, the 20 s default and the CI gate. Updated this handoff. No app or data changes.
+
+- Delayed one registry read by 20.1 s outside the checkout. The real scan failed at 23.62 s before the fix and passed at 23.80 s after it. Without that delay, `npm run i18n:check` and all 12 language tests passed. The four-worker CI selection on Node 22.23.5 had 408 passes and one skip.
+- Ran four Vitest shards on Node 22.23.4. All 474 files reported. Local results were 6,391 passes, seven failures and eight skips. Four upload errors and two XR path errors also failed on unchanged `62d81fe`. The billing order failure matched the saved upstream result at `tests/pm-time.test.ts:419`. All 21 tests in that file passed in isolation. No new local failure. The local gate flagged the billing order and two upload tests outside its exception list.
+
+### Lessons learned
+
+- **Mistake** — A repository scan used the same time limit as a small unit test.
+- **Root cause** — Parsing the web and server sources can exceed 20 s under concurrent load.
+- **Future trigger** — A focused check times out while its full regression shard passes.
+- **Required behavior change** — Compare both timings and check the assertion before changing a limit.
+- **Verification step** — Reproduce the slow scan and verify the focused job and all four reports on the pushed commit.
+- **Durable memory update** — MEMORY.md update: not needed.
+
+**Next step and note for the next agent** — Check the [main CI run](https://github.com/hottweelz/GoHyperLevel/actions/workflows/ci.yml?query=branch%3Amain) for this commit. Keep the local failures separate from the hosted results. No deployment is required.
+
 ## 2026-12-14 23:56 EST · Codex · Phase 5 scalability and compatibility
 
 Checked the merge and deployment records for Phases 1 to 4. Verified Phase 4 on the OptiPlex. Merged the seven commits from `codex/phase-5-scalability-compatibility` into fork main at `3bd1e39`. The merge tree matched the tested branch.

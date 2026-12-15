@@ -33,7 +33,7 @@ describe('the repository', () => {
   it('every namespace declared complete is translated, nothing German is left in its files, no catalog entry is stale', () => {
     const findings = checkTranslations();
     expect(findings.map((f: any) => `${f.rule} ${f.file}:${f.line} ${f.text}`)).toEqual([]);
-  });
+  }, 60_000); // Parsing the full web and server source can exceed 20 seconds on shared CI runners.
 
   it('the registry the check reads is the one the app loads (languages, namespaces, catalog chunks)', () => {
     const reg = readRegistry();
