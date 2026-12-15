@@ -66,7 +66,14 @@ A posting has one debit account, one credit account, an amount (gross; for `rc19
 
 ### Auto-posting
 
-With *Settings → Auto-posting* on (each part separately), HyperLevel books by itself:
+The ledger accepts EUR only. A USD invoice stays in the invoice system. Automatic posting skips its issue,
+credits, payments, refunds and reversals. The same rule applies to all other non-EUR documents.
+A targeted run records a warning for an unsupported document. A catch-up run selects eligible EUR
+documents before it applies the batch limit. Bank confirmation requires both the invoice and the
+transaction to use EUR. The same restriction applies to receipt payments and manual bank bookings.
+No conversion occurs. Review any earlier foreign-currency postings separately.
+
+Enable each option under *Settings → Auto-posting* to select which EUR transactions to book.
 
 - **Invoices** when they are issued (sent / open): receivable against revenue and output VAT per rate (19/7/0 %); small-business invoices without VAT; reverse-charge, intra-community, export and tax-free invoices on their own revenue accounts (by the invoice's tax treatment). Finalised invoices only – drafts are never booked. A cancelled invoice is reversed by its **Stornorechnung**, and a **Gutschrift** is booked reversed with the original number as reference; on a final invoice the deducted partial invoices are subtracted ([invoicing.md](invoicing.md)).
 - **Payments** (marked paid, partial payments, Stripe checkout) on the payment date: bank (or Stripe clearing account) against the receivable. The booking is idempotent: each source has a key (`invoice:<id>:issue`, `invoice:<id>:pay:<n>`, `stripe:<payout>` …), so a retry or a second start never books twice, and the balance is checked against the ledger.

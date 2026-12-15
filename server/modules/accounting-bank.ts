@@ -4,7 +4,7 @@ import { id, now } from '../core/util.js';
 import { dedupeKey, matchTxn, parseBankFile, type BankTxn, type Candidate, type Match } from '../services/acc-bank.js';
 import { decodeCp1252 } from '../services/acc-datev.js';
 import { ensureIssued, invoiceBalance, postInvoicePayment } from '../services/acc-autopost.js';
-import { bookingDate, chartMap, entryBySourceKey, postEntry, requireEnabled, trail } from '../services/acc-ledger.js';
+import { LEDGER_CURRENCY, isLedgerCurrency, bookingDate, chartMap, entryBySourceKey, postEntry, requireEnabled, trail } from '../services/acc-ledger.js';
 import { isTaxCode } from '../services/acc-vat.js';
 import { actor } from './accounting.js';
 import { markInvoicePaid } from './payments.js';
@@ -63,8 +63,8 @@ export function bankCandidates(app: App, loc: string): Candidate[] {
   // the open amount: what is left after partial payments, credit notes and deducted partial invoices
   const invoices = db.all<{ id: string; number: string; total_cents: number; company: string | null; first_name: string | null; last_name: string | null }>(
     `SELECT i.id, i.number, i.total_cents - i.paid_cents - i.credited_cents - i.deducted_cents AS total_cents, c.company, c.first_name, c.last_name FROM invoices i LEFT JOIN contacts c ON c.id = i.contact_id
-     WHERE i.location_id = ? AND i.kind = 'invoice' AND i.status = 'sent' AND i.total_cents - i.paid_cents - i.credited_cents - i.deducted_cents > 0 LIMIT 2000`,
-    loc,
+     WHERE i.location_id = ? AND i.kind = 'invoice' AND i.status = 'sent' AND UPPER(TRIM(i.currency)) = ? AND i.total_cents - i.paid_cents - i.credited_cents - i.deducted_cents > 0 LIMIT 2000`,
+    loc, LEDGER_CURRENCY,
   );
   const receipts = db.all<{ id: string; invoice_no: string; supplier: string; gross_cents: number | null; net_cents: number | null; reverse_charge: number }>(
     `SELECT id, invoice_no, supplier, gross_cents, net_cents, reverse_charge FROM acc_receipts WHERE location_id = ? AND status = 'booked' AND payment = 'open' AND payment_entry_id IS NULL LIMIT 2000`,
@@ -84,7 +84,7 @@ export function rematchBank(app: App, loc: string, ids?: string[]): number {
   const rows = db.all<TxnRow>(`SELECT * FROM acc_bank_txns WHERE location_id = ? AND status IN ('open', 'matched') ${ids?.length ? `AND id IN (${ids.map(() => '?').join(',')})` : ''}`, loc, ...(ids ?? []));
   // One document is proposed for one line only: the best score keeps it.
   const taken = new Map<string, { txn: string; score: number }>();
-  const results = rows.map((r) => ({ r, m: matchTxn(r, cands) }));
+  const results = rows.map((r) => ({ r, m: isLedgerCurrency(r.currency) ? matchTxn(r, cands) : null }));
   for (const { r, m } of results.sort((a, b) => (b.m?.score ?? 0) - (a.m?.score ?? 0))) {
     if (!m) continue;
     const k = `${m.kind}:${m.id}`;
@@ -192,6 +192,7 @@ export const bankModule: Module = {
     router.post('/api/accounting/bank/txns/:id/confirm', 'location', (ctx) => {
       const settings = requireEnabled(app, ctx.locationId);
       const t = getTxn(ctx.locationId, ctx.params.id);
+      if (!isLedgerCurrency(t.currency)) throw bad('Bankumsätze müssen auf EUR lauten.');
       if (!['open', 'matched'].includes(t.status)) throw bad('Dieser Umsatz ist schon erledigt');
       let m: { kind: string; id: string } | null = null;
       if (ctx.body?.kind && ctx.body?.id) m = { kind: String(ctx.body.kind), id: String(ctx.body.id) };
@@ -212,6 +213,7 @@ export const bankModule: Module = {
         const inv = db.get<any>('SELECT * FROM invoices WHERE id = ? AND location_id = ? AND kind = ?', m.id, ctx.locationId, 'invoice');
         if (!inv) throw notFound('Rechnung nicht gefunden');
         if (inv.status === 'void' || inv.status === 'draft') throw bad('Diese Rechnung ist ein Entwurf oder storniert');
+        if (!isLedgerCurrency(inv.currency)) throw bad('Rechnung und Bankumsatz müssen auf EUR lauten.');
         ensureIssued(app, ctx.locationId, inv, settings);
         const balance = invoiceBalance(app, ctx.locationId, inv.number, settings.mapping.receivable);
         // Already booked as paid (mark as paid by hand): the bank line is only linked to that payment.
@@ -267,6 +269,7 @@ export const bankModule: Module = {
     router.post('/api/accounting/bank/txns/:id/book', 'location', (ctx) => {
       const settings = requireEnabled(app, ctx.locationId);
       const t = getTxn(ctx.locationId, ctx.params.id);
+      if (!isLedgerCurrency(t.currency)) throw bad('Bankumsätze müssen auf EUR lauten.');
       if (!['open', 'matched'].includes(t.status)) throw bad('Dieser Umsatz ist schon erledigt');
       const b = ctx.body ?? {};
       const chart = chartMap(app, ctx.locationId);

@@ -14,6 +14,10 @@ import { TAX_CODES, cleanTaxCode, splitAmount, type TaxCode } from './acc-vat.js
  * action and is never pruned, and whole months can be locked (Festschreibung) for good.
  */
 
+// The ledger has one unit of account. Never treat foreign minor units as euros.
+export const LEDGER_CURRENCY = 'EUR';
+export const isLedgerCurrency = (currency: unknown) => typeof currency === 'string' && currency.trim().toUpperCase() === LEDGER_CURRENCY;
+
 export interface AccSettings {
   enabled: boolean;
   standard: Standard;
@@ -142,6 +146,8 @@ export interface Line {
 }
 
 export interface EntryInput {
+  /** Source currency, when supplied by the originating document. Manual entries use the ledger currency. */
+  currency?: string;
   date: string;
   doc_date?: string;
   due_date?: string | null;
@@ -421,6 +427,7 @@ export function requireEnabled(app: App, locationId: string): AccSettings {
 /** Posts one entry. Idempotent per `source_key`. Throws German errors; nothing is written when a check fails. */
 export function postEntry(app: App, locationId: string, input: EntryInput): { entry: EntryRow; created: boolean } {
   const settings = requireEnabled(app, locationId);
+  if (input.currency !== undefined && !isLedgerCurrency(input.currency)) throw bad('Die Buchhaltung unterstützt nur EUR.');
   if (input.source_key) {
     const existing = entryBySourceKey(app, locationId, input.source_key);
     if (existing) return { entry: existing, created: false };
@@ -451,7 +458,7 @@ export function postEntry(app: App, locationId: string, input: EntryInput): { en
     const entryId = id();
     app.db.run(
       `INSERT INTO acc_entries (id, location_id, seq, number, date, doc_date, due_date, period, text, doc_ref, source, source_id, source_key, postings, currency, party_name, contact_id, receipt_id, document_id, reverses_id, prev_hash, hash, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'EUR', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       entryId,
       locationId,
       seq,
@@ -466,6 +473,7 @@ export function postEntry(app: App, locationId: string, input: EntryInput): { en
       input.source_id ?? null,
       base.source_key,
       JSON.stringify(postings),
+      LEDGER_CURRENCY,
       String(input.party_name ?? '').slice(0, 200),
       input.contact_id ?? null,
       input.receipt_id ?? null,
