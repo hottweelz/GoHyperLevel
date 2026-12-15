@@ -1,4 +1,5 @@
 import { tr } from '../../i18n';
+import { cloneCompat } from '../../clone';
 
 /**
  * The page as the editor sees it: a tree of sections → rows → columns → blocks, and the operations on it. Pure functions (no DOM;
@@ -149,7 +150,7 @@ export function resizeCols(row: Block, spans: number[]): Block {
 export const newCol = (span: number, blocks: Block[] = []): Block => ({ id: uid(), span, blocks });
 export const newRow = (spans: number[]): Block => ({ id: uid(), gap: 24, stack: 'phone', cols: spans.map((s) => newCol(s)) });
 export const newSection = (spans: number[] = [12]): Block => ({ id: uid(), type: 'section', name: '', width: 'normal', pad_y: 64, pad_x: 20, rows: [newRow(spans)] });
-export const newBlock = (type: string, init: Block = {}): Block => ({ id: uid(), type, ...structuredClone(init) });
+export const newBlock = (type: string, init: Block = {}): Block => ({ id: uid(), type, ...cloneCompat(init) });
 
 /** Deep copy with fresh ids everywhere. */
 export function clone<T>(n: T): T {

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import './teamtools.css';
 import { Icon } from '../icons';
 import { api, dt } from '../api';
+import { cloneCompat } from '../clone';
 import { can, useSession } from '../session';
 import { useTags } from '../tags';
 import { Badge, Check, Empty, Field, Input, Modal, Select, Spinner, TagInput, Tabs, act, confirmAsk, useLoad } from '../ui';
@@ -80,14 +81,14 @@ function Rules({ tab }: { tab: string }) {
   const [dirty, setDirty] = useState(false);
   const tags = useTags();
   useEffect(() => {
-    if (loaded.data) (setDraft(structuredClone({ assignment: loaded.data.assignment, sla: loaded.data.sla, business_hours: loaded.data.business_hours, holidays: loaded.data.holidays, auto_close_days: loaded.data.auto_close_days, reply_sets_waiting: loaded.data.reply_sets_waiting, notifications: loaded.data.notifications })), setDirty(false));
+    if (loaded.data) (setDraft(cloneCompat({ assignment: loaded.data.assignment, sla: loaded.data.sla, business_hours: loaded.data.business_hours, holidays: loaded.data.holidays, auto_close_days: loaded.data.auto_close_days, reply_sets_waiting: loaded.data.reply_sets_waiting, notifications: loaded.data.notifications })), setDirty(false));
   }, [loaded.data]);
   if (loaded.error) return <Empty>{loaded.error}</Empty>;
   if (!loaded.data || !draft) return <Spinner />;
   const people: { id: string; name: string }[] = loaded.data.people ?? [];
   const teams: { id: string; name: string }[] = loaded.data.teams ?? [];
   const edit = (fn: (d: any) => void) => {
-    const next = structuredClone(draft);
+    const next = cloneCompat(draft);
     fn(next);
     setDraft(next);
     setDirty(true);

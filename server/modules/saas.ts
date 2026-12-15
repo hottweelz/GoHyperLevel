@@ -1,7 +1,7 @@
 import { locationCurrency, locationEnglish } from '../services/location-money.js';
 import type { App, Module } from '../core/app.js';
 import { parseJson } from '../core/db.js';
-import { HttpError, bad, notFound, str, type Ctx, type User } from '../core/http.js';
+import { HttpError, bad, clampLimit, notFound, num, str, type Ctx, type User } from '../core/http.js';
 import { PERMISSIONS } from '../core/permissions.js';
 import { id, now, normalizeEmail } from '../core/util.js';
 import {
@@ -323,6 +323,8 @@ export const saasModule: Module = {
   ],
   register(app) {
     const { db, router } = app;
+    // SQLite lower() only handles ASCII. Keep the browser's Unicode matching for searches.
+    db.raw.function('saas_lower', { deterministic: true }, (name) => String(name).toLowerCase());
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
     const settings = () => saasSettings(app);
     const hookUrl = () => `${app.baseUrl()}/hooks/stripe-agency`;
@@ -521,19 +523,45 @@ export const saasModule: Module = {
     });
 
     // --- sub-accounts on plans (agency) -------------------------------------------------
-    const accountRow = (l: any) => {
-      const acc = accountOf(app, l.id);
-      return {
-        location_id: l.id,
-        name: l.name,
-        plan: acc ? { id: acc.plan.id, name: acc.plan.name, currency: acc.plan.currency } : null,
-        subscription: acc?.sub ?? null,
-        mrr_cents: acc && PAYING.includes(acc.sub.status) ? monthlyValue(acc.plan, acc.sub.interval) : 0,
-        usage: usageOf(app, l.id),
-        limits: acc?.plan.limits ?? {},
-      };
-    };
-    router.get('/api/saas/locations', 'admin', () => db.all('SELECT id, name FROM locations ORDER BY name').map(accountRow));
+    const formatAccount = (l: { id: string; name: string }, acc: ReturnType<typeof accountOf>, usage: Record<UsageKey, number>) => ({
+      location_id: l.id,
+      name: l.name,
+      plan: acc ? { id: acc.plan.id, name: acc.plan.name, currency: acc.plan.currency } : null,
+      subscription: acc?.sub ?? null,
+      mrr_cents: acc && PAYING.includes(acc.sub.status) ? monthlyValue(acc.plan, acc.sub.interval) : 0,
+      usage,
+      limits: acc?.plan.limits ?? {},
+    });
+    const accountRow = (l: any) => formatAccount(l, accountOf(app, l.id), usageOf(app, l.id));
+    router.get('/api/saas/locations', 'admin', (ctx) => {
+      const limit = clampLimit(ctx.query.get('limit'), 100, 200);
+      const offset = Math.max(0, Math.floor(num(ctx.query.get('offset'), 0)));
+      const query = ctx.query.get('q')?.toLowerCase();
+      const locations = db.all<{ id: string; name: string }>(
+        `SELECT id, name FROM locations ${query ? 'WHERE instr(saas_lower(name), ?)' : ''} ORDER BY name, id LIMIT ? OFFSET ?`,
+        ...(query ? [query] : []), limit, offset,
+      );
+      if (!locations.length) return [];
+      const ids = JSON.stringify(locations.map((l) => l.id));
+      const subs = db.all<Subscription>('SELECT * FROM saas_subscriptions WHERE location_id IN (SELECT value FROM json_each(?))', ids);
+      const plans = db.all<Plan>('SELECT * FROM saas_plans WHERE id IN (SELECT plan_id FROM saas_subscriptions WHERE location_id IN (SELECT value FROM json_each(?)))', ids)
+        .map((p) => parseJson(p, ['features', 'limits', 'overage', 'stripe_synced'])!);
+      const usage = db.all<{ location_id: string; metric: string; count: number }>('SELECT location_id, metric, count FROM saas_usage WHERE month = ? AND location_id IN (SELECT value FROM json_each(?))', monthKey(), ids);
+      const subByLocation = new Map(subs.map((s) => [s.location_id, s]));
+      const planByKey = new Map(plans.map((p) => [p.id, p]));
+      const usageByLocation = new Map<string, Record<UsageKey, number>>();
+      for (const r of usage) {
+        const row = usageByLocation.get(r.location_id) ?? { emails: 0, sms: 0, ai: 0 };
+        if (r.metric in row) row[r.metric as UsageKey] = Number(r.count);
+        usageByLocation.set(r.location_id, row);
+      }
+      return locations.map((l) => {
+        const sub = subByLocation.get(l.id);
+        const plan = sub && planByKey.get(sub.plan_id);
+        return formatAccount(l, sub && plan ? { sub, plan } : undefined, usageByLocation.get(l.id) ?? { emails: 0, sms: 0, ai: 0 });
+      });
+    });
+    router.get('/api/saas/location-options', 'admin', () => db.all('SELECT id AS location_id, name FROM locations ORDER BY name, id'));
     router.get('/api/saas/locations/:id', 'admin', (ctx) => {
       const l = db.get('SELECT id, name FROM locations WHERE id = ?', ctx.params.id);
       if (!l) throw notFound('Sub-Account nicht gefunden');

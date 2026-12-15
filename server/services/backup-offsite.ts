@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { readdir, stat } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { Worker } from 'node:worker_threads';
 import { backupKeys, decryptFile, encryptFile, type BackupKey } from './backup-crypto.js';
 import { parseRetention, type Retention } from './backup-retention.js';
 import { S3Client, type S3Config } from './s3-lite.js';
@@ -123,19 +124,56 @@ export const COUNTED = ['locations', 'users', 'contacts', 'opportunities', 'mess
 
 /** Integrity and row counts of a database file (opened read-only). */
 export function verifyDb(file: string, quick = false): { integrity: string; rows: Record<string, number> } {
-  const db = new DatabaseSync(file, { readOnly: true });
+  return checkDatabase(DatabaseSync, file, quick, COUNTED);
+}
+
+// Keep this function self-contained: the worker executes the same compiled function as the CLI.
+function checkDatabase(Database: typeof DatabaseSync, file: string, quick: boolean, counted: string[]): ReturnType<typeof verifyDb> {
+  const db = new Database(file, { readOnly: true });
   try {
     const integrity = String((db.prepare(quick ? 'PRAGMA quick_check' : 'PRAGMA integrity_check').get() as Record<string, unknown> | undefined)?.[quick ? 'quick_check' : 'integrity_check'] ?? '');
     const rows: Record<string, number> = {};
     // Optional modules can be absent. A read error in an installed table must fail verification.
     const tables = new Set(db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all().map((r) => r.name));
-    for (const t of COUNTED) {
+    for (const t of counted) {
       if (tables.has(t)) rows[t] = Number(db.prepare(`SELECT COUNT(*) AS n FROM "${t}"`).get()!.n);
     }
     return { integrity, rows };
   } finally {
     db.close();
   }
+}
+
+/** The server checks immutable snapshot files off-thread; the stopped-server CLI can still use verifyDb. */
+export function verifyDbAsync(file: string, quick = false): Promise<ReturnType<typeof verifyDb>> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(`
+      (async () => {
+      const { parentPort, workerData } = await import('node:worker_threads');
+      const { DatabaseSync } = await import('node:sqlite');
+      try {
+        const result = (${checkDatabase.toString()})(DatabaseSync, workerData.file, workerData.quick, workerData.counted);
+        parentPort.postMessage({ result });
+      } catch (error) {
+        parentPort.postMessage({ error: {
+          message: error.message, name: error.name, stack: error.stack,
+          code: error.code, errcode: error.errcode, errstr: error.errstr,
+        } });
+      }
+      })();
+    `, { eval: true, workerData: { file, quick, counted: COUNTED } });
+    let received = false;
+    worker.once('message', (message: { result?: ReturnType<typeof verifyDb>; error?: { message: string; name: string; stack?: string; code?: string; errcode?: number; errstr?: string } }) => {
+      received = true;
+      if (message.error) reject(Object.assign(new Error(message.error.message), message.error));
+      else if (message.result) resolve(message.result);
+      else reject(new Error('Database verification worker returned no result'));
+    });
+    worker.once('error', reject);
+    worker.once('exit', (code) => {
+      if (!received) reject(new Error(`Database verification worker exited with ${code} before returning a result`));
+    });
+  });
 }
 
 /** Encrypts and uploads one local file; returns the bytes sent. */
@@ -237,7 +275,7 @@ export async function restoreSnapshot(cfg: OffsiteConfig, o: { stamp?: string; d
     }
     const stagedDb = join(staging, 'pghl.db');
     await downloadDecrypted(s3, manifest.db.key, stagedDb, cfg.keys);
-    const { integrity, rows } = verifyDb(stagedDb);
+    const { integrity, rows } = await verifyDbAsync(stagedDb);
     if (integrity !== 'ok') throw new Error(`integrity_check: ${integrity.slice(0, 300)}`);
     const diff = Object.entries(manifest.rows).filter(([t, n]) => rows[t] !== n);
     if (diff.length) throw new Error(`Zeilen stimmen nicht: ${diff.map(([t, n]) => `${t} ${rows[t] ?? '–'} statt ${n}`).join(', ')}`);

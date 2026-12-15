@@ -1,3 +1,4 @@
+import { dataLang } from '../i18n/data.js';
 import { isInvoiceCurrency } from '../services/invoice-preferences.js';
 import { locationEnglish } from '../services/location-money.js';
 import type { Module } from '../core/app.js';
@@ -5,7 +6,7 @@ import { bad, notFound } from '../core/http.js';
 import { ymdInTz } from '../core/time.js';
 import { id, now } from '../core/util.js';
 import { applyStatus, localOf, refreshRemote } from '../services/ads-ops.js';
-import { cleanRule, describeRule, evaluate, type Rule } from '../services/ads-rules.js';
+import { cleanRule, describeRule, evaluate, type Rule, type RuleDescriptionLanguage } from '../services/ads-rules.js';
 import { PLATFORMS, activity, audit, connected, loadConnection, type Platform } from '../services/ads-store.js';
 
 /**
@@ -70,7 +71,7 @@ export const adsRulesModule: Module = {
       const currencies = [...new Set(connections.map((c) => String(c!.config.currency)))];
       return currencies.length === 1 ? currencies[0] : null;
     };
-    const outRule = (r: any) => ({ ...r, enabled: !!r.enabled, text: describeRule(r, ruleCurrency(r), locationEnglish(app, r.location_id)) });
+    const outRule = (r: any, language: RuleDescriptionLanguage) => ({ ...r, enabled: !!r.enabled, text: describeRule(r, ruleCurrency(r), language) });
 
     /** Does this rule apply to the campaign (platform, and HyperLevel id or platform id)? */
     const applies = (loc: string, r: Rule, platform: Platform, campaignId: string) => {
@@ -142,7 +143,7 @@ export const adsRulesModule: Module = {
     app.services.adsRulesRun = run;
 
     router.get('/api/ads/rules', 'location', (ctx) => ({
-      rules: db.all('SELECT * FROM ads_rules WHERE location_id = ? ORDER BY created_at', ctx.locationId).map(outRule),
+      rules: db.all('SELECT * FROM ads_rules WHERE location_id = ? ORDER BY created_at', ctx.locationId).map((r: any) => outRule(r, dataLang(ctx.req) ?? 'de')),
       log: db.all('SELECT * FROM ads_rule_log WHERE location_id = ? ORDER BY created_at DESC LIMIT 50', ctx.locationId),
     }));
 
@@ -152,7 +153,7 @@ export const adsRulesModule: Module = {
       const row = { id: id(), location_id: ctx.locationId, ...r, enabled: ctx.body?.enabled === false ? 0 : 1, created_by: ctx.user?.id ?? null, created_at: now(), updated_at: now() };
       db.insert('ads_rules', row);
       audit(app, ctx, 'ads.rule.create', `Regel „${row.name}“: ${describeRule(row, ruleCurrency(row), locationEnglish(app, ctx.locationId))}`, { locationId: ctx.locationId, entityId: row.id });
-      return outRule(db.get('SELECT * FROM ads_rules WHERE id = ?', row.id));
+      return outRule(db.get('SELECT * FROM ads_rules WHERE id = ?', row.id), dataLang(ctx.req) ?? 'de');
     });
 
     router.patch('/api/ads/rules/:id', 'location', (ctx) => {
@@ -160,7 +161,7 @@ export const adsRulesModule: Module = {
       if (!cur) throw notFound('Regel nicht gefunden');
       const r = cleanRule({ ...cur, ...ctx.body }, bad);
       db.run('UPDATE ads_rules SET name = ?, platform = ?, campaign_ref = ?, metric = ?, op = ?, value = ?, window_days = ?, min_spend_cents = ?, action = ?, enabled = ?, updated_at = ? WHERE id = ?', r.name, r.platform, r.campaign_ref, r.metric, r.op, r.value, r.window_days, r.min_spend_cents, r.action, ctx.body?.enabled === undefined ? cur.enabled : ctx.body.enabled ? 1 : 0, now(), cur.id);
-      return outRule(db.get('SELECT * FROM ads_rules WHERE id = ?', cur.id));
+      return outRule(db.get('SELECT * FROM ads_rules WHERE id = ?', cur.id), dataLang(ctx.req) ?? 'de');
     });
 
     router.delete('/api/ads/rules/:id', 'location', (ctx) => {

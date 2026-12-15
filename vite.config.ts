@@ -39,6 +39,8 @@ function manualChunks(id: string, { getModuleInfo }: { getModuleInfo: (id: strin
     return undefined;
   }
   if (p.endsWith('/web/src/icons.tsx')) return 'icons';
+  // Settings and site pages also clone drafts. Keep them independent of the email editor.
+  if (p.endsWith('/web/src/clone.ts')) return 'clone';
   if (p.includes('/web/src/pages/EmailBuilder.tsx') || p.includes('/server/services/email-render.ts') || p.includes('/server/services/email-starters.ts')) return 'email-builder';
   if (p.includes('/web/src/charts/')) return 'charts';
   // Workflow builder tools both editors share (list page and the lazy canvas): their own chunk, so the canvas never imports the page's chunk.
@@ -58,6 +60,15 @@ export default defineConfig({
     // as with Vite's default (Chrome 107); a newer syntax feature in the source gets lowered instead of silently
     // leaving older WebViews with a blank page.
     target: ['chrome92', 'edge92', 'firefox90', 'safari15'],
+    modulePreload: {
+      // The HTML entry already imports these three chunks. Do not repeat them in each lazy route's preload list.
+      resolveDependencies(url, deps, { hostType }) {
+        if (hostType === 'html') return deps;
+        const lazy = deps.filter((file) => !/^assets\/(app|react|icons)-[\w-]+\.js$/.test(file));
+        // A dynamic import already fetches its own module. Vite handles CSS separately.
+        return lazy.length === 1 && lazy[0] === url ? [] : lazy;
+      },
+    },
     rollupOptions: { output: { manualChunks } },
   },
   server: {

@@ -66,10 +66,20 @@ export function evaluate(rule: Pick<Rule, 'metric' | 'op' | 'value' | 'min_spend
   return { hit: rule.op === '>' ? value > rule.value : value < rule.value, value };
 }
 
-export function describeRule(r: Pick<Rule, 'metric' | 'op' | 'value' | 'window_days' | 'min_spend_cents' | 'action'>, currency: string | null = 'EUR', english = false): string {
-  const locale = english ? 'en-US' : 'de-DE';
+export type RuleDescriptionLanguage = 'de' | 'en' | 'es';
+
+export function describeRule(
+  r: Pick<Rule, 'metric' | 'op' | 'value' | 'window_days' | 'min_spend_cents' | 'action'>,
+  currency: string | null = 'EUR',
+  language: RuleDescriptionLanguage | boolean = 'de',
+): string {
+  // Keep the boolean form for existing callers; new presentation paths pass the user's UI language.
+  const lang: RuleDescriptionLanguage = typeof language === 'boolean' ? (language ? 'en' : 'de') : language;
+  const english = lang === 'en';
+  const spanish = lang === 'es';
+  const locale = english ? 'en-US' : spanish ? 'es-ES' : 'de-DE';
   const money = (c: number) => {
-    if (!currency) return `${(c / 100).toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${english ? 'account currency' : 'Kontowährung'}`;
+    if (!currency) return `${(c / 100).toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${english ? 'account currency' : spanish ? 'moneda de la cuenta' : 'Kontowährung'}`;
     try { return (c / 100).toLocaleString(locale, { style: 'currency', currency }); }
     catch { return `${(c / 100).toLocaleString(locale)} ${currency}`; }
   };
@@ -77,6 +87,10 @@ export function describeRule(r: Pick<Rule, 'metric' | 'op' | 'value' | 'window_d
   if (english) {
     const labels: Record<RuleMetric, string> = { cpl: 'Cost per lead', cpc: 'Cost per click', ctr: 'Click-through rate (CTR)', spend: 'Spend', leads: 'Leads' };
     return `${labels[r.metric]} ${r.op === '>' ? 'above' : 'below'} ${v} (last ${r.window_days} days${r.min_spend_cents ? `, minimum spend ${money(r.min_spend_cents)}` : ''}) → ${r.action === 'pause' ? 'pause' : 'notify'}`;
+  }
+  if (spanish) {
+    const labels: Record<RuleMetric, string> = { cpl: 'Coste por lead', cpc: 'Coste por clic', ctr: 'Porcentaje de clics (CTR)', spend: 'Gasto', leads: 'Leads' };
+    return `${labels[r.metric]} ${r.op === '>' ? 'por encima de' : 'por debajo de'} ${v} (últimos ${r.window_days} días${r.min_spend_cents ? `, gasto mínimo ${money(r.min_spend_cents)}` : ''}) → ${r.action === 'pause' ? 'pausar' : 'notificar'}`;
   }
   const act = r.action === 'pause' ? 'pausieren' : 'benachrichtigen';
   return `${RULE_LABEL[r.metric]} ${r.op === '>' ? 'über' : 'unter'} ${v} (letzte ${r.window_days} Tage${r.min_spend_cents ? `, ab ${money(r.min_spend_cents)} Ausgaben` : ''}) → ${act}`;

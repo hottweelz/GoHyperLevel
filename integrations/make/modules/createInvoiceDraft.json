@@ -63,7 +63,7 @@
           },
           {
             "name": "price",
-            "label": "Preis netto (€)",
+            "label": "Preis netto",
             "required": false,
             "type": "number"
           },
@@ -75,6 +75,13 @@
           }
         ]
       }
+    },
+    {
+      "name": "currency",
+      "label": "Währung",
+      "required": false,
+      "help": "Dreistelliger Code, z. B. USD oder EUR. Leer = Standard des Sub-Accounts.",
+      "type": "text"
     },
     {
       "name": "due_at",

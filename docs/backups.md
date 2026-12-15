@@ -52,6 +52,10 @@ Give the access key the rights *list, read, write and delete* on that one bucket
 on the bucket protects against a compromised server deleting its own backups – the retention then needs a lifecycle rule
 at the provider as well.
 
+A worker checks the SQLite snapshot and counts the rows before upload. The server can handle
+HTTP requests during this check. A failed check stops publication and pruning. The scheduled
+restore test runs its full integrity check in a worker and compares the counts with the manifest.
+
 ### What goes into the bucket
 
 - `db/<stamp>.db.gz.enc` – a consistent copy of the whole database, compressed and encrypted.

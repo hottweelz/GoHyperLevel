@@ -55,6 +55,7 @@ import org.gohigh.android.api.ConversationDetail
 import org.gohigh.android.api.CreateContactRequest
 import org.gohigh.android.api.CreateTaskRequest
 import org.gohigh.android.api.Deal
+import org.gohigh.android.util.amount
 import org.gohigh.android.api.NoteRequest
 import org.gohigh.android.api.Pipeline
 import org.gohigh.android.api.ReplyRequest
@@ -412,7 +413,7 @@ fun DealScreen(deal: Deal, onClose: () -> Unit) {
             ?: g.repository.cached(DataRequest.Deals(org.gohigh.android.api.ALL_LOCATIONS))?.data?.pipelines?.firstOrNull { it.id == deal.pipelineId }
         runCatching { g.api.deals(deal.locationId, limit = 1) }.getOrNull()?.pipelines?.firstOrNull { it.id == deal.pipelineId }?.let { pipeline = it }
     }
-    QuickSheet(deal.name.ifBlank { "Deal" }, R.drawable.ic_view_kanban, onClose, subtitle = listOfNotNull(Fmt.money(deal.valueCents), deal.contactName, deal.stageName.ifBlank { null }).joinToString(" · ")) {
+    QuickSheet(deal.name.ifBlank { "Deal" }, R.drawable.ic_view_kanban, onClose, subtitle = listOfNotNull(deal.amount(), deal.contactName, deal.stageName.ifBlank { null }).joinToString(" · ")) {
         if (busy is Busy.Done) {
             DoneView(busy.message, onClose)
             return@QuickSheet

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, dt } from '../api';
+import { cloneCompat } from '../clone';
 import { Badge, Check, Field, Input, Link, Modal, Spinner, act, useLoad } from '../ui';
 import { intlLocale, useT } from '../i18n';
 
@@ -37,7 +38,7 @@ export function GoogleConversions() {
   const [check, setCheck] = useState<Json | null>(null);
   useEffect(() => {
     if (!st.data) return;
-    setF(structuredClone(st.data.config));
+    setF(cloneCompat(st.data.config));
     setEnabled(!!st.data.enabled);
   }, [st.data]);
   if (!st.data || !f) return <Spinner />;

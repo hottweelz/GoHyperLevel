@@ -43,3 +43,5 @@ test/app.test.js    node --test, ohne Abhängigkeiten
 ```
 
 Signatur der Zustellungen: `x-pghl-signature = sha256(secret + body)` – Zapier braucht sie nicht, eigene Empfänger können sie prüfen (das Secret steht in der Antwort von `POST /api/hooks`).
+
+Für Opportunities und Rechnungsentwürfe kann `currency` als dreistelliger Code (z. B. `USD` oder `EUR`) angegeben oder aus einem vorherigen Schritt zugeordnet werden. Leer verwendet die Standardwährung des Sub-Accounts. Bestehende Installationen müssen die aktualisierte App-Version übernehmen, bevor das Feld im Editor erscheint.

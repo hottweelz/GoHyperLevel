@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Icon } from '../icons';
 import { api } from '../api';
+import { cloneCompat } from '../clone';
 import { Badge, Check, CodeBox, Empty, Field, Input, Modal, Select, Spinner, Tabs, Textarea, act, confirmAsk, toast, useLoad } from '../ui';
 import { ticketCategoryOptions, ticketStageLabel, useTicketMeta } from './Tickets';
 import { getLocale, useT } from '../i18n';
@@ -63,7 +64,7 @@ function Pipelines() {
         <div key={p.id} className="row pipe-row" style={{ alignItems: 'center' }}>
           <strong className="grow">{p.name}</strong>
           <span className="muted small grow">{p.stages.map((s: any) => ticketStageLabel(s, t)).join(' → ')}</span>
-          <button className="btn small secondary" onClick={() => setEdit(structuredClone(p))}>
+          <button className="btn small secondary" onClick={() => setEdit(cloneCompat(p))}>
             {t('Bearbeiten')}
           </button>
         </div>

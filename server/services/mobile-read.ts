@@ -4,6 +4,7 @@ import { notFound, type Ctx } from '../core/http.js';
 import { addDaysYmd, tzOffsetMinutes } from '../core/time.js';
 import { now } from '../core/util.js';
 import { daysOverdue, openCents, paidRevenueSql } from './invoice-model.js';
+import { invoiceCurrency } from './invoice-preferences.js';
 import { locationStats } from './location-stats.js';
 import { bounds, byTz, callRoute, checkArea, clampInt, contactName, deepLink, dueOn, marks, overdue, ownLocation, plain, scope, type Loc } from './mobile.js';
 import { maskContactFields, permits, resolve, scopeClauseFor, type Entity, type Resolved } from './record-access.js';
@@ -408,18 +409,33 @@ export function deals(app: App, ctx: Ctx) {
   const n = names(locs);
   const q = marks(locs.length);
   const dn = narrow(app, ctx, locs, 'deals', 'opportunities');
-  const counts = app.db.all(`SELECT pipeline_id, stage_id, COUNT(*) n, COALESCE(SUM(value), 0) v FROM opportunities WHERE location_id IN (${q}) AND status = 'open'${dn.sql} GROUP BY pipeline_id, stage_id`, ...ids(locs), ...dn.params);
-  const cnt = new Map(counts.map((c) => [`${c.pipeline_id}:${c.stage_id}`, c]));
-  const pipelines = app.db.all(`SELECT id, name, location_id, stages FROM pipelines WHERE location_id IN (${q}) ORDER BY created_at`, ...ids(locs)).map((p) => ({
-    id: p.id,
-    name: p.name,
-    location_id: p.location_id,
-    location_name: n.get(p.location_id) ?? '',
-    stages: JSON.parse(p.stages || '[]').map((s: any) => {
-      const c = cnt.get(`${p.id}:${s.id}`);
-      return { id: s.id, name: s.name, count: Number(c?.n ?? 0), value_cents: rulesIn(app, ctx, p.location_id)?.hidden.deals.has('value') ? 0 : Number(c?.v ?? 0) * 100 };
-    }),
-  }));
+  // A stage can contain more than one currency. Keep its count, but never display a combined price.
+  const counts = app.db.all(`SELECT pipeline_id, stage_id, currency, COUNT(*) n, COALESCE(SUM(value), 0) v
+    FROM opportunities WHERE location_id IN (${q}) AND status = 'open'${dn.sql}
+    GROUP BY pipeline_id, stage_id, currency`, ...ids(locs), ...dn.params);
+  const cnt = new Map<string, { count: number; currency: string | null; value_cents: number }>();
+  for (const c of counts) {
+    const key = `${c.pipeline_id}:${c.stage_id}`;
+    const prior = cnt.get(key);
+    cnt.set(key, prior
+      ? { count: prior.count + Number(c.n), currency: null, value_cents: 0 }
+      : { count: Number(c.n), currency: c.currency, value_cents: Number(c.v) * 100 });
+  }
+  const pipelines = app.db.all(`SELECT p.id, p.name, p.location_id, p.stages, l.settings
+    FROM pipelines p JOIN locations l ON l.id = p.location_id WHERE p.location_id IN (${q}) ORDER BY p.created_at`, ...ids(locs)).map((p) => {
+    const hidden = rulesIn(app, ctx, p.location_id)?.hidden.deals.has('value');
+    const defaultCurrency = invoiceCurrency({ settings: JSON.parse(p.settings) });
+    return {
+      id: p.id,
+      name: p.name,
+      location_id: p.location_id,
+      location_name: n.get(p.location_id) ?? '',
+      stages: JSON.parse(p.stages || '[]').map((s: any) => {
+        const c = cnt.get(`${p.id}:${s.id}`) ?? { count: 0, currency: defaultCurrency, value_cents: 0 };
+        return { id: s.id, name: s.name, ...c, ...(hidden ? { currency: null, value_cents: 0 } : {}) };
+      }),
+    };
+  });
   const stages = stageNames(app, ids(locs));
   // Pick the biggest deals from the index first, then load only those rows with their contacts.
   const topIds = app.db
