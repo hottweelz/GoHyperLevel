@@ -6,7 +6,7 @@ import { id, now } from '../core/util.js';
 import { listBackups, snapshotInto } from './backups.js';
 import { plan, stampOf, timeOfStamp } from '../services/backup-retention.js';
 import { fileSha256 } from '../services/backup-crypto.js';
-import { backupDestination, fileHash, listSnapshots, objectKeys, offsiteConfig, ping, restoreSnapshot, uploadEncrypted, verifyDb, walkFiles, writeManifest, type Manifest, type OffsiteConfig } from '../services/backup-offsite.js';
+import { backupDestination, fileHash, listSnapshots, objectKeys, offsiteConfig, ping, restoreSnapshot, uploadEncrypted, verifyDbAsync, walkFiles, writeManifest, type Manifest, type OffsiteConfig } from '../services/backup-offsite.js';
 import { S3Client } from '../services/s3-lite.js';
 
 /**
@@ -151,7 +151,7 @@ export const offsiteBackupModule: Module = {
         const snap = join(tmpDir, `snapshot-${stamp}.db`);
         mkdirSync(tmpDir, { recursive: true });
         await snapshotInto(app, snap);
-        const { integrity, rows } = verifyDb(snap, true);
+        const { integrity, rows } = await verifyDbAsync(snap, true);
         if (integrity !== 'ok') throw new Error(`quick_check: ${integrity.slice(0, 300)}`);
         const keys = objectKeys(c.prefix);
         const dbBytes = await uploadEncrypted(s3, keys.db(stamp), snap, tmpDir, c.keys[0], true);

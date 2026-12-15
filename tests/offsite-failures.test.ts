@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as offsite from '../server/services/backup-offsite.js';
@@ -64,7 +64,7 @@ describe('incomplete offsite backups', () => {
     vi.unstubAllEnvs();
   });
 
-  it.each(['permission denied', 'metadata error', 'interrupted read', 'failed integrity check', 'failed manifest upload'])(
+  it.each(['permission denied', 'metadata error', 'interrupted read', 'failed integrity check', 'verification file missing', 'invalid verification database', 'failed manifest upload'])(
     'fails and preserves the prior snapshot after %s', async (reason) => {
       const old = new Map(store.objects);
       const file = join(uploads, 'new.pdf');
@@ -72,11 +72,22 @@ describe('incomplete offsite backups', () => {
       if (reason === 'permission denied') fault.directory = uploads;
       if (reason === 'metadata error') fault.file = file;
       if (reason === 'interrupted read') fault.read = join(uploads, 'kept.pdf');
-      if (reason === 'failed integrity check') vi.spyOn(offsite, 'verifyDb').mockReturnValueOnce({ integrity: 'corrupt page', rows: {} });
+      if (reason === 'failed integrity check') vi.spyOn(offsite, 'verifyDbAsync').mockResolvedValueOnce({ integrity: 'corrupt page', rows: {} });
+      if (reason === 'verification file missing' || reason === 'invalid verification database') {
+        const verify = offsite.verifyDbAsync;
+        vi.spyOn(offsite, 'verifyDbAsync').mockImplementationOnce((snapshot, quick) => {
+          if (reason === 'verification file missing') rmSync(snapshot);
+          else writeFileSync(snapshot, 'invalid SQLite');
+          return verify(snapshot, quick);
+        });
+      }
       if (reason === 'failed manifest upload') store.refuse((method, key) => method === 'PUT' && key.includes('/manifests/'));
       const run = await t.app.services.offsiteBackup.run();
       expect(run.status).toBe('failed');
       expect(run.error).toBeTruthy();
+      if (reason !== 'failed manifest upload') {
+        expect(store.log.some((request) => request.method === 'PUT' && /\/(db|manifests)\//.test(request.key))).toBe(false);
+      }
       expect(store.log.some((request) => request.method === 'DELETE')).toBe(false);
       for (const [name, value] of old) expect(store.objects.get(name)?.body.equals(value.body)).toBe(true);
       expect(t.app.db.get('SELECT 1 FROM backup_files WHERE gone_at IS NOT NULL')).toBeUndefined();
