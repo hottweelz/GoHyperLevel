@@ -9,7 +9,7 @@ import { addTags, contactVars, getContact, logActivity, upsertContact } from '..
 import { notifyTeam, sendToContact } from '../services/messaging.js';
 import { createOpportunity } from '../services/opportunities.js';
 import { locationEnglish } from '../services/location-money.js';
-import { limitBlocks, normalizeBookingSettings, todayOf, windowsFor } from '../services/booking-rules.js';
+import { cleanWindows, limitBlocks, normalizeBookingSettings, todayOf, windowsFor } from '../services/booking-rules.js';
 
 export type Availability = Partial<Record<'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun', [string, string][]>>;
 
@@ -93,12 +93,14 @@ export function computeSlots(
   return out;
 }
 
-function cleanAvailability(input: any): Availability {
+function cleanAvailability(input: unknown): Availability {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw bad('Verfügbarkeit: Objekt mit Wochentagen erwartet');
   const out: Availability = {};
   for (const day of ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const) {
-    const list = Array.isArray(input?.[day]) ? input[day] : [];
-    const ok = list.filter((w: any) => Array.isArray(w) && /^\d\d:\d\d$/.test(w[0]) && /^\d\d:\d\d$/.test(w[1]) && w[0] < w[1]);
-    if (ok.length) out[day] = ok.map((w: any) => [w[0], w[1]]);
+    const list = (input as Record<string, unknown>)[day];
+    if (list === undefined) continue;
+    const windows = cleanWindows(list, day);
+    if (windows.length) out[day] = windows;
   }
   return out;
 }
