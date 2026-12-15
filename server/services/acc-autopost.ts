@@ -343,20 +343,31 @@ export function bookStripePayout(app: App, locationId: string, payout: any): { h
  */
 export async function bookStripeFees(app: App, locationId: string, payout: any): Promise<number> {
   const settings = getSettings(app, locationId);
-  if (!settings.enabled || !settings.autopost.stripe || !payout?.id) return 0;
+  if (!settings.enabled || !settings.autopost.stripe || !payout?.id || !isLedgerCurrency(payout.currency)) return 0;
   const key = `stripe:payout:${payout.id}:fees`;
   if (entryBySourceKey(app, locationId, key)) return 0;
   const acc = app.db.get<{ secret_key: string }>('SELECT secret_key FROM stripe_accounts WHERE location_id = ?', locationId);
   if (!acc?.secret_key) return 0;
   const secret = openSecret(app, acc.secret_key);
+  // A payout can span more than ten pages. Only a complete list can claim the fee source key.
   let fees = 0;
   let after = '';
-  for (let page = 0; page < 10; page++) {
-    const r: any = await stripeRequest(secret, 'GET', '/v1/balance_transactions', { payout: payout.id, limit: 100, ...(after ? { starting_after: after } : {}) });
-    const list: any[] = Array.isArray(r?.data) ? r.data : [];
-    for (const t of list) if (t.type !== 'payout') fees += Math.max(0, Number(t.fee ?? 0));
-    if (!r?.has_more || !list.length) break;
-    after = list[list.length - 1].id;
+  const seen = new Set<string>();
+  for (;;) {
+    const r = await stripeRequest(secret, 'GET', '/v1/balance_transactions', { payout: payout.id, limit: 100, ...(after ? { starting_after: after } : {}) });
+    if (!Array.isArray(r?.data) || typeof r.has_more !== 'boolean' || (!r.data.length && (after || r.has_more))) {
+      throw new Error('Incomplete Stripe balance transaction page');
+    }
+    for (const t of r.data) {
+      if (typeof t?.id !== 'string' || !t.id.trim() || seen.has(t.id)) throw new Error('Missing or duplicate Stripe balance transaction ID');
+      seen.add(t.id);
+      if (t.type === 'payout') continue;
+      if (t.currency !== undefined && !isLedgerCurrency(t.currency)) throw new Error('Stripe fees must be in EUR');
+      if (!Number.isSafeInteger(t.fee) || t.fee < 0 || !Number.isSafeInteger(fees + t.fee)) throw new Error('Invalid Stripe fee amount');
+      fees += t.fee;
+    }
+    if (!r.has_more) break;
+    after = r.data[r.data.length - 1].id;
   }
   if (fees <= 0) return 0;
   const m = settings.mapping;
@@ -368,6 +379,7 @@ export async function bookStripeFees(app: App, locationId: string, payout: any):
     doc_ref: String(payout.id),
     source: 'stripe',
     source_id: String(payout.id),
+    currency: payout.currency,
     source_key: key,
     postings: [{ debit: m.fees, credit: m.transit, amount_cents: fees, tax_code: 'none', text: 'Zahlungsgebühren Stripe' }],
     party_name: 'Stripe',
